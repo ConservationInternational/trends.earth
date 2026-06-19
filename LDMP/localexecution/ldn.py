@@ -24,6 +24,8 @@ MASK_VALUE = -32767
 
 logger = logging.getLogger(__name__)
 
+_AOI_NOT_PROVIDED = object()
+
 
 class PopulationMode(enum.Enum):
     BySex = "Population disaggregated by sex"
@@ -50,32 +52,48 @@ class SummaryTableLDWidgets:
     combo_layer_pop_female: data_io.WidgetDataIOSelectTELayerExisting
     radio_lpd_te: QtWidgets.QRadioButton
     radio_fao_wocat: QtWidgets.QRadioButton
+    radio_lpd_precalculated: QtWidgets.QRadioButton
     radio_lpd_custom: QtWidgets.QRadioButton = None
+    clear_cache_on_mode_change: bool = True
+    _initializing: bool = dataclasses.field(init=False, default=True)
+    _aoi: object = dataclasses.field(init=False, default=_AOI_NOT_PROVIDED)
 
     def __post_init__(self):
-        self.radio_lpd_te.toggled.connect(self.radio_lpd_te_toggled)
-        self.radio_fao_wocat.toggled.connect(self.radio_lpd_te_toggled)
-        if self.radio_lpd_custom is not None:
-            self.radio_lpd_custom.toggled.connect(self.radio_lpd_te_toggled)
+        radios = [
+            self.radio_lpd_te,
+            self.radio_fao_wocat,
+            self.radio_lpd_precalculated,
+            self.radio_lpd_custom,
+        ]
+        for radio in radios:
+            if radio is not None:
+                radio.toggled.connect(self._on_productivity_radio_toggled)
         self.radio_lpd_te_toggled()
+        self._initializing = False
         self.combo_datasets.job_selected.connect(self.set_combo_selections_from_job_id)
 
-    def get_selected_prod_mode(self) -> str:
-        """Get the currently selected productivity mode"""
-        if self.radio_lpd_te.isChecked():
-            return ProductivityMode.TRENDS_EARTH_5_CLASS_LPD.value
-        elif self.radio_fao_wocat.isChecked():
-            return ProductivityMode.FAO_WOCAT_5_CLASS_LPD.value
-        elif self.radio_lpd_custom is not None and self.radio_lpd_custom.isChecked():
-            return ProductivityMode.CUSTOM_5_CLASS_LPD.value
-        else:
-            return ProductivityMode.JRC_5_CLASS_LPD.value
+    def _on_productivity_radio_toggled(self, checked: bool):
+        if checked:
+            self.radio_lpd_te_toggled()
 
-    def populate(self):
-        self.populate_layer_combo_boxes()
-        self.combo_datasets.populate()
+    def populate(self, aoi=_AOI_NOT_PROVIDED):
+        self._aoi = aoi
+        if aoi is _AOI_NOT_PROVIDED:
+            self.populate_layer_combo_boxes()
+            self.combo_datasets.populate()
+            return
+
+        self.populate_layer_combo_boxes(aoi)
+        self.combo_datasets.populate(aoi)
 
     def radio_lpd_te_toggled(self):
+        refresh_kwargs = {}
+        if not self._initializing and self._aoi is not _AOI_NOT_PROVIDED:
+            refresh_kwargs = {
+                "aoi": self._aoi,
+                "clear_cache": self.clear_cache_on_mode_change,
+            }
+
         if self.radio_lpd_te.isChecked():
             self.combo_layer_traj.show()
             self.combo_layer_traj.set_prod_mode(
@@ -99,20 +117,26 @@ class SummaryTableLDWidgets:
                 self.combo_layer_lpd.set_prod_mode(
                     ProductivityMode.FAO_WOCAT_5_CLASS_LPD.value
                 )
-                self.combo_layer_lpd.set_layer_type(ld_config.FAO_WOCAT_LPD_BAND_NAME)
+                self.combo_layer_lpd.set_layer_type(
+                    ld_config.FAO_WOCAT_LPD_BAND_NAME, **refresh_kwargs
+                )
             elif (
                 self.radio_lpd_custom is not None and self.radio_lpd_custom.isChecked()
             ):
                 self.combo_layer_lpd.set_prod_mode(
                     ProductivityMode.CUSTOM_5_CLASS_LPD.value
                 )
-                self.combo_layer_lpd.set_layer_type(ld_config.CUSTOM_LPD_BAND_NAME)
+                self.combo_layer_lpd.set_layer_type(
+                    ld_config.CUSTOM_LPD_BAND_NAME, **refresh_kwargs
+                )
             else:
                 # JRC precalculated
                 self.combo_layer_lpd.set_prod_mode(
                     ProductivityMode.JRC_5_CLASS_LPD.value
                 )
-                self.combo_layer_lpd.set_layer_type(ld_config.JRC_LPD_BAND_NAME)
+                self.combo_layer_lpd.set_layer_type(
+                    ld_config.JRC_LPD_BAND_NAME, **refresh_kwargs
+                )
             self.combo_layer_traj.hide()
             self.combo_layer_traj_label.hide()
             self.combo_layer_perf.hide()
@@ -122,19 +146,28 @@ class SummaryTableLDWidgets:
             self.combo_layer_lpd.show()
             self.combo_layer_lpd_label.show()
 
-        # Update the baseline dataset combo box to filter by productivity mode
-        self.combo_datasets.set_prod_mode(self.get_selected_prod_mode())
+    def populate_layer_combo_boxes(self, aoi=_AOI_NOT_PROVIDED):
+        if aoi is _AOI_NOT_PROVIDED:
+            self.combo_layer_lpd.populate()
+            self.combo_layer_traj.populate()
+            self.combo_layer_perf.populate()
+            self.combo_layer_state.populate()
+            self.combo_layer_lc.populate()
+            self.combo_layer_soc.populate()
+            self.combo_layer_pop_total.populate()
+            self.combo_layer_pop_male.populate()
+            self.combo_layer_pop_female.populate()
+            return
 
-    def populate_layer_combo_boxes(self):
-        self.combo_layer_lpd.populate()
-        self.combo_layer_traj.populate()
-        self.combo_layer_perf.populate()
-        self.combo_layer_state.populate()
-        self.combo_layer_lc.populate()
-        self.combo_layer_soc.populate()
-        self.combo_layer_pop_total.populate()
-        self.combo_layer_pop_male.populate()
-        self.combo_layer_pop_female.populate()
+        self.combo_layer_lpd.populate(aoi=aoi)
+        self.combo_layer_traj.populate(aoi=aoi)
+        self.combo_layer_perf.populate(aoi=aoi)
+        self.combo_layer_state.populate(aoi=aoi)
+        self.combo_layer_lc.populate(aoi=aoi)
+        self.combo_layer_soc.populate(aoi=aoi)
+        self.combo_layer_pop_total.populate(aoi=aoi)
+        self.combo_layer_pop_male.populate(aoi=aoi)
+        self.combo_layer_pop_female.populate(aoi=aoi)
 
     def set_combo_selections_from_job_id(self, job_id):
         self.combo_layer_lpd.set_index_from_job_id(job_id)

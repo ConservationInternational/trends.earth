@@ -2214,6 +2214,8 @@ PROD_MODE_FOR_BAND = {
     ld_conf.CUSTOM_LPD_BAND_NAME: ProductivityMode.CUSTOM_5_CLASS_LPD.value,
 }
 
+_AOI_NOT_PROVIDED = object()
+
 
 @functools.lru_cache(
     maxsize=None
@@ -2352,9 +2354,14 @@ class WidgetDataIOSelectTELayerBase(QtWidgets.QWidget):
     comboBox_layers: QtWidgets.QComboBox
     layer_list: typing.Optional[typing.List[Band]]
 
-    def set_layer_type(self, layer_type: str):
+    def set_layer_type(
+        self,
+        layer_type: str,
+        aoi=_AOI_NOT_PROVIDED,
+        clear_cache: bool = True,
+    ):
         self.setProperty("layer_type", layer_type)
-        self.populate()
+        self.populate(aoi=aoi, clear_cache=clear_cache)
 
     def set_prod_mode(self, prod_mode: str):
         self.setProperty("prod_mode", prod_mode)
@@ -2368,10 +2375,17 @@ class WidgetDataIOSelectTELayerBase(QtWidgets.QWidget):
         self.NO_LAYERS_MESSAGE = _get_no_layers_message()
         self.NO_REGION_MESSAGE = _get_no_region_message()
 
-    def populate(self, selected_job_id=None):
+    def populate(
+        self,
+        selected_job_id=None,
+        aoi=_AOI_NOT_PROVIDED,
+        clear_cache: bool = True,
+    ):
         # Clear cache to ensure fresh results when jobs are added/modified
-        _get_usable_bands.cache_clear()
-        aoi = try_prepare_area_of_interest()
+        if clear_cache:
+            _get_usable_bands.cache_clear()
+        if aoi is _AOI_NOT_PROVIDED:
+            aoi = try_prepare_area_of_interest()
 
         if aoi is None:
             # No valid region selected - show message and disable selection
@@ -2885,15 +2899,22 @@ class WidgetDataIOSelectTEDatasetExisting(
         self.NO_DATASETS_MESSAGE = _get_no_datasets_message()
         self.NO_REGION_MESSAGE = _get_no_region_message()
 
-    def set_prod_mode(self, prod_mode: str):
+    def set_prod_mode(
+        self,
+        prod_mode: str,
+        aoi=_AOI_NOT_PROVIDED,
+        clear_cache: bool = True,
+    ):
         """Set the productivity mode filter and repopulate the dataset list"""
         self.setProperty("productivity_mode", prod_mode)
-        self.populate()
+        self.populate(aoi=aoi, clear_cache=clear_cache)
 
-    def populate(self):
+    def populate(self, aoi=_AOI_NOT_PROVIDED, clear_cache: bool = True):
         # Clear cache to ensure fresh results when jobs are added/modified
-        get_usable_datasets.cache_clear()
-        aoi = try_prepare_area_of_interest()
+        if clear_cache:
+            get_usable_datasets.cache_clear()
+        if aoi is _AOI_NOT_PROVIDED:
+            aoi = try_prepare_area_of_interest()
 
         # Handle case where no region is selected
         if aoi is None:

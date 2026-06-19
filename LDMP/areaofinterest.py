@@ -1102,6 +1102,13 @@ def _subnational_units_from_layer() -> typing.List[SubnationalUnit]:
     fields = [f.name() for f in layer.fields()]
     name_field = next((f for f in name_candidates if f in fields), None)
 
+    wgs84 = qgis.core.QgsCoordinateReferenceSystem("EPSG:4326")
+    transform = None
+    if layer.crs() != wgs84:
+        transform = qgis.core.QgsCoordinateTransform(
+            layer.crs(), wgs84, qgis.core.QgsProject.instance()
+        )
+
     units: typing.List[SubnationalUnit] = []
     for feature in layer.getFeatures(
         qgis.core.QgsFeatureRequest().setFilterFids(feat_ids)
@@ -1113,6 +1120,9 @@ def _subnational_units_from_layer() -> typing.List[SubnationalUnit]:
         if geom.isEmpty():
             log(f"Feature {feature.id()} ({unit_name!r}) has empty geometry – skipping")
             continue
+
+        if transform is not None:
+            geom.transform(transform)
 
         geojson = json.loads(geom.asJson())
         feature_collection = {

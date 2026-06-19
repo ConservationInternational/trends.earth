@@ -2409,6 +2409,7 @@ class DlgCalculateLDNSummaryTableAdmin(
             combo_layer_pop_female=self.combo_layer_population_baseline_female,
             radio_lpd_te=self.radio_lpd_te,
             radio_fao_wocat=self.radio_fao_wocat,
+            radio_lpd_precalculated=self.radio_lpd_precalculated,
             radio_lpd_custom=self.radio_lpd_custom,
         )
         self.combo_boxes["report_1"] = ldn.SummaryTableLDWidgets(
@@ -2428,7 +2429,9 @@ class DlgCalculateLDNSummaryTableAdmin(
             combo_layer_pop_female=self.combo_layer_population_progress_female,
             radio_lpd_te=self.radio_lpd_te,
             radio_fao_wocat=self.radio_fao_wocat,
+            radio_lpd_precalculated=self.radio_lpd_precalculated,
             radio_lpd_custom=self.radio_lpd_custom,
+            clear_cache_on_mode_change=False,
         )
 
         self.radio_population_baseline_bysex.toggled.connect(
@@ -2451,8 +2454,10 @@ class DlgCalculateLDNSummaryTableAdmin(
         self._prepared_subnational_units_cache_key = None
 
     def populate_combos(self):
+        aoi = areaofinterest.try_prepare_area_of_interest()
+        self._selector_aoi = aoi
         for combo in self.combo_boxes.values():
-            combo.populate()
+            combo.populate(aoi)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2566,6 +2571,8 @@ class DlgCalculateLDNSummaryTableAdmin(
             settings_manager.get_value(conf.Setting.SUBNATIONAL_BOUNDARY_TYPE),
             settings_manager.get_value(conf.Setting.SUBNATIONAL_REGION_IDS),
             settings_manager.get_value(conf.Setting.SUBNATIONAL_DRAWN_UNITS),
+            settings_manager.get_value(conf.Setting.SUBNATIONAL_LAYER_ID),
+            settings_manager.get_value(conf.Setting.SUBNATIONAL_LAYER_FEATURE_IDS),
             settings_manager.get_value(conf.Setting.COUNTRY_ID),
             settings_manager.get_value(conf.Setting.CUSTOM_CRS_ENABLED),
             settings_manager.get_value(conf.Setting.CUSTOM_CRS),
@@ -2624,6 +2631,9 @@ class DlgCalculateLDNSummaryTableAdmin(
                 )
             return descriptors
 
+        if boundary_type == "layer":
+            return areaofinterest.get_subnational_unit_stubs()
+
         raw_ids = settings_manager.get_value(conf.Setting.SUBNATIONAL_REGION_IDS)
         if not raw_ids:
             return []
@@ -2652,36 +2662,7 @@ class DlgCalculateLDNSummaryTableAdmin(
         ]
 
     def _rebuild_subnational_trans_matrix_tabs(self):
-        """Show/populate per-unit LC transition matrix tabs when subnational mode is active.
-
-        Skips rebuilding if the unit list has not changed, preserving any edits
-        the user has already made to the matrix widgets.
-        """
-        if not areaofinterest.is_subnational_mode():
-            self.groupBox_subnational_trans_matrix.setVisible(False)
-            return
-
-        unit_descriptors = self._get_subnational_unit_descriptors()
-        if not unit_descriptors:
-            self.groupBox_subnational_trans_matrix.setVisible(False)
-            return
-
-        # Skip the expensive widget rebuild if the unit list is unchanged.
-        new_ids = [u["unit_id"] for u in unit_descriptors]
-        if list(self._subnational_trans_matrix_widgets.keys()) == new_ids:
-            self.groupBox_subnational_trans_matrix.setVisible(True)
-            return
-
-        while self.tab_subnational_trans_matrix.count():
-            self.tab_subnational_trans_matrix.removeTab(0)
-        self._subnational_trans_matrix_widgets = {}
-
-        for unit in unit_descriptors:
-            widget = lc_setup.LCDefineDegradationWidget()
-            self.tab_subnational_trans_matrix.addTab(widget, unit["unit_name"])
-            self._subnational_trans_matrix_widgets[unit["unit_id"]] = widget
-
-        self.groupBox_subnational_trans_matrix.setVisible(True)
+        self.groupBox_subnational_trans_matrix.setVisible(False)
 
     def get_subnational_trans_matrices(
         self,
@@ -2771,9 +2752,14 @@ class DlgCalculateLDNSummaryTableAdmin(
             combo_layer_pop_female=dlg_instance.combo_layer_population_progress_female,
             radio_lpd_te=self.radio_lpd_te,
             radio_fao_wocat=self.radio_fao_wocat,
+            radio_lpd_precalculated=self.radio_lpd_precalculated,
             radio_lpd_custom=self.radio_lpd_custom,
+            clear_cache_on_mode_change=False,
         )
-        self.combo_boxes[key].populate()
+        if hasattr(self, "_selector_aoi"):
+            self.combo_boxes[key].populate(self._selector_aoi)
+        else:
+            self.combo_boxes[key].populate()
 
         layout.insertWidget(0, dlg_instance.combo_datasets_baseline)
         count = self.verticalLayout_progress.count()
@@ -3149,21 +3135,14 @@ class DlgCalculateLDNSummaryTableAdmin(
             # API and must NOT be constructed inside the worker task.
             units = self._get_prepared_subnational_units()
             if units:
-                unit_matrices = self.get_subnational_trans_matrices()
-                subnational_units = []
-                for unit in units:
-                    entry = {
+                params["subnational_units"] = [
+                    {
                         "unit_id": unit.unit_id,
                         "unit_name": unit.unit_name,
                         "geojson": unit.aoi.get_geojson(),
                     }
-                    tm = unit_matrices.get(unit.unit_id)
-                    if tm is not None:
-                        entry["trans_matrix"] = LCTransitionDefinitionDeg.Schema().dump(
-                            tm
-                        )
-                    subnational_units.append(entry)
-                params["subnational_units"] = subnational_units
+                    for unit in units
+                ]
 
         self.close()
 

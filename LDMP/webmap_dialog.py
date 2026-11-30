@@ -244,9 +244,7 @@ class WebmapSharesDialog(QtWidgets.QDialog):
         self._select_id = None
         layout = QtWidgets.QVBoxLayout(self)
         warning = QtWidgets.QLabel(
-            self.tr(
-                "Unlisted links work for anyone who has them."
-            )
+            self.tr("Unlisted links work for anyone who has them.")
         )
         warning.setWordWrap(True)
         layout.addWidget(warning)
@@ -722,6 +720,7 @@ class WebmapSharesDialog(QtWidgets.QDialog):
 
         up.clicked.connect(lambda: move(-1))
         down.clicked.connect(lambda: move(1))
+
         def edit_selected():
             if layers.currentItem() is not None:
                 save.setEnabled(True)
@@ -802,9 +801,7 @@ class WebmapSharesDialog(QtWidgets.QDialog):
         answer = QtWidgets.QMessageBox.question(
             self,
             self.tr("Revoke share"),
-            self.tr(
-                "Revoke this link and schedule its storage for deletion?"
-            ),
+            self.tr("Revoke this link and schedule its storage for deletion?"),
         )
         if answer == QtWidgets.QMessageBox.Yes:
             self._start("revoke")

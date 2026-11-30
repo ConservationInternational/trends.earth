@@ -633,10 +633,16 @@ class _PublishTask(QgsTask):
                     self.retention,
                     [snapshot["declaration"] for snapshot in self.snapshots],
                 )
-                share = client.create(*args, mask=self.mask) if self.mask else client.create(*args)
+                share = (
+                    client.create(*args, mask=self.mask)
+                    if self.mask
+                    else client.create(*args)
+                )
                 self.share_id = share["id"]
                 if self.mask and not share.get("has_mask"):
-                    raise ShareError("The sharing API did not accept the requested mask")
+                    raise ShareError(
+                        "The sharing API did not accept the requested mask"
+                    )
             layers = {layer["name"]: layer for layer in share["layers"]}
             if set(layers) != {item["declaration"]["name"] for item in self.snapshots}:
                 raise ShareError("The draft layers do not match the prepared snapshots")
@@ -786,7 +792,9 @@ class CreateWebmapDialog(QtWidgets.QDialog):
         self.mask_selector = MaskSelector()
         self.mask_selector.setVisible(not self.adding)
         self.mask_selector.setToolTip(
-            self.tr("The polygon is shared with link holders. This is a display mask, not a data restriction.")
+            self.tr(
+                "The polygon is shared with link holders. This is a display mask, not a data restriction."
+            )
         )
         self.mask_selector.changed.connect(self._invalidate)
         layout.addWidget(self.mask_selector)

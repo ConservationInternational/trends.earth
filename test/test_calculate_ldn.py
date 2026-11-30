@@ -19,7 +19,7 @@ from mock.mock_http_server import MockApiServer, run_mock_api_server
 from qgis.core import QgsApplication, QgsAuthMethodConfig
 from qgis.PyQt import QtCore, QtWidgets
 
-from LDMP import calculate_ldn
+from LDMP import areaofinterest, calculate_ldn
 from LDMP.api import APIClient
 from LDMP.auth import AuthSetup
 from LDMP.calculate import DlgCalculateBase
@@ -27,6 +27,31 @@ from LDMP.calculate_ldn import DlgCalculateOneStep
 from LDMP.conf import KNOWN_SCRIPTS
 from LDMP.jobs.manager import job_manager
 from LDMP.jobs.models import Job
+
+
+class AOIUpdateTest(unittest.TestCase):
+    def test_update_from_geojson_accepts_empty_feature_collection(self):
+        aoi = areaofinterest.AOI(Mock())
+        layer = Mock()
+        layer.fields.return_value = Mock()
+        layer.isValid.return_value = True
+        layer_in = Mock()
+        layer_in.GetFeatureCount.return_value = 0
+        ds = Mock()
+        ds.GetLayer.return_value = layer_in
+
+        with (
+            patch.object(areaofinterest.qgis.core, "QgsVectorLayer", return_value=layer),
+            patch.object(areaofinterest.ogr, "Open", return_value=ds),
+            patch.object(areaofinterest, "_transform_layer", return_value=Mock()),
+            patch.object(areaofinterest, "invalidate_aoi_cache") as invalidate_cache,
+        ):
+            aoi.update_from_geojson(
+                {"type": "FeatureCollection", "features": []},
+            )
+
+        self.assertIsNotNone(aoi.l)
+        invalidate_cache.assert_called_once_with()
 
 
 class CalculateLDNSocPeriodValidation(unittest.TestCase):

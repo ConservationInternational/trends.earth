@@ -273,7 +273,7 @@ class DlgLandPKSDownload(calculate.DlgCalculateBase, DlgLandPKSDownloadUi):
                 "task_notes": self.options_tab.task_notes.toPlainText(),
             }
 
-            resp = job_manager.submit_remote_job(payload, self.script.id)
+            resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
             if resp:
                 main_msg = "Success"
                 description = "Download request submitted to LandPKS."

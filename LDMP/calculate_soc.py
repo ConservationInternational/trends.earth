@@ -379,7 +379,7 @@ class DlgCalculateSOC(calculate.DlgCalculateBase, DlgCalculateSocUi):
             "task_notes": self.options_tab.task_notes.toPlainText(),
         }
 
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Soil organic carbon task submitted to Trends.Earth server."

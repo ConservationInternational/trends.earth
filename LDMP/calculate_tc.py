@@ -441,7 +441,7 @@ class DlgCalculateTCData(calculate.DlgCalculateBase, DlgCalculateTcDataUi):
             "task_name": self.execution_name_le.text(),
             "task_notes": self.task_notes.toPlainText(),
         }
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Total carbon submitted to Trends.Earth server."

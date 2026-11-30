@@ -142,7 +142,7 @@ class DlgCalculateLC(calculate.DlgCalculateBase, DlgCalculateLcUi):
             "task_name": self.execution_name_le.text(),
             "task_notes": self.task_notes.toPlainText(),
         }
-        job = job_manager.submit_remote_job(payload, self.script.id)
+        job = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
 
         if job is not None:
             main_msg = "Submitted"

@@ -1759,6 +1759,13 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
         Args:
             job: The Job object created by job_manager.create_job_from_dataset()
         """
+        if self.is_clip_to_region_enabled():
+            aoi = try_prepare_area_of_interest()
+            if aoi is None:
+                raise RuntimeError("Unable to save the area of interest for the job.")
+            job.params["report_aoi"] = aoi.get_geojson()
+            if not job.params["report_aoi"]:
+                raise RuntimeError("Unable to save the area of interest for the job.")
         job_manager.import_job(job, Path(self._output_raster_path))
         job_manager.move_job_results(job)
         self.save_metadata(job)

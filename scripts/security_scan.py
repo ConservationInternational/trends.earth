@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run the QGIS Plugin Repository security checks on a plugin ZIP."""
 
 import argparse

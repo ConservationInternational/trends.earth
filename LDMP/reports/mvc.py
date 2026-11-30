@@ -241,8 +241,13 @@ class DatasetReportHandler(QObject):
             and not report_generator_manager.is_task_running(self._rpt_task_ctx)
             and not report_generator_manager.is_task_overrun(self._rpt_task_ctx)
         ):
-            report_generator_manager.process_report_task(self._rpt_task_ctx)
-            return True
+            job_manager.ensure_params_loaded(self._job)
+            if not self._job.params.get("report_aoi"):
+                log(
+                    f"Skipping automatic report for job {self._job.id}: area of interest is missing."
+                )
+                return False
+            return report_generator_manager.process_report_task(self._rpt_task_ctx)
 
         return False
 

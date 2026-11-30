@@ -35,6 +35,7 @@ from LDMP.jobs.manager import job_manager
 from LDMP.jobs.models import Job
 from LDMP.processing_provider.report import ReportTaskContextAlgorithm
 from LDMP.reports.generator import ReportGeneratorManager, ReportTaskProcessor
+from LDMP.reports.mvc import DatasetReportHandler
 
 
 def polygon(x1, y1, x2, y2):
@@ -259,6 +260,30 @@ class ReportAOITests(unittest.TestCase):
         self.assertIn(
             "Area of interest", manager._push_warning_message.call_args.args[0]
         )
+
+    def test_automatic_reports_skip_missing_aoi_without_warning(self):
+        self.jobs[0].params = {}
+        with (
+            patch("LDMP.reports.mvc.report_generator_manager") as manager,
+            patch("LDMP.reports.mvc.log") as log,
+            patch.object(job_manager, "ensure_params_loaded"),
+        ):
+            manager.is_task_running.return_value = False
+            manager.is_task_overrun.return_value = False
+            handler = SimpleNamespace(
+                _job=self.jobs[0],
+                _rpt_task_ctx=self.ctx,
+                _regenerate_report=True,
+                check_job_report_status=Mock(),
+            )
+            self.assertFalse(DatasetReportHandler.generate_report(handler))
+            manager.process_report_task.assert_not_called()
+            log.assert_called_once()
+
+            self.jobs[0].params["report_aoi"] = polygon(1, 1, 4, 4)
+            manager.process_report_task.return_value = True
+            self.assertTrue(DatasetReportHandler.generate_report(handler))
+            manager.process_report_task.assert_called_once_with(self.ctx)
 
     def test_remote_refresh_preserves_lazily_loaded_aoi(self):
         area = polygon(1, 1, 4, 4)

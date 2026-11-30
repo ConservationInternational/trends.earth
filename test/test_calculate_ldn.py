@@ -216,7 +216,9 @@ class CalculateLDNOneStep(unittest.TestCase):
         job_manager.api_client = self.api_client
         job_dict = {"task_notes": "Test"}
 
-        response = job_manager.submit_remote_job(job_dict, script.id)
+        aoi = Mock()
+        aoi.get_geojson.return_value = {"type": "FeatureCollection", "features": []}
+        response = job_manager.submit_remote_job(job_dict, script.id, aoi)
 
         self.assertIsNotNone(response)
         if isinstance(response, Job):

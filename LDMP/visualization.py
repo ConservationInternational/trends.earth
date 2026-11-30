@@ -15,14 +15,12 @@ import json
 import os
 from pathlib import Path
 
-from qgis import processing
 from qgis.core import (
     QgsFeatureRequest,
     QgsGeometry,
     QgsLayerDefinition,
     QgsProject,
     QgsReadWriteContext,
-    QgsRectangle,
     QgsVectorLayer,
 )
 from qgis.PyQt import QtWidgets, QtXml, uic
@@ -112,36 +110,6 @@ class zoom_to_admin_poly:
         log(f"Bounding box for zoom is: {self.bbox.toString()}")
         self.canvas.setExtent(self.bbox)
         self.canvas.refresh()
-
-
-def country_name_from_code(code: str) -> str:
-    """
-    Returns the country name from the corresponding ISO code.
-    """
-    countries = list(conf.ADMIN_BOUNDS_KEY.values())
-    cnts = [cnt for cnt in countries if cnt.code == code]
-    if len(cnts) == 0:
-        return ""
-
-    return cnts[0].name
-
-
-def admin_one_name_from_code(country_name: str, sub_code: str) -> str:
-    """
-    Returns the sub-national name given the country name and
-    sub-national code.
-    """
-    country = conf.ADMIN_BOUNDS_KEY.get(country_name, None)
-    if country is None:
-        return ""
-
-    admin_one_name = ""
-    for name, code in country.level1_regions.items():
-        if code == sub_code:
-            admin_one_name = name
-            break
-
-    return admin_one_name
 
 
 def get_admin_bbox(
@@ -294,165 +262,6 @@ def places_data_path() -> str:
     """
     root_dir = FileUtils.plugin_dir()
     return f"{root_dir}/data/ne_10m_populated_places.shp"
-
-
-class ExtractAdministrativeArea:
-    """
-    Uses the country with the largest overlap with the input extents,
-    then tries to identify a sub-region within that country.
-    """
-
-    EXTRACT_BY_LOC_ALG = "native:extractbylocation"
-    EXTENT_TO_LAYER_ALG = "native:extenttolayer"
-
-    def __init__(self, extent: QgsRectangle):
-        self._extent = extent
-        self._national_data_path = country_data_path()
-        self._sub_national_data_path = sub_national_data_path()
-        self._extent_layer = None
-        self._national_layer = None
-        self._sub_nat_layer = None
-
-        self._create_layers()
-
-    @classmethod
-    def extents_to_str(cls, ext: QgsRectangle) -> str:
-        """
-        Formats the extents to a string representation that can be used in
-        a processing algorithm.
-        """
-        return (
-            f"{ext.xMinimum()!s},{ext.xMaximum()!s},{ext.yMinimum()!s},"
-            f"{ext.yMaximum()!s} [EPSG:4326]"
-        )
-
-    def _create_layers(self):
-        # Create reference layers for analysis.
-        # Extent to layer
-        ext_str = self.extents_to_str(self._extent)
-        ext_params = {"INPUT": ext_str, "OUTPUT": "TEMPORARY_OUTPUT"}
-        ext_output = processing.run(self.EXTENT_TO_LAYER_ALG, ext_params)
-        self._extent_layer = ext_output["OUTPUT"]
-        self._national_layer = QgsVectorLayer(self._national_data_path)
-        self._sub_nat_layer = QgsVectorLayer(self._sub_national_data_path)
-
-    @property
-    def extent(self) -> QgsRectangle:
-        """
-        Returns the extents used to determine the administrative area.
-        """
-        return self._extent
-
-    def get_admin_area(self) -> tuple[str, str]:
-        """
-        Returns the matching country name and sub-region name, or 'All
-        regions' if extent covers the whole country.
-        """
-        cnt_name, region = "", ""
-
-        # Field names
-        cnt_code_attr = "ISO_A3"
-
-        # Check layers
-        if (
-            not self._extent_layer.isValid()
-            or not self._national_layer.isValid()
-            or not self._sub_nat_layer.isValid()
-        ):
-            return "", ""
-
-        # A neighbouring country may be fully enclosed while the target
-        # country's bounds differ slightly from the raster's pixel grid.
-        extent_geom = QgsGeometry.fromRect(self._extent)
-        country_code = None
-        whole_country = False
-        nat_ext_layer = self._extract_by_loc(self._national_layer, [0])
-        if nat_ext_layer.isValid():
-            feat_cnt = nat_ext_layer.featureCount()
-            if feat_cnt > 0:
-                feat = max(
-                    nat_ext_layer.getFeatures(),
-                    key=lambda f: f.geometry().intersection(extent_geom).area(),
-                )
-                country_code = feat[cnt_code_attr]
-                cnt_name = country_name_from_code(country_code)
-                whole_country = feat.geometry().within(extent_geom)
-
-        if cnt_name:
-            region = conf.TR_ALL_REGIONS
-        if not whole_country:
-            # Try sub-national starting with the WITHIN predicate
-            sub_country, sub_region = self._admin_from_sub_national_extraction_op(
-                [6], country_code
-            )
-            if not sub_country or not sub_region:
-                # Use INTERSECT predicate
-                sub_country, sub_region = self._admin_from_sub_national_extraction_op(
-                    [0], country_code
-                )
-            if sub_country:
-                cnt_name, region = sub_country, sub_region
-
-        return cnt_name, region
-
-    def _admin_from_sub_national_extraction_op(
-        self, predicates, country_code: str | None = None
-    ) -> tuple[str, str]:
-        """
-        Returns the country name and level admin name by intersecting with
-        the sub-national layer using the given predicates.
-        """
-        cnt_name, region = "", ""
-
-        # Field names
-        sub_cnt_attr = "adm0_a3"
-        sub_admin_one_attr = "adm1_code"
-
-        sub_nat_ext_layer = self._extract_by_loc(self._sub_nat_layer, predicates)
-        if sub_nat_ext_layer.isValid():
-            features = [
-                feature
-                for feature in sub_nat_ext_layer.getFeatures()
-                if country_code is None or feature[sub_cnt_attr] == country_code
-            ]
-            feat_count = len(features)
-            if feat_count == 1:
-                feat = features[0]
-                cnt_name = country_name_from_code(feat[sub_cnt_attr])
-                sub_code = feat[sub_admin_one_attr]
-                region = admin_one_name_from_code(cnt_name, sub_code)
-                if not region:
-                    region = conf.TR_ALL_REGIONS
-
-            elif feat_count > 1:
-                # Just return the national name and 'All regions'
-                feat = max(
-                    features,
-                    key=lambda f: (
-                        f.geometry()
-                        .intersection(QgsGeometry.fromRect(self._extent))
-                        .area()
-                    ),
-                )
-                cnt_name = country_name_from_code(feat[sub_cnt_attr])
-                region = conf.TR_ALL_REGIONS
-
-        return cnt_name, region
-
-    def _extract_by_loc(self, input_layer, predicates=None) -> QgsVectorLayer:
-        # Extract by location processing algorithm
-        if predicates is None:
-            predicates = [6]
-
-        extract_params = {
-            "INPUT": input_layer,
-            "PREDICATE": predicates,
-            "INTERSECT": self._extent_layer,
-            "OUTPUT": "TEMPORARY_OUTPUT",
-        }
-        proc_output = processing.run(self.EXTRACT_BY_LOC_ALG, extract_params)
-
-        return proc_output["OUTPUT"]
 
 
 class DlgVisualizationBasemap(QtWidgets.QDialog, DlgVisualizationBasemapUi):

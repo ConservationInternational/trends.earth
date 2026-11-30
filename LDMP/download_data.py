@@ -294,7 +294,7 @@ class DlgDownload(calculate.DlgCalculateBase, DlgDownloadUi):
             if isinstance(band_add_to_map, bool):
                 payload["band_add_to_map"] = band_add_to_map
 
-            resp = job_manager.submit_remote_job(payload, self.script.id)
+            resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
             if resp:
                 main_msg = "Success"
                 description = "Download request submitted to Trends.Earth server."

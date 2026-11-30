@@ -16,6 +16,8 @@ from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsExpression,
     QgsExpressionContext,
+    QgsFillSymbol,
+    QgsInvertedPolygonRenderer,
     QgsLayerDefinition,
     QgsLayoutExporter,
     QgsLayoutItem,
@@ -34,8 +36,10 @@ from qgis.core import (
     QgsReferencedRectangle,
     QgsSettings,
     QgsSimpleLegendNode,
+    QgsSingleSymbolRenderer,
     QgsTask,
     QgsVectorLayer,
+    QgsWkbTypes,
 )
 from qgis.gui import QgsMessageBar
 from qgis.PyQt.QtCore import (
@@ -52,11 +56,12 @@ from qgis.utils import iface
 _EXPORT_SUCCESS = QgsLayoutExporter.ExportResult.Success
 from te_schemas.results import Band as JobBand
 
+from ..jobs.manager import job_manager
 from ..jobs.models import Job
 from ..layers import get_band_title, style_layer, styles
 from ..logger import log
 from ..utils import FileUtils, push_message, qgis_process_path
-from ..visualization import ExtractAdministrativeArea, download_base_map
+from ..visualization import download_base_map
 from .charts import AlgorithmChartsManager, LayerBandInfo
 from .expressions import ReportExpressionUtils
 from .models import ReportTaskContext, TemplateType
@@ -100,6 +105,7 @@ class ReportTaskProcessor:
         self._layout = None
         self._messages = {}
         self._jobs_layers = {}
+        self._job_masks = {}
         self._should_add_basemap = True
         self._basemap_layers = []
         self._output_root_dir = ""
@@ -226,25 +232,7 @@ class ReportTaskProcessor:
 
     def _add_base_map(self):
         # Add basemap
-        country_name, admin_one_name = "", ""
-        # Determine extent using first layer in our collection
-        if len(self._jobs_layers) > 0:
-            job_id = next(iter(self._jobs_layers))
-            ext_layer = self._jobs_layers[job_id][0]
-            ref_extent = ext_layer.extent()
-
-            # Attempt to get the country name and admin area from the extents
-            # for use to mask.
-            ext_admin_area = ExtractAdministrativeArea(ref_extent)
-            country_name, admin_one_name = ext_admin_area.get_admin_area()
-
-        # Download and apply mask
-        if country_name:
-            status, document = download_base_map(
-                use_mask=True, country_name=country_name, admin_level_one=admin_one_name
-            )
-        else:
-            status, document = download_base_map(use_mask=False)
+        status, document = download_base_map(use_mask=False)
 
         if status:
             root = self._proj.layerTreeRoot().insertGroup(0, self.BASE_MAP_GROUP)
@@ -297,6 +285,57 @@ class ReportTaskProcessor:
                         marker_size[cr.label()] = symbol.size()
 
                     self._base_layers_symbol_sizes[vl.name()] = marker_size
+
+    def _create_job_masks(self) -> bool:
+        for job in self._ctx.jobs:
+            geojson = job.params.get("report_aoi")
+            if not isinstance(geojson, dict) or not geojson.get("features"):
+                self._append_warning_msg(
+                    f"Area of interest is missing for job {job.id}; cannot generate report."
+                )
+                return False
+
+        for job in self._ctx.jobs:
+            report_dir, _ = build_report_paths(
+                job, self._options, self._ctx.root_report_dir
+            )
+            path = os.path.join(report_dir, f"aoi_{job.id}.geojson")
+            with open(path, "w", encoding="utf-8") as aoi_file:
+                json.dump(job.params["report_aoi"], aoi_file)
+
+            layer = QgsVectorLayer(path, f"AOI mask - {job.id}", "ogr")
+            if (
+                not layer.isValid()
+                or not layer.crs().isValid()
+                or QgsWkbTypes.geometryType(layer.wkbType())
+                != QgsWkbTypes.GeometryType.PolygonGeometry
+            ):
+                self._append_warning_msg(
+                    f"Area of interest is invalid for job {job.id}; cannot generate report."
+                )
+                return False
+            features = list(layer.getFeatures())
+            if not features or any(
+                feature.geometry().isEmpty() or not feature.geometry().isGeosValid()
+                for feature in features
+            ):
+                self._append_warning_msg(
+                    f"Area of interest is invalid for job {job.id}; cannot generate report."
+                )
+                return False
+
+            symbol = QgsFillSymbol.createSimple(
+                {"color": "233,233,233,255", "outline_style": "no"}
+            )
+            layer.setRenderer(
+                QgsInvertedPolygonRenderer(QgsSingleSymbolRenderer(symbol))
+            )
+            self._proj.addMapLayer(layer)
+            self._proj.layerTreeRoot().findLayer(layer.id()).setItemVisibilityChecked(
+                False
+            )
+            self._job_masks[job.id] = layer
+        return True
 
     def _save_project(self) -> bool:
         # Save project file to disk.
@@ -520,6 +559,9 @@ class ReportTaskProcessor:
             self._append_warning_msg("No map layers could be created.")
             return False
 
+        if not self._create_job_masks():
+            return False
+
         if self._process_cancelled():
             return False
 
@@ -540,7 +582,8 @@ class ReportTaskProcessor:
             # Remove sub-group heading/layer name
             self._legend_renderer_ctx.remove_sub_group_heading = True
             self.update_base_layers_font(TemplateType.SIMPLE)
-            self._generate_reports(ref_simple_temp, True)
+            if not self._generate_reports(ref_simple_temp, True):
+                return False
 
         if self._process_cancelled():
             return False
@@ -553,7 +596,8 @@ class ReportTaskProcessor:
             # Retain sub-group heading
             self._legend_renderer_ctx.remove_sub_group_heading = False
             self.update_base_layers_font(TemplateType.FULL)
-            self._generate_reports(ref_full_temp, False)
+            if not self._generate_reports(ref_full_temp, False):
+                return False
 
         # Update general metadata and save project
         self._update_project_metadata_extents()
@@ -719,7 +763,7 @@ class ReportTaskProcessor:
         map_ids = item_scope.map_ids()
         if len(map_ids) == 0:
             self._append_info_msg(f"No map ids found in '{alg_name}' scope.")
-        if not self._update_map_items(map_ids, job_layer):
+        if not self._update_map_items(map_ids, job_layer, job):
             return False
 
         # Label items
@@ -728,15 +772,18 @@ class ReportTaskProcessor:
             self._append_info_msg(f"No label ids found in '{alg_name}' scope.")
         return self._update_label_items(label_ids, job, job_layer)
 
-    def _update_map_items(self, map_ids, layer: QgsRasterLayer) -> bool:
+    def _update_map_items(self, map_ids, layer: QgsRasterLayer, job: Job) -> bool:
         # Update map items with the given layer
         map_item_layers = []
         map_item_layers.extend(self._basemap_layers)
+        map_item_layers.append(self._job_masks[job.id])
         map_item_layers.append(layer)
         for mid in map_ids:
             map_item = self._layout.itemById(mid)
             if map_item is not None:
+                map_item.setFollowVisibilityPreset(False)
                 map_item.setLayers(map_item_layers)
+                map_item.setKeepLayerSet(True)
                 map_item.zoomToExtent(layer.extent())
                 self._refresh_map_legends(map_item)
 
@@ -766,7 +813,7 @@ class ReportTaskProcessor:
 
         # Check whether to remove basemap layers
         if self._legend_renderer_ctx.remove_basemap_layers:
-            for base_layer in self._basemap_layers:
+            for base_layer in [*self._basemap_layers, *self._job_masks.values()]:
                 layer_node = layer_root.findLayer(base_layer)
                 if layer_node is not None:
                     base_layer_index = model.node2index(layer_node)
@@ -1117,10 +1164,6 @@ class ReportGeneratorManager(QObject):
             )
         ctx_file_path = f"{root_dir}/report_{task_id}.json"
 
-        # Check if there is an existing file
-        if os.path.exists(ctx_file_path):
-            return ctx_file_path
-
         # Check write permissions
         if not os.access(root_dir, os.W_OK):
             tr_msg = self.tr("Cannot process report due to write permission to")
@@ -1140,6 +1183,16 @@ class ReportGeneratorManager(QObject):
         has been reached the context is placed in a pending queue and will
         be launched automatically when a running task finishes.
         """
+        for job in ctx.jobs:
+            job_manager.ensure_params_loaded(job)
+            if not job.params.get("report_aoi"):
+                self._push_warning_message(
+                    self.tr("Area of interest is missing for job")
+                    + f" {job.id}. "
+                    + self.tr("Cannot generate report.")
+                )
+                return False
+
         # If task has already been run many times then return (as there is
         # likely an error leading to a failure when generating the report)
         if self.is_task_overrun(ctx):
@@ -1183,6 +1236,8 @@ class ReportGeneratorManager(QObject):
 
         # Write task file for subsequent use by the report handler task
         file_path = self._write_context_to_file(ctx, file_suffix)
+        if not file_path:
+            return False
 
         report_tr = self.tr("reports")
 
@@ -1342,6 +1397,11 @@ class ReportGeneratorManager(QObject):
             handler = self.handler_task_from_context(ctx)
             if handler is not None and not handler.isCanceled():
                 self._increment_persistent_failure_count(ctx.id())
+                self._push_warning_message(
+                    self.tr(
+                        "Report generation failed. See the report warning log for details."
+                    )
+                )
 
             # Also free up the slot when a task fails / is cancelled
             self.remove_task_context(ctx)

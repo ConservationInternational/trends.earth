@@ -41,7 +41,9 @@ class AOIUpdateTest(unittest.TestCase):
         ds.GetLayer.return_value = layer_in
 
         with (
-            patch.object(areaofinterest.qgis.core, "QgsVectorLayer", return_value=layer),
+            patch.object(
+                areaofinterest.qgis.core, "QgsVectorLayer", return_value=layer
+            ),
             patch.object(areaofinterest.ogr, "Open", return_value=ds),
             patch.object(areaofinterest, "_transform_layer", return_value=Mock()),
             patch.object(areaofinterest, "invalidate_aoi_cache") as invalidate_cache,

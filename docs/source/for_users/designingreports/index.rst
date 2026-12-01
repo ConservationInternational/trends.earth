@@ -13,6 +13,10 @@ Reports cannot be generated if that geometry is missing or invalid. Older
 jobs and datasets imported without a selected region may not have a saved
 area of interest.
 
+If report generation fails, check the ``report_*.process.log`` file in the
+report output directory for subprocess startup errors, and any
+``warning_logs_*.html`` files for errors during report generation.
+
 Designing reports is a two-step process that involves:
 
 1. Designing templates using the QGIS layout framework;

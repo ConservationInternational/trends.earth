@@ -27,6 +27,7 @@ deprecated=False
 hasProcessingProvider=yes
 
 changelog=2.3.10 (November 30, 2026)
+  - Fixed report subprocess plugin discovery and saved startup errors to report process logs
   - Mask report maps using each job's saved area of interest rather than attempting to march job to an admin boundary
   - Ensured soil organic carbon analysis always uses an initial year before the final year
   - Prevent CCD report datasets from showing the export button (so .tar.gz doesn't ger wrapped in .zip)

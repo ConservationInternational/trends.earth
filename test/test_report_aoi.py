@@ -1,5 +1,7 @@
 import datetime as dt
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 import uuid
@@ -34,7 +36,11 @@ from te_schemas.jobs import JobStatus
 from LDMP.jobs.manager import job_manager
 from LDMP.jobs.models import Job
 from LDMP.processing_provider.report import ReportTaskContextAlgorithm
-from LDMP.reports.generator import ReportGeneratorManager, ReportTaskProcessor
+from LDMP.reports.generator import (
+    ReportGeneratorManager,
+    ReportProcessHandlerTask,
+    ReportTaskProcessor,
+)
 from LDMP.reports.mvc import DatasetReportHandler
 
 
@@ -324,3 +330,39 @@ class ReportAOITests(unittest.TestCase):
             with self.assertRaises(QgsProcessingException):
                 algorithm.processAlgorithm({}, context, feedback)
         save_log.assert_called_once()
+
+    def test_subprocess_uses_active_plugin_path_and_logs_startup_errors(self):
+        context_path = str(Path(self.directory) / "report.json")
+        executable = str(Path(self.directory) / "qgis_process")
+        Path(executable).touch()
+        task = ReportProcessHandlerTask(context_path, executable, "test")
+        process = Mock(returncode=1)
+        process.poll.return_value = 1
+
+        def start_process(args, **kwargs):
+            kwargs["stdout"].write("Algorithm trendsearth:reporttask not found!\n")
+            return process
+
+        with (
+            patch.dict(os.environ, {"QGIS_PLUGINPATH": "existing-plugins"}),
+            patch(
+                "LDMP.reports.generator.FileUtils.plugin_dir",
+                return_value="/active/LDMP",
+            ),
+            patch(
+                "LDMP.reports.generator.subprocess.Popen", side_effect=start_process
+            ) as start,
+            patch("LDMP.reports.generator.log") as log,
+        ):
+            self.assertFalse(task.run())
+
+        self.assertEqual(
+            start.call_args.kwargs["env"]["QGIS_PLUGINPATH"],
+            os.pathsep.join(["/active", "existing-plugins"]),
+        )
+        self.assertEqual(start.call_args.kwargs["stderr"], subprocess.STDOUT)
+        process_log = Path(self.directory) / "report.process.log"
+        self.assertIn(
+            "Algorithm trendsearth:reporttask not found", process_log.read_text()
+        )
+        self.assertIn(str(process_log), log.call_args.args[0])

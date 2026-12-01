@@ -1042,9 +1042,24 @@ class ReportProcessHandlerTask(QgsTask):
             startupinfo = subprocess.STARTUPINFO()
             startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
+        env = os.environ.copy()
+        plugin_parent = os.path.dirname(FileUtils.plugin_dir())
+        plugin_paths = [plugin_parent]
+        if env.get("QGIS_PLUGINPATH"):
+            plugin_paths.append(env["QGIS_PLUGINPATH"])
+        env["QGIS_PLUGINPATH"] = os.pathsep.join(plugin_paths)
+        process_log_path = os.path.splitext(self._ctx_file_path)[0] + ".process.log"
+
         # Start process
         # The executable is validated as an absolute path from the QGIS install.
-        self._process = subprocess.Popen(args, startupinfo=startupinfo)  # nosec B603
+        with open(process_log_path, "w", encoding="utf-8") as process_log:
+            self._process = subprocess.Popen(  # nosec B603
+                args,
+                startupinfo=startupinfo,
+                env=env,
+                stdout=process_log,
+                stderr=subprocess.STDOUT,
+            )
 
         # Monitor the report output directory for file changes; if nothing
         # is written for _INACTIVITY_TIMEOUT_S the process is killed.
@@ -1095,7 +1110,14 @@ class ReportProcessHandlerTask(QgsTask):
         result_code = self._process.returncode
 
         # Ignore access violation error code raised by PNG driver.
-        return bool(result_code == 0 or result_code == 3221225477)
+        if result_code == 0 or result_code == 3221225477:
+            return True
+        log(
+            f"Report process failed with exit code {result_code}. "
+            f"See {process_log_path} for details.",
+            Qgis.MessageLevel.Warning,
+        )
+        return False
 
 
 class ReportGeneratorManager(QObject):
@@ -1399,7 +1421,7 @@ class ReportGeneratorManager(QObject):
                 self._increment_persistent_failure_count(ctx.id())
                 self._push_warning_message(
                     self.tr(
-                        "Report generation failed. See the report warning log for details."
+                        "Report generation failed. See the report process log and warning log for details."
                     )
                 )
 

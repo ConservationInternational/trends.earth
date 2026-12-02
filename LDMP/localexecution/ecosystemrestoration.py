@@ -4,11 +4,23 @@ import shutil
 from pathlib import Path
 
 from qgis.core import Qgis, QgsGeometry, QgsWkbTypes
-from te_schemas.results import URI, FileResults
+from te_schemas.results import (
+    URI,
+    DataType,
+    FileResults,
+    Raster,
+    RasterFileType,
+    RasterResults,
+)
+from te_schemas.results import Band as JobBand
 
 from .. import __revision__, __version__
 from ..areaofinterest import AOI
 from ..jobs.models import Job
+from ..reports.ecosystem_restoration.land_degradation import (
+    band_info,
+    calculate_land_degradation,
+)
 from ..reports.ecosystem_restoration.manifest import write_manifest
 from ..reports.ecosystem_restoration.report import (
     CHARTS_DIR_NAME,
@@ -166,7 +178,9 @@ def create_ecosystem_restoration_progress_report(
         raise
 
     manifest_path = write_manifest(output_dir, manifest)
-    results.other_uris.append(URI(uri=manifest_path))
+    # The report first, with the cropped SDG 15.3.1 bands when given
+    report_results = results[0] if isinstance(results, list) else results
+    report_results.other_uris.append(URI(uri=manifest_path))
     return results
 
 
@@ -177,8 +191,9 @@ def _create_report(
     report_title: str,
     gef_cp_id: str | None,
     manifest: dict,
-) -> FileResults:
-    """Create the report, and fill the manifest."""
+) -> FileResults | list:
+    """Create the report, and fill the manifest. The results of the report,
+    and of the cropped SDG 15.3.1 bands when given."""
     output_dir = job_output_path.parent
     data_xlsx = job.params.get("data_xlsx")
     # Name, source and provider of each spatial input layer
@@ -196,6 +211,8 @@ def _create_report(
         "reporting_year": job.params.get("reporting_year"),
         "spatial_layers": spatial_layers,
         "selected_sites": job.params.get("selected_sites") or {},
+        "land_degradation_layers": job.params.get("land_degradation_layers") or {},
+        "population_layers": job.params.get("population_layers") or {},
     }
     job_output_path.write_text(json.dumps(inputs, indent=2))
     validation = manifest["validation"]
@@ -384,6 +401,20 @@ def _create_report(
         country,
     )
 
+    # SDG 15.3.1 layers cropped by the sites of the reporting year
+    sdg_outputs_path = None
+    if inputs["land_degradation_layers"]:
+        inputs["land_degradation"], sdg_outputs_path = calculate_land_degradation(
+            inputs["land_degradation_layers"],
+            sites,
+            reporting_period[1],
+            output_dir,
+            gef_cp_id,
+            country,
+            aoi_geometry,
+            inputs["population_layers"],
+        )
+
     # Custom AOI of the report, its polygons in EPSG:4326
     custom_aoi_path = None
     if aoi_geometry is not None:
@@ -412,6 +443,7 @@ def _create_report(
         spatial_data_version,
         f"{gef_cp_id}" if gef_cp_id else "All projects",
         selected_sites,
+        inputs.get("land_degradation"),
     )
 
     job.end_date = dt.datetime.now(dt.UTC)
@@ -434,6 +466,9 @@ def _create_report(
         "custom_aoi": (
             _relative(custom_aoi_path, output_dir) if custom_aoi_path else None
         ),
+        "sdg_outputs": (
+            _relative(sdg_outputs_path, output_dir) if sdg_outputs_path else None
+        ),
     }
 
     job.results = FileResults(
@@ -445,4 +480,29 @@ def _create_report(
         + ([URI(uri=custom_aoi_path)] if custom_aoi_path else []),
         data=inputs,
     )
+    # Cropped SDG 15.3.1 bands, added to the map with the TE style of their
+    # source bands, as the bands of a SDG 15.3.1 dataset
+    if sdg_outputs_path:
+        job.results = [
+            job.results,
+            RasterResults(
+                name="sdg_outputs",
+                uri=URI(uri=sdg_outputs_path),
+                rasters={
+                    DataType.FLOAT32.value: Raster(
+                        uri=URI(uri=sdg_outputs_path),
+                        # Degradation bands, then the people per hectare
+                        bands=[
+                            JobBand(**band_info({**layer, "type": name}))
+                            for name, layer in {
+                                **inputs["land_degradation_layers"],
+                                **inputs["population_layers"],
+                            }.items()
+                        ],
+                        datatype=DataType.FLOAT32,
+                        filetype=RasterFileType.GEOTIFF,
+                    )
+                },
+            ),
+        ]
     return job.results

@@ -3,7 +3,10 @@ the plugin's BarChart (plotly, with the QtChartRenderer fallback)."""
 
 from pathlib import Path
 
+from qgis.PyQt.QtGui import QColor
+
 from ...chart_type.bar_chart import BarChart, BarSeries
+from ...charts import InfoValueType, StackedBarChart, UniqueValuesInfo
 from ...chart_type.line_chart import LineChart, LineSeries
 from ..model import RestorationDataModel
 from ..styles import (
@@ -11,6 +14,7 @@ from ..styles import (
     FONT_FAMILY,
     GRID_COLOR,
     REPORTED_COLOR,
+    SDG_COLORS,
     SPATIAL_COLOR,
     TARGET_COLOR,
     TEXT_COLOR,
@@ -56,6 +60,124 @@ def write_progress_to_bar_chart(
     chart.value_axis_label = tr("Area (ha)")
 
     return chart.export()
+
+
+def write_sdg_share_chart(
+    shares: dict[str, float], output_dir: Path, chart_name: str
+) -> tuple[bool, list]:
+    """Save the share of the assessed land area of each integrated SDG
+    15.3.1 class, in percent, as a bar chart."""
+    tr = tr_ecosystem_restoration.tr
+    values = list(shares.values())
+
+    chart = BarChart(
+        root_output_dir=str(output_dir),
+        size=(1000, 510),
+        show_legend=False,
+        categories=[tr(name) for name in shares],
+        series=[
+            BarSeries(
+                tr("Share of assessed land area"),
+                values,
+                [SDG_COLORS.get(name, SPATIAL_COLOR) for name in shares],
+                [f"<b>{value:.1f}%</b>" for value in values],
+            ),
+        ],
+        font_family=FONT_FAMILY,
+        text_color=TEXT_COLOR,
+        axis_color=AXIS_COLOR,
+        grid_color=GRID_COLOR,
+    )
+    chart.base_chart_name = chart_name
+    chart.plot_title = tr("Integrated SDG 15.3.1 result")
+    chart.value_axis_label = tr("Percent of assessed land area")
+
+    return chart.export()
+
+
+def write_sdg_population_chart(
+    people: dict[str, float], output_dir: Path, chart_name: str
+) -> tuple[bool, list]:
+    """Save the people of each class of the soil organic carbon layer, in
+    millions, as a bar chart."""
+    tr = tr_ecosystem_restoration.tr
+    values = [value / 1_000_000 for value in people.values()]
+
+    chart = BarChart(
+        root_output_dir=str(output_dir),
+        size=(1000, 510),
+        show_legend=False,
+        categories=[tr(name) for name in people],
+        series=[
+            BarSeries(
+                tr("Population"),
+                values,
+                [SDG_COLORS.get(name, SPATIAL_COLOR) for name in people],
+                [f"<b>{value:,.2f}</b>" for value in values],
+            ),
+        ],
+        font_family=FONT_FAMILY,
+        text_color=TEXT_COLOR,
+        axis_color=AXIS_COLOR,
+        grid_color=GRID_COLOR,
+    )
+    chart.base_chart_name = chart_name
+    chart.plot_title = tr("Population by land-condition class")
+    chart.value_axis_label = tr("Population (millions)")
+
+    return chart.export()
+
+
+class _SdgStackedBarChart(StackedBarChart):
+    """Stacked bar chart of the size of the SDG charts of the template."""
+
+    @property
+    def preferred_size(self) -> tuple[int, int]:
+        return 1000, 510
+
+
+def write_sdg_component_chart(
+    shares: dict[str, dict[str, float]], output_dir: Path, chart_name: str
+) -> tuple[bool, list]:
+    """Save the share of the assessment area of each SDG 15.3.1 class by
+    component, e.g. Land cover, in percent, as a stacked bar chart."""
+    tr = tr_ecosystem_restoration.tr
+
+    chart = _SdgStackedBarChart(root_output_dir=str(output_dir))
+    chart.data_items = {
+        tr(component): [
+            UniqueValuesInfo(
+                area=None,
+                category_label=tr(name),
+                category_value=None,
+                color=QColor(SDG_COLORS[name]),
+                count=None,
+                coverage_percent=share,
+            )
+            for name, share in component_shares.items()
+        ]
+        for component, component_shares in shares.items()
+    }
+    chart.use_value_type = InfoValueType.PERCENT
+    chart.base_chart_name = chart_name
+    chart.plot_title = _component_title(shares)
+    chart.value_axis_label = tr("Percent of component assessment area")
+
+    return chart.export()
+
+
+def _component_title(shares: dict[str, dict[str, float]]) -> str:
+    """Title of the component chart, the component of the most degraded
+    share, when one is degraded."""
+    tr = tr_ecosystem_restoration.tr
+    component, component_shares = max(
+        shares.items(), key=lambda item: item[1].get("Degraded", 0)
+    )
+    if not component_shares.get("Degraded"):
+        return tr("Component status")
+    return tr("Component status shows {} drives most degradation").format(
+        tr(component).lower()
+    )
 
 
 def write_current_progress_indicator_chart(

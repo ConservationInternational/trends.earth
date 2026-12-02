@@ -10,12 +10,16 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 from ...logger import log
 from ..models import slugify
+from .land_degradation import INTEGRATED_CLASSES, LAND_DEGRADATION_LAYERS, NO_DATA_CLASS
 from .model import IndicatorDataModel, RestorationDataModel, SpatialSupportedOvertime
 from .spatial import EXAMPLE_GEF_CP_ID, GEF_CP_ID_REGEX
 from .writer.chart import (
     write_current_progress_indicator_chart,
     write_progress_over_time_chart,
     write_progress_to_bar_chart,
+    write_sdg_component_chart,
+    write_sdg_population_chart,
+    write_sdg_share_chart,
 )
 from .writer.map import sites_extent
 from .writer.pdf import write_pdf
@@ -414,6 +418,125 @@ def _report_variables(
     return variables
 
 
+def _sdg_shares(land_degradation: dict | None) -> dict[str, float] | None:
+    """Percent of the hectares of the sites of each integrated SDG 15.3.1
+    class, None without hectares."""
+    if not land_degradation or not land_degradation.get("total_area"):
+        return None
+    total_area = land_degradation["total_area"]
+    areas = land_degradation["integrated"]
+    return {name: areas[name] / total_area * 100 for name in INTEGRATED_CLASSES}
+
+
+# Classes of a component of SDG 15.3.1, by the classes of the integrated
+# result, in the order of the charts
+COMPONENT_CLASSES = {
+    "Improved": "Improvement",
+    "Stable": "Stable",
+    "Degraded": "Degradation",
+    NO_DATA_CLASS: NO_DATA_CLASS,
+}
+
+
+def _sdg_component_shares(
+    land_degradation: dict | None,
+) -> dict[str, dict[str, float]] | None:
+    """Percent of the hectares of the sites of each class of each component."""
+    if not land_degradation or not land_degradation.get("total_area"):
+        return None
+    total_area = land_degradation["total_area"]
+    layers = land_degradation["layers"]
+    return {
+        LAND_DEGRADATION_LAYERS[name]: {
+            name_integrated: layers[name]["areas"][class_name] / total_area * 100
+            for name_integrated, class_name in COMPONENT_CLASSES.items()
+        }
+        for name in LAND_DEGRADATION_LAYERS
+        if name in layers
+    }
+
+
+def _sdg_variables(land_degradation: dict | None) -> dict[str, str]:
+    """Hectares and percent of the hectares of the sites of each class."""
+    shares = _sdg_shares(land_degradation)
+    variables = {}
+    for name in (*INTEGRATED_CLASSES, "Total"):
+        key = name.lower().replace(" ", "_")
+        if shares is None:
+            area, share = "-", "-"
+        elif name == "Total":
+            area = f"{land_degradation['total_area']:,.0f}"
+            share = f"{sum(shares.values()):.1f}"
+        else:
+            area = f"{land_degradation['integrated'][name]:,.0f}"
+            share = f"{shares[name]:.1f}"
+        variables[f"te_restoration_sdg_area_{key}"] = area
+        variables[f"te_restoration_sdg_share_{key}"] = share
+    variables.update(_sdg_component_variables(land_degradation))
+    variables.update(_sdg_population_variables(land_degradation))
+    return variables
+
+
+def _sdg_population(land_degradation: dict | None) -> dict[str, float] | None:
+    """People of the population layers, male and female together, by class
+    of the soil organic carbon layer, None without people."""
+    population = (land_degradation or {}).get("population") or {}
+    people = {
+        class_name: sum(layer["people"][class_name] for layer in population.values())
+        for class_name in INTEGRATED_CLASSES
+    }
+    return people if sum(people.values()) > 0 else None
+
+
+def _sdg_population_variables(land_degradation: dict | None) -> dict[str, str]:
+    """People of each class of the soil organic carbon layer and their
+    percent of all the people, e.g. te_restoration_sdg_count_improved_population
+    and te_restoration_sdg_share_improved_population, "-" without people."""
+    people = _sdg_population(land_degradation)
+    total = sum(people.values()) if people else 0.0
+    variables = {}
+    for class_name in (*INTEGRATED_CLASSES, "Total"):
+        key = f"{class_name.lower().replace(' ', '_')}_population"
+        if people is None:
+            count, share = "-", "-"
+        else:
+            value = total if class_name == "Total" else people[class_name]
+            count, share = f"{value:,.0f}", f"{value / total * 100:.1f}"
+        variables[f"te_restoration_sdg_count_{key}"] = count
+        variables[f"te_restoration_sdg_share_{key}"] = share
+    return variables
+
+
+# Names of the components of SDG 15.3.1 in the variables of the template
+COMPONENT_VARIABLE_NAMES = {
+    "land_cover": "land_cover",
+    "soil_organic_carbon": "soil_organic_carbon",
+    "productivity": "land_productivity",
+}
+
+
+def _sdg_component_variables(land_degradation: dict | None) -> dict[str, str]:
+    """Hectares and percent of the hectares of the sites of each class of each
+    component of SDG 15.3.1, e.g. te_restoration_sdg_area_improved_land_cover
+    and te_restoration_sdg_share_improved_land_cover, "-" for a component
+    without layer or without hectares."""
+    shares = _sdg_component_shares(land_degradation) or {}
+    layers = (land_degradation or {}).get("layers", {})
+    variables = {}
+    for name, component in COMPONENT_VARIABLE_NAMES.items():
+        component_shares = shares.get(LAND_DEGRADATION_LAYERS[name])
+        for class_name, layer_class in COMPONENT_CLASSES.items():
+            key = f"{class_name.lower().replace(' ', '_')}_{component}"
+            if component_shares:
+                area = f"{layers[name]['areas'][layer_class]:,.0f}"
+                share = f"{component_shares[class_name]:.1f}"
+            else:
+                area, share = "-", "-"
+            variables[f"te_restoration_sdg_area_{key}"] = area
+            variables[f"te_restoration_sdg_share_{key}"] = share
+    return variables
+
+
 def _site_maps(
     selected_sites: dict[tuple[str, int], list[dict]],
     reporting_period: tuple[int, int],
@@ -446,11 +569,14 @@ def generate_report(
     spatial_data_version: str,
     gef_child_project: str,
     selected_sites: dict[tuple[str, int], list[dict]],
+    land_degradation: dict | None = None,
 ) -> Path | None:
     """Generate the PDF report of Ecosystem Restoration Progress.
 
     The reporting period is the baseline year and the reporting year.
     The selected sites are the sites of read_sites_yearly drawn in the maps.
+    The land degradation is the result of calculate_land_degradation, None
+    without SDG 15.3.1 layers.
     Returns the path of the PDF, or None when it could not be exported.
     """
     global_data = _format_data(data, spatial_data, reporting_period)
@@ -506,17 +632,43 @@ def generate_report(
                 charts_dir, chart_name
             )
 
+    # Integrated SDG 15.3.1 result, share of the assessed land area
+    shares = _sdg_shares(land_degradation)
+    if shares is not None and _log_export(
+        "sdg_share", write_sdg_share_chart(shares, charts_dir, "sdg_share")
+    ):
+        pictures["SDG.Chart1"] = _chart_path(charts_dir, "sdg_share")
+
+    # People by class of the soil organic carbon layer
+    population = _sdg_population(land_degradation)
+    if population is not None and _log_export(
+        "sdg_population",
+        write_sdg_population_chart(population, charts_dir, "sdg_population"),
+    ):
+        pictures["SDG.Chart4"] = _chart_path(charts_dir, "sdg_population")
+
+    # SDG 15.3.1 components, share of their assessment area
+    component_shares = _sdg_component_shares(land_degradation)
+    if component_shares and _log_export(
+        "sdg_components",
+        write_sdg_component_chart(component_shares, charts_dir, "sdg_components"),
+    ):
+        pictures["SDG.Chart2"] = _chart_path(charts_dir, "sdg_components")
+
     return write_pdf(
         TEMPLATE_PATH,
-        _report_variables(
-            report_title,
-            reporting_scope,
-            global_data,
-            countries,
-            reporting_period,
-            spatial_data_version,
-            gef_child_project,
-        ),
+        {
+            **_report_variables(
+                report_title,
+                reporting_scope,
+                global_data,
+                countries,
+                reporting_period,
+                spatial_data_version,
+                gef_child_project,
+            ),
+            **_sdg_variables(land_degradation),
+        },
         pictures,
         output_dir / "Restoration_Progress_Report.pdf",
         _site_maps(selected_sites, reporting_period),

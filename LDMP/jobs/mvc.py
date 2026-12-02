@@ -613,8 +613,7 @@ class DatasetEditorWidget(QtWidgets.QWidget, WidgetDatasetItemUi):
                 self.download_tb.hide()
                 self.add_to_canvas_pb.hide()
                 self.open_details_tb.hide()
-            elif self.job.is_file():
-                # File jobs need most buttons hidden
+            elif self.job.is_file() and not self.job.is_raster():
                 self.download_tb.hide()
                 self.add_to_canvas_pb.hide()
                 self.metadata_pb.hide()

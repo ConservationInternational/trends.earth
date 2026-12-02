@@ -11,21 +11,38 @@
  ***************************************************************************/
 """
 
+import json
 from pathlib import Path
 
 import qgis.gui
-from qgis.core import QgsProject, QgsVectorLayer
+from qgis.core import (
+    QgsColorRampShader,
+    QgsMapLayerProxyModel,
+    QgsPalettedRasterRenderer,
+    QgsProject,
+    QgsProviderRegistry,
+    QgsRasterLayer,
+    QgsSingleBandPseudoColorRenderer,
+    QgsVectorLayer,
+)
 from qgis.gui import QgsFileWidget
 from qgis.PyQt import QtCore, QtWidgets, uic
 from te_schemas.algorithms import ExecutionScript
 
 from . import calculate
 from .jobs.manager import job_manager
+from .layers import tr_layers
 from .reports.ecosystem_restoration.data_progress_template.generator import (
     DEFAULT_COUNTRY,
     countries,
     read_child_projects,
     write_data_template,
+)
+from .reports.ecosystem_restoration.land_degradation import (
+    DEGRADATION_CLASSES,
+    LAND_DEGRADATION_LAYERS,
+    POPULATION_CLASS_LAYER,
+    POPULATION_LAYERS,
 )
 from .reports.ecosystem_restoration.report import (
     COUNTRY,
@@ -72,10 +89,193 @@ DlgEcosystemRestorationDataTemplateUi, _ = uic.loadUiType(
 )
 
 
+def raster_layer_path(layer) -> str:
+    """Path of the file of a raster layer."""
+    return (
+        QgsProviderRegistry.instance()
+        .decodeUri(layer.providerType(), layer.source())
+        .get("path", "")
+    )
+
+
+def source_band_info(path: str, band: int) -> dict | None:
+    """Name and metadata of a band of a Trends.Earth dataset, from the job
+    JSON in the folder of the file, None when the file is of no dataset."""
+    path = Path(path).resolve()
+    for job_path in path.parent.glob("*.json"):
+        try:
+            job = json.loads(job_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        results = job.get("results") if isinstance(job, dict) else None
+        for result in results if isinstance(results, list) else [results]:
+            if not isinstance(result, dict) or result.get("type") != "RasterResults":
+                continue
+            rasters = list((result.get("rasters") or {}).values())
+            # The bands of the main VRT, of all the rasters, or of one raster
+            if _same_file((result.get("uri") or {}).get("uri"), path):
+                bands = [b for raster in rasters for b in raster.get("bands", [])]
+            else:
+                bands = next(
+                    (
+                        raster.get("bands", [])
+                        for raster in rasters
+                        if _same_file((raster.get("uri") or {}).get("uri"), path)
+                    ),
+                    [],
+                )
+            if 1 <= band <= len(bands):
+                return {
+                    "name": bands[band - 1].get("name"),
+                    "metadata": bands[band - 1].get("metadata") or {},
+                }
+    return None
+
+
+def _same_file(uri, path: Path) -> bool:
+    return bool(uri) and Path(uri).resolve() == path
+
+
+def _exact(value: float) -> dict:
+    return {"min": value, "max": value, "min_inclusive": True}
+
+
+def degradation_class_values(renderer) -> dict[str, list[dict]]:
+    """Value ranges of each degradation class of a singleband pseudocolor or
+    a paletted symbology, as QGIS draws them, by the English name of the
+    class, its label in English or translated, case ignored.
+
+    A range has a min, a max, None for no limit, and min_inclusive: an exact
+    value, or for a discrete color ramp the values above the value of the
+    previous item up to the value of the item, and above the last item when
+    the values are not clipped.
+    """
+    items = []
+    if isinstance(renderer, QgsSingleBandPseudoColorRenderer):
+        shader = renderer.shader()
+        function = shader.rasterShaderFunction() if shader else None
+        ramp = sorted(
+            function.colorRampItemList() if function else [],
+            key=lambda item: item.value,
+        )
+        discrete = (
+            function is not None
+            and function.colorRampType() == QgsColorRampShader.Discrete
+        )
+        for index, item in enumerate(ramp):
+            if not discrete:
+                items.append((_exact(item.value), item.label))
+                continue
+            last = index == len(ramp) - 1
+            items.append(
+                (
+                    {
+                        "min": ramp[index - 1].value if index else None,
+                        "max": None if last and not function.clip() else item.value,
+                        "min_inclusive": False,
+                    },
+                    item.label,
+                )
+            )
+    elif isinstance(renderer, QgsPalettedRasterRenderer):
+        items = [(_exact(item.value), item.label) for item in renderer.classes()]
+
+    values = {}
+    for value_range, label in items:
+        label = label.strip().lower()
+        for name in DEGRADATION_CLASSES:
+            if label in (name.lower(), tr_layers.tr(name).strip().lower()):
+                values.setdefault(name, []).append(value_range)
+    return values
+
+
+def band_no_data_value(layer, band: int) -> float | None:
+    """No data of the band of the file of a raster layer, None without."""
+    provider = layer.dataProvider()
+    if provider.sourceHasNoDataValue(band):
+        return provider.sourceNoDataValue(band)
+    return None
+
+
+def degradation_symbology_errors(layer, band: int) -> list[str]:
+    """Test symbology and layers for the SDG layers."""
+    # Read by GDAL in the job, e.g. a TIFF or a VRT
+    errors = _raster_file_errors(layer, band)
+    if errors:
+        return errors
+    renderer = layer.renderer()
+    if renderer is None:
+        return [tr_layers.tr("The layer has no symbology.")]
+    if band not in renderer.usesBands():
+        return [
+            tr_layers.tr("The symbology of the layer is not of the band {}.").format(
+                band
+            )
+        ]
+    values = degradation_class_values(renderer)
+    missing = [name for name in DEGRADATION_CLASSES if name not in values]
+    if missing:
+        return [
+            tr_layers.tr("The symbology of the layer has no class: {}.").format(
+                ", ".join(missing)
+            )
+        ]
+    return []
+
+
+def _raster_file_errors(layer, band: int) -> list[str]:
+    """Errors of a raster file layer and its band, read by GDAL in the job."""
+    if not isinstance(layer, QgsRasterLayer):
+        return [tr_layers.tr("The layer is not a raster layer.")]
+    if layer.providerType() != "gdal" or not raster_layer_path(layer):
+        return [tr_layers.tr("The layer is not a raster file.")]
+    if band is None or not 1 <= band <= layer.bandCount():
+        return [tr_layers.tr("Select a band of the layer.")]
+    return []
+
+
+def same_grid(layer, other) -> bool:
+    """Whether two raster layers have the same CRS, extent and pixels."""
+    if (
+        layer.crs() != other.crs()
+        or layer.width() != other.width()
+        or layer.height() != other.height()
+    ):
+        return False
+    extent, other_extent = layer.extent(), other.extent()
+    # A small part of a pixel, for the rounding of the coordinates
+    tolerance = min(layer.rasterUnitsPerPixelX(), layer.rasterUnitsPerPixelY()) / 1000
+    return all(
+        abs(value - other_value) <= tolerance
+        for value, other_value in (
+            (extent.xMinimum(), other_extent.xMinimum()),
+            (extent.yMinimum(), other_extent.yMinimum()),
+            (extent.xMaximum(), other_extent.xMaximum()),
+            (extent.yMaximum(), other_extent.yMaximum()),
+        )
+    )
+
+
+def population_layer_errors(layer, band: int, soc_layer) -> list[str]:
+    """Errors of a population layer: a raster file, counted by the classes
+    of the soil organic carbon layer, on its grid."""
+    errors = _raster_file_errors(layer, band)
+    if errors:
+        return errors
+    if soc_layer is None:
+        return [tr_layers.tr("Select the soil organic carbon layer.")]
+    if isinstance(soc_layer, QgsRasterLayer) and not same_grid(layer, soc_layer):
+        return [
+            tr_layers.tr(
+                "The layer is not on the grid of the soil organic carbon layer: "
+                "its CRS, extent and pixel size must be the same."
+            )
+        ]
+    return []
+
+
 class _CountryInput:
-    """Country input of a template dialog, its editable combo box country:
-    a country of the child projects, or an ISO3 entered, DEFAULT_COUNTRY by
-    default."""
+    """Country input of a template dialog."""
 
     def _setup_country(self):
         # Country name shown, its ISO3 as the data
@@ -172,7 +372,7 @@ class DlgEcosystemRestorationProgress(
             self.reporting_scope_country_radio_button,
             self.reporting_scope_custom_aoi_radio_button,
         ):
-            radio_button.toggled.connect(self._update_reporting_scope)
+            radio_button.toggled.connect(self._reporting_scope_changed)
 
         # Child projects of the report data, searched by any part of their GEF_CP_ID
         completer = self.child_project.completer()
@@ -215,7 +415,7 @@ class DlgEcosystemRestorationProgress(
         self._latest_layer = None
         self._site_lists: dict[str, QtWidgets.QListWidget] = {}
         self._setup_site_lists()
-        self.spatial_layers.fileChanged.connect(self._load_latest_layer)
+        self.spatial_layers.fileChanged.connect(self._spatial_layers_changed)
         for radio_button in (
             self.reporting_scope_project_radio_button,
             self.reporting_scope_country_radio_button,
@@ -226,8 +426,11 @@ class DlgEcosystemRestorationProgress(
         self.child_project.currentTextChanged.connect(self._update_site_lists)
         self.country.currentTextChanged.connect(self._update_site_lists)
 
+        # Optional SDG 15.3.1 layers, their symbology checked when chosen
+        self._setup_land_degradation_layers()
+
         self._finish_initialization()
-        self._update_reporting_scope()
+        self._reporting_scope_changed()
 
     def _reporting_scope(self) -> str:
         """Reporting scope of the checked radio button."""
@@ -237,9 +440,8 @@ class DlgEcosystemRestorationProgress(
             return REPORTING_SCOPE_CUSTOM_AOI
         return REPORTING_SCOPE_PROJECT
 
-    def _update_reporting_scope(self):
-        """Show the inputs of the reporting scope: the filter of the child
-        projects, the country, or the current region."""
+    def _reporting_scope_changed(self):
+        """When reporting scope updates, change the visibility."""
         reporting_scope = self._reporting_scope()
         self.child_project_box.setVisible(reporting_scope == REPORTING_SCOPE_PROJECT)
         self.country_box.setVisible(reporting_scope == REPORTING_SCOPE_COUNTRY)
@@ -247,9 +449,128 @@ class DlgEcosystemRestorationProgress(
         self.region_la.setVisible(is_custom_aoi)
         self.region_button.setVisible(is_custom_aoi)
 
+    def _setup_land_degradation_layers(self):
+        """Get the land degradation and population layers list."""
+        for name in (*LAND_DEGRADATION_LAYERS, *POPULATION_LAYERS):
+            layer_combo = getattr(self, f"{name}_layer")
+            band_combo = getattr(self, f"{name}_band")
+            layer_combo.setFilters(QgsMapLayerProxyModel.RasterLayer)
+            layer_combo.setAllowEmptyLayer(True)
+            layer_combo.setCurrentIndex(0)
+            band_combo.setLayer(None)
+            layer_combo.layerChanged.connect(
+                lambda layer, name=name: self._land_degradation_layer_changed(
+                    name, layer
+                )
+            )
+            band_combo.bandChanged.connect(
+                lambda _, name=name: self._update_land_degradation_status(name)
+            )
+            self._update_land_degradation_status(name)
+
+    def _land_degradation_layer_changed(self, name: str, layer):
+        """List the bands of the layer, the band of its symbology chosen."""
+        band_combo = getattr(self, f"{name}_band")
+        band_combo.blockSignals(True)
+        band_combo.setLayer(layer)
+        if isinstance(layer, QgsRasterLayer) and layer.renderer() is not None:
+            bands = layer.renderer().usesBands()
+            if bands:
+                band_combo.setBand(bands[0])
+        band_combo.blockSignals(False)
+        self._update_land_degradation_status(name)
+        # The population layers are on the grid of the soil organic carbon
+        if name == POPULATION_CLASS_LAYER:
+            for population_name in POPULATION_LAYERS:
+                self._update_land_degradation_status(population_name)
+
+    def _land_degradation_layer(self, name: str):
+        """Layer and band chosen of the SDG 15.3.1 layer, None when none."""
+        layer = getattr(self, f"{name}_layer").currentLayer()
+        if layer is None:
+            return None, None
+        return layer, getattr(self, f"{name}_band").currentBand()
+
+    def _land_degradation_errors(self, name: str) -> list[str]:
+        """Errors of the symbology of the chosen layer, or of the population
+        layer, none without layer."""
+        layer, band = self._land_degradation_layer(name)
+        if layer is None:
+            return []
+        if name in POPULATION_LAYERS:
+            soc_layer, _ = self._land_degradation_layer(POPULATION_CLASS_LAYER)
+            return population_layer_errors(layer, band, soc_layer)
+        return degradation_symbology_errors(layer, band)
+
+    def _update_land_degradation_status(self, name: str):
+        """Show the errors of the symbology under the layer."""
+        status = getattr(self, f"{name}_status")
+        errors = self._land_degradation_errors(name)
+        status.setText("\n".join(errors))
+        status.setVisible(bool(errors))
+
+    def _land_degradation_params(self) -> dict[str, dict]:
+        """Return degradation parameters for this layer."""
+        params = {}
+        for name in LAND_DEGRADATION_LAYERS:
+            layer, band = self._land_degradation_layer(name)
+            if layer is None:
+                continue
+            params[name] = {
+                "name": layer.name(),
+                "source": raster_layer_path(layer),
+                "band": band,
+                "classes": degradation_class_values(layer.renderer()),
+                "no_data_value": band_no_data_value(layer, band),
+                "band_info": source_band_info(raster_layer_path(layer), band),
+            }
+        return params
+
+    def _population_params(self) -> dict[str, dict]:
+        """Return the parameters of the chosen population layers."""
+        params = {}
+        for name in POPULATION_LAYERS:
+            layer, band = self._land_degradation_layer(name)
+            if layer is None:
+                continue
+            params[name] = {
+                "name": layer.name(),
+                "source": raster_layer_path(layer),
+                "band": band,
+                "no_data_value": band_no_data_value(layer, band),
+                "band_info": source_band_info(raster_layer_path(layer), band),
+            }
+        return params
+
+    def _check_land_degradation_layers(self) -> bool:
+        """Shows an error and returns False when layer has errors."""
+        messages = []
+        for name, label in {**LAND_DEGRADATION_LAYERS, **POPULATION_LAYERS}.items():
+            self._update_land_degradation_status(name)
+            errors = self._land_degradation_errors(name)
+            if errors:
+                layer, _ = self._land_degradation_layer(name)
+                messages.append(
+                    self.tr("{} layer {}: {}").format(
+                        self.tr(label), layer.name(), " ".join(errors)
+                    )
+                )
+        if not messages:
+            return True
+        QtWidgets.QMessageBox.critical(
+            None,
+            self.tr("Error"),
+            self.tr(
+                "Select the degradation band of the SDG 15.3.1 output layers, "
+                "with the Degradation, Stable and Improvement classes, and the "
+                "population layers on the grid of the soil organic carbon "
+                "layer:\n{}"
+            ).format("\n".join(messages)),
+        )
+        return False
+
     def _setup_site_lists(self):
-        """The list of checkable sites of each indicator, of the .ui, e.g.
-        indicator_1_sites, with its Select all and Unselect all buttons."""
+        """Setup site list selection."""
         for indicator_name in INDICATORS:
             site_list = getattr(self, f"{indicator_name}_sites")
             for button_name, state in (
@@ -268,7 +589,7 @@ class DlgEcosystemRestorationProgress(
         for row in range(site_list.count()):
             site_list.item(row).setCheckState(state)
 
-    def _load_latest_layer(self, *_):
+    def _spatial_layers_changed(self, *_):
         """Open the latest spatial input file, the sites of its lists."""
         paths = QgsFileWidget.splitFilePaths(self.spatial_layers.filePath())
         path = latest_file(paths)
@@ -372,15 +693,13 @@ class DlgEcosystemRestorationProgress(
             )
 
     def _reporting_year_changed(self, year: int):
-        """The baseline year is not after the reporting year, it is changed to
-        the reporting year when it is."""
+        """Update when reporting year changed."""
         if self.baseline_year.value() > year:
             self.baseline_year.setValue(year)
         self.baseline_year.setMaximum(year)
 
     def _baseline_year_changed(self, year: int):
-        """The reporting year is not before the baseline year, it is changed
-        to the baseline year when it is."""
+        """Update when baseline year changed."""
         if self.reporting_year.value() < year:
             self.reporting_year.setValue(year)
 
@@ -448,8 +767,7 @@ class DlgEcosystemRestorationProgress(
             )
 
     def _load_child_projects(self, path: str):
-        """List the GEF_CP_ID of the report data in the child project input,
-        and its Country in the country input."""
+        """Load child projects."""
         child_projects = set()
         countries = set()
         if path and Path(path).is_file():
@@ -655,6 +973,10 @@ class DlgEcosystemRestorationProgress(
             )
             return
 
+        # Optional SDG 15.3.1 layers, with the degradation symbology
+        if not self._check_land_degradation_layers():
+            return
+
         # Sites of the maps, one site at least
         selected_sites = self._selected_sites()
         if not self._check_selected_sites(selected_sites):
@@ -681,6 +1003,8 @@ class DlgEcosystemRestorationProgress(
                 for spatial_layer in spatial_layers
             ],
             "selected_sites": selected_sites,
+            "land_degradation_layers": self._land_degradation_params(),
+            "population_layers": self._population_params(),
         }
         job_manager.submit_local_job_as_qgstask(
             job_params, self.LOCAL_SCRIPT_NAME, self.aoi

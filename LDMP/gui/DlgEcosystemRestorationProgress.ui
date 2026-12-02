@@ -53,18 +53,12 @@
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
           </property>
-          <property name="toolTip">
-           <string>Title of the report, on its first page and its reporting scope.</string>
-          </property>
           <property name="title">
            <string>Report title</string>
           </property>
           <layout class="QVBoxLayout" name="report_title_box_layout">
            <item>
             <widget class="QLineEdit" name="report_title">
-             <property name="toolTip">
-              <string>Title of the report, on its first page and its reporting scope.</string>
-             </property>
              <property name="text">
               <string>Project Restoration Progress Report</string>
              </property>
@@ -94,9 +88,6 @@
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
           </property>
-          <property name="toolTip">
-           <string>XLSX file with the target and the reported progress of each sub-indicator.</string>
-          </property>
           <property name="title">
            <string>Restoration progress report data</string>
           </property>
@@ -108,9 +99,6 @@
                <horstretch>0</horstretch>
                <verstretch>0</verstretch>
               </sizepolicy>
-             </property>
-             <property name="toolTip">
-              <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;XLSX file with one row per sub-indicator of a child project and the columns GEF_CP_ID, Country, indicator, sub_indicator, target and reported_progress.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
              </property>
              <property name="filter">
               <string>Excel files (*.xlsx)</string>
@@ -157,9 +145,6 @@
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
           </property>
-          <property name="toolTip">
-           <string>Polygon layers of the restoration sites of one country, named [ISO COUNTRY]_V[YYYYMMDD], e.g. IDN_V20261231.</string>
-          </property>
           <property name="title">
            <string>Spatial input (restoration sites)</string>
           </property>
@@ -184,9 +169,6 @@
                  <verstretch>0</verstretch>
                 </sizepolicy>
                </property>
-               <property name="toolTip">
-                <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;GeoJSON, KML, KMZ or Shapefile files of the restoration sites of one country, in WGS 84 (EPSG:4326), with one layer each, named [ISO COUNTRY]_V[YYYYMMDD], e.g. IDN_V20261231.shp. A site has one record in a year, the record of the latest file.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-               </property>
                <property name="storageMode">
                 <enum>QgsFileWidget::GetMultipleFiles</enum>
                </property>
@@ -194,9 +176,6 @@
              </item>
              <item>
               <widget class="QPushButton" name="spatial_layers_load_button">
-               <property name="toolTip">
-                <string>Load the selected files into the QGIS project, to view or edit them.</string>
-               </property>
                <property name="text">
                 <string>Load to QGIS</string>
                </property>
@@ -216,9 +195,6 @@
            </item>
            <item>
             <widget class="QLabel" name="spatial_layers_template_label">
-             <property name="toolTip">
-              <string>Save a template of the restoration sites of a country, named [ISO COUNTRY]_V[YYYYMMDD] from the ISO3 and the date entered: a Shapefile with its fields, QGIS form and legend, or a GeoJSON, KML or KMZ with one example site to delete.</string>
-             </property>
              <property name="text">
               <string>&lt;a href=&quot;template&quot;&gt;Download template here&lt;/a&gt;</string>
              </property>
@@ -238,18 +214,12 @@
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
           </property>
-          <property name="toolTip">
-           <string>Reporting scope of the report: the child projects of the report data, the restoration sites of a country, or a custom AOI.</string>
-          </property>
           <property name="title">
            <string>Reporting scope</string>
           </property>
           <layout class="QVBoxLayout" name="reporting_scope_layout">
            <item>
             <widget class="QRadioButton" name="reporting_scope_project_radio_button">
-             <property name="toolTip">
-              <string>Report all the child projects, or one child project, of the report data.</string>
-             </property>
              <property name="text">
               <string>Project</string>
              </property>
@@ -260,9 +230,6 @@
            </item>
            <item>
             <widget class="QRadioButton" name="reporting_scope_country_radio_button">
-             <property name="toolTip">
-              <string>Report the rows of the report data and the restoration sites of a country.</string>
-             </property>
              <property name="text">
               <string>Country</string>
              </property>
@@ -270,9 +237,6 @@
            </item>
            <item>
             <widget class="QRadioButton" name="reporting_scope_custom_aoi_radio_button">
-             <property name="toolTip">
-              <string>Report the restoration sites of the current region. For now, all the restoration sites of all the child projects.</string>
-             </property>
              <property name="text">
               <string>Custom AOI</string>
              </property>
@@ -292,9 +256,6 @@
           <layout class="QVBoxLayout" name="child_project_layout">
            <item>
             <widget class="QRadioButton" name="all_child_projects_radio_button">
-             <property name="toolTip">
-              <string>Report all the child projects of the report data file.</string>
-             </property>
              <property name="text">
               <string>All child projects</string>
              </property>
@@ -307,9 +268,6 @@
             <layout class="QHBoxLayout" name="select_child_project_layout">
              <item>
               <widget class="QRadioButton" name="child_project_radio_button">
-               <property name="toolTip">
-                <string>Report only one child project of the report data file.</string>
-               </property>
                <property name="text">
                 <string>Child project:</string>
                </property>
@@ -325,9 +283,6 @@
                  <horstretch>0</horstretch>
                  <verstretch>0</verstretch>
                 </sizepolicy>
-               </property>
-               <property name="toolTip">
-                <string>GEF_CP_ID of the child project, from the report data file. Type to search.</string>
                </property>
                <property name="editable">
                 <bool>true</bool>
@@ -353,9 +308,6 @@
           <layout class="QVBoxLayout" name="country_layout">
            <item>
             <widget class="QComboBox" name="country">
-             <property name="toolTip">
-              <string>ISO3 of the country of the report, from the Country of the report data file: its rows and the restoration sites of the country. Type to search.</string>
-             </property>
              <property name="editable">
               <bool>true</bool>
              </property>
@@ -388,9 +340,6 @@
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
           </property>
-          <property name="toolTip">
-           <string>Reporting period of the report, from the baseline year to the monitoring year. The spatially supported area of a year is the area of the sites with a Date in that year.</string>
-          </property>
           <property name="title">
            <string>Reporting period</string>
           </property>
@@ -421,9 +370,6 @@
                </item>
                <item>
                 <widget class="QSpinBox" name="baseline_year">
-                 <property name="toolTip">
-                  <string>First year of the reporting period, not after the monitoring year.</string>
-                 </property>
                 </widget>
                </item>
               </layout>
@@ -455,9 +401,6 @@
                </item>
                <item>
                 <widget class="QSpinBox" name="reporting_year">
-                 <property name="toolTip">
-                  <string>Last year of the reporting period, not after this year.</string>
-                 </property>
                 </widget>
                </item>
               </layout>
@@ -671,6 +614,221 @@
          </widget>
         </item>
         <item>
+         <spacer name="verticalSpacer_6">
+          <property name="orientation">
+           <enum>Qt::Vertical</enum>
+          </property>
+          <property name="sizeType">
+           <enum>QSizePolicy::Fixed</enum>
+          </property>
+          <property name="sizeHint" stdset="0">
+           <size>
+            <width>20</width>
+            <height>10</height>
+           </size>
+          </property>
+         </spacer>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="land_degradation_box">
+          <property name="styleSheet">
+           <string notr="true">QGroupBox { font-weight: bold; }</string>
+          </property>
+          <property name="title">
+           <string>SDG 15.3.1. Land degradation</string>
+          </property>
+          <layout class="QVBoxLayout" name="land_degradation_box_layout">
+           <item>
+            <widget class="QLabel" name="land_degradation_help_label">
+             <property name="styleSheet">
+              <string notr="true">font-weight: normal;</string>
+             </property>
+             <property name="text">
+              <string>This requires the SDG 15.3.1 output layers. Run the SDG 15.3.1 algorithm and load its output layers into QGIS. Select the &quot;degradation&quot; band for each type. The layers are optional, and their symbology must have the Degradation, Stable and Improvement classes. The population layers, in people per hectare, are counted by the classes of the soil organic carbon layer, on its grid.</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <layout class="QGridLayout" name="land_degradation_layers_layout">
+             <item row="0" column="0">
+              <widget class="QLabel" name="land_cover_layer_label">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal;</string>
+               </property>
+               <property name="text">
+                <string>Land cover layer</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="1">
+              <widget class="QgsMapLayerComboBox" name="land_cover_layer">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="2">
+              <widget class="QgsRasterBandComboBox" name="land_cover_band">
+              </widget>
+             </item>
+             <item row="1" column="1" colspan="2">
+              <widget class="QLabel" name="land_cover_status">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal; color: #c62828;</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="0">
+              <widget class="QLabel" name="soil_organic_carbon_layer_label">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal;</string>
+               </property>
+               <property name="text">
+                <string>Soil organic carbon layer</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="1">
+              <widget class="QgsMapLayerComboBox" name="soil_organic_carbon_layer">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="2">
+              <widget class="QgsRasterBandComboBox" name="soil_organic_carbon_band">
+              </widget>
+             </item>
+             <item row="3" column="1" colspan="2">
+              <widget class="QLabel" name="soil_organic_carbon_status">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal; color: #c62828;</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item row="4" column="0">
+              <widget class="QLabel" name="productivity_layer_label">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal;</string>
+               </property>
+               <property name="text">
+                <string>Productivity layer</string>
+               </property>
+              </widget>
+             </item>
+             <item row="4" column="1">
+              <widget class="QgsMapLayerComboBox" name="productivity_layer">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="4" column="2">
+              <widget class="QgsRasterBandComboBox" name="productivity_band">
+              </widget>
+             </item>
+             <item row="5" column="1" colspan="2">
+              <widget class="QLabel" name="productivity_status">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal; color: #c62828;</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item row="6" column="0">
+              <widget class="QLabel" name="population_male_layer_label">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal;</string>
+               </property>
+               <property name="text">
+                <string>Population (Male) layer</string>
+               </property>
+              </widget>
+             </item>
+             <item row="6" column="1">
+              <widget class="QgsMapLayerComboBox" name="population_male_layer">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="6" column="2">
+              <widget class="QgsRasterBandComboBox" name="population_male_band">
+              </widget>
+             </item>
+             <item row="7" column="1" colspan="2">
+              <widget class="QLabel" name="population_male_status">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal; color: #c62828;</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item row="8" column="0">
+              <widget class="QLabel" name="population_female_layer_label">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal;</string>
+               </property>
+               <property name="text">
+                <string>Population (Female) layer</string>
+               </property>
+              </widget>
+             </item>
+             <item row="8" column="1">
+              <widget class="QgsMapLayerComboBox" name="population_female_layer">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+              </widget>
+             </item>
+             <item row="8" column="2">
+              <widget class="QgsRasterBandComboBox" name="population_female_band">
+              </widget>
+             </item>
+             <item row="9" column="1" colspan="2">
+              <widget class="QLabel" name="population_female_status">
+               <property name="styleSheet">
+                <string notr="true">font-weight: normal; color: #c62828;</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
          <spacer name="verticalSpacer_5">
           <property name="orientation">
            <enum>Qt::Vertical</enum>
@@ -715,9 +873,6 @@
               <verstretch>0</verstretch>
              </sizepolicy>
             </property>
-            <property name="toolTip">
-             <string>The current selected region of interest</string>
-            </property>
             <property name="text">
              <string>region name</string>
             </property>
@@ -728,9 +883,6 @@
           </item>
           <item>
            <widget class="QPushButton" name="region_button">
-            <property name="toolTip">
-             <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Opens settings dialog in order to change region of interest.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-            </property>
             <property name="text">
              <string>Change region</string>
             </property>
@@ -746,9 +898,6 @@
             <verstretch>0</verstretch>
            </sizepolicy>
           </property>
-          <property name="toolTip">
-           <string>Input the name that will be assigned to the execution task.</string>
-          </property>
           <property name="text">
            <string>Execution name:</string>
           </property>
@@ -756,9 +905,6 @@
         </item>
         <item>
          <widget class="QLineEdit" name="execution_name">
-          <property name="toolTip">
-           <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;Input for the name that will be assigned to the execution task, if not filled the algorithm name will be used as the task name.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
-          </property>
          </widget>
         </item>
         <item>
@@ -793,9 +939,6 @@
             <width>16777215</width>
             <height>100</height>
            </size>
-          </property>
-          <property name="toolTip">
-           <string>User notes associated with the executed task.</string>
           </property>
          </widget>
         </item>
@@ -858,6 +1001,16 @@ p, li { white-space: pre-wrap; }
    <class>QgsFileWidget</class>
    <extends>QWidget</extends>
    <header>qgsfilewidget.h</header>
+  </customwidget>
+  <customwidget>
+   <class>QgsMapLayerComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qgsmaplayercombobox.h</header>
+  </customwidget>
+  <customwidget>
+   <class>QgsRasterBandComboBox</class>
+   <extends>QComboBox</extends>
+   <header>qgsrasterbandcombobox.h</header>
   </customwidget>
   <customwidget>
    <class>QgsCollapsibleGroupBox</class>

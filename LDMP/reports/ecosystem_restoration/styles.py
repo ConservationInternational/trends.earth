@@ -15,3 +15,10 @@ TEXT_COLOR = "#2A2A2A"
 AXIS_COLOR = "#2A2A2A"
 GRID_COLOR = "#DCDCDC"
 FONT_FAMILY = "DejaVu Sans, Arial, Helvetica, sans-serif"
+# Colors of the SDG 15.3.1 classes in the charts
+SDG_COLORS = {
+    "Improved": "#66A61E",
+    "Stable": "#25326B",
+    "Degraded": "#C54F53",
+    "No data": "#9BA3AB",
+}

@@ -1,5 +1,6 @@
 import unittest
 from multiprocessing import Process
+from unittest.mock import Mock
 
 from mock.mock_http_server import MockApiServer, run_mock_api_server
 from qgis.core import QgsApplication, QgsAuthMethodConfig
@@ -63,7 +64,9 @@ class CalculateLocalSoc(unittest.TestCase):
         job_manager.api_client = self.api_client
         job_dict = {"task_notes": "Test"}
 
-        response = job_manager.submit_remote_job(job_dict, script.id)
+        aoi = Mock()
+        aoi.get_geojson.return_value = {"type": "FeatureCollection", "features": []}
+        response = job_manager.submit_remote_job(job_dict, script.id, aoi)
 
         self.assertIsNotNone(response)
         if isinstance(response, Job):

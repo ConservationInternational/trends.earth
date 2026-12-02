@@ -1697,6 +1697,7 @@ class JobManager(QtCore.QObject):
         self,
         params: dict,
         script_id: uuid.UUID,
+        area_of_interest: areaofinterest.AOI,
     ) -> Job | None:
         """Submit a job for remote execution
 
@@ -1709,6 +1710,9 @@ class JobManager(QtCore.QObject):
 
         # Note - this is a reimplementation of api.run_script
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         final_params["task_notes"] = params["task_notes"]
         final_params["local_context"] = (
             jobs.JobLocalContext().Schema().dump(_get_local_context())
@@ -1723,6 +1727,10 @@ class JobManager(QtCore.QObject):
             job = None
         else:
             job = _get_job_schema().load(raw_job)
+            if not job.params:
+                job.params = final_params
+            else:
+                job.params["report_aoi"] = final_params["report_aoi"]
 
             # Safely set result extents to prevent crashes from file access issues
             try:
@@ -1745,6 +1753,9 @@ class JobManager(QtCore.QObject):
         area_of_interest: areaofinterest.AOI,
     ):
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         task_name = final_params.pop("task_name")
         task_notes = final_params.pop("task_notes")
         job = Job(
@@ -1823,6 +1834,9 @@ class JobManager(QtCore.QObject):
         area_of_interest: areaofinterest.AOI,
     ):
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         task_name = final_params.pop("task_name")
         task_notes = final_params.pop("task_notes")
         job = Job(
@@ -3046,6 +3060,7 @@ class JobManager(QtCore.QObject):
         """
         if local_job is not None:
             # Remote response excluded params - preserve the local ones
+            self.ensure_params_loaded(local_job)
             if not remote_job.params and local_job.params:
                 remote_job.params = local_job.params
             # Also preserve task_name, task_notes, and local_context

@@ -551,7 +551,7 @@ class DlgCalculateProd(calculate.DlgCalculateBase, DlgCalculateProdUi):
 
         self.close()
 
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
 
         if resp:
             main_msg = "Submitted"

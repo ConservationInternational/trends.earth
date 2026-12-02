@@ -8,6 +8,15 @@ spatial data from one or more jobs. It is important to note that reports are gen
 hence the number of reports from a single job will correspond to the number of **default** bands for the given
 job.
 
+Report maps use the area of interest saved with each job as their mask.
+Reports cannot be generated if that geometry is missing or invalid. Older
+jobs and datasets imported without a selected region may not have a saved
+area of interest.
+
+If report generation fails, check the ``report_*.process.log`` file in the
+report output directory for subprocess startup errors, and any
+``warning_logs_*.html`` files for errors during report generation.
+
 Designing reports is a two-step process that involves:
 
 1. Designing templates using the QGIS layout framework;

@@ -88,7 +88,7 @@ class DlgCalculateRestBiomassData(
             "task_notes": self.task_notes.toPlainText(),
         }
 
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Restoration biomass change submitted to Trends.Earth server."

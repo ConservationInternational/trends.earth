@@ -2474,6 +2474,18 @@ class DlgCalculateOneStep(DlgCalculateBase, DlgCalculateOneStepUi):
                 )
                 return
 
+            if soc_year_initial >= soc_year_final:
+                QtWidgets.QMessageBox.critical(
+                    None,
+                    self.tr("Error"),
+                    self.tr(
+                        f"The initial year ({soc_year_initial}) for SOC analysis "
+                        f"in the {period} period must be less than the final year "
+                        f"({soc_year_final}). Please select a valid time period."
+                    ),
+                )
+                return
+
             payload["soil_organic_carbon"] = {
                 "year_initial": soc_year_initial,
                 "year_final": soc_year_final,
@@ -2549,7 +2561,7 @@ class DlgCalculateOneStep(DlgCalculateBase, DlgCalculateOneStepUi):
         self.close()
 
         for payload in payloads:
-            resp = job_manager.submit_remote_job(payload, self.script.id)
+            resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
 
             if resp:
                 main_msg = "Submitted"

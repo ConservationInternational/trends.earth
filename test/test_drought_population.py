@@ -151,7 +151,7 @@ class DroughtPopulationTests(unittest.TestCase):
                 return_value=jobs,
             ),
             patch("LDMP.data_io.try_prepare_area_of_interest", return_value=self.aoi),
-            patch("LDMP.data_io._check_dataset_overlap_raster", return_value=True),
+            patch("LDMP.data_io._dataset_footprint_coverage", return_value=1.0),
         ):
             for pop_type in ("total", "male", "female"):
                 widget = getattr(self.dialog, f"combo_layer_population_{pop_type}")
@@ -268,6 +268,7 @@ class DroughtPopulationTests(unittest.TestCase):
         dialog = self.dialog
         dialog.combo_dataset_drought.dataset_list = [Mock()]
         dialog.combo_layer_so3_vulnerability.layer_list = [Mock()]
+        dialog.combo_layer_so3_vulnerability.comboBox_layers.addItem("Vulnerability")
         dialog.radio_population_total.setChecked(True)
         self.assertFalse(dialog.validate_dataset_selections(dialog.combo_boxes))
         self.assertEqual(message.call_count, 1)

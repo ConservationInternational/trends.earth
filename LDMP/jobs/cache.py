@@ -519,6 +519,7 @@ class JobCache:
         """Load params from the cache into a Job that was loaded without them.
 
         Uses the ``_cache_path`` attribute set during lightweight loading.
+        A cached NULL params blob represents a valid empty parameter dictionary.
         Returns True if params were successfully loaded, False otherwise.
         """
         cache_path = getattr(job, "_cache_path", None)
@@ -535,10 +536,11 @@ class JobCache:
                     (cache_path,),
                 )
                 row = cursor.fetchone()
-                if row is None or row[0] is None:
+                if row is None:
                     return False
 
-                job.params = _safe_pickle_loads(row[0])
+                # Empty params are stored as SQL NULL, not a missing cache entry.
+                job.params = _safe_pickle_loads(row[0]) if row[0] is not None else {}
                 return True
             except (
                 sqlite3.Error,

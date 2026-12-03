@@ -6,8 +6,8 @@ from pathlib import Path
 from qgis.PyQt.QtGui import QColor
 
 from ...chart_type.bar_chart import BarChart, BarSeries
-from ...charts import InfoValueType, StackedBarChart, UniqueValuesInfo
 from ...chart_type.line_chart import LineChart, LineSeries
+from ...charts import InfoValueType, StackedBarChart, UniqueValuesInfo
 from ..model import RestorationDataModel
 from ..styles import (
     AXIS_COLOR,

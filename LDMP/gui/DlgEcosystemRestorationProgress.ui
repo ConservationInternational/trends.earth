@@ -644,7 +644,7 @@
               <string notr="true">font-weight: normal;</string>
              </property>
              <property name="text">
-              <string>This requires the SDG 15.3.1 output layers. Run the SDG 15.3.1 algorithm and load its output layers into QGIS. Select the &quot;degradation&quot; band for each type. The layers are optional, and their symbology must have the Degradation, Stable and Improvement classes. The population layers, in people per hectare, are counted by the classes of the soil organic carbon layer, on its grid.</string>
+              <string>This requires the SDG 15.3.1 output layers. Run the SDG 15.3.1 algorithm and load its output layers into QGIS. The band of the symbology of each layer is used: style each type by its &quot;degradation&quot; band and the layers are optional.</string>
              </property>
              <property name="wordWrap">
               <bool>true</bool>
@@ -652,178 +652,298 @@
             </widget>
            </item>
            <item>
-            <layout class="QGridLayout" name="land_degradation_layers_layout">
-             <item row="0" column="0">
-              <widget class="QLabel" name="land_cover_layer_label">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal;</string>
-               </property>
-               <property name="text">
-                <string>Land cover layer</string>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="1">
-              <widget class="QgsMapLayerComboBox" name="land_cover_layer">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-              </widget>
-             </item>
-             <item row="0" column="2">
-              <widget class="QgsRasterBandComboBox" name="land_cover_band">
-              </widget>
-             </item>
-             <item row="1" column="1" colspan="2">
-              <widget class="QLabel" name="land_cover_status">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal; color: #c62828;</string>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="0">
-              <widget class="QLabel" name="soil_organic_carbon_layer_label">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal;</string>
-               </property>
-               <property name="text">
-                <string>Soil organic carbon layer</string>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="1">
-              <widget class="QgsMapLayerComboBox" name="soil_organic_carbon_layer">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-              </widget>
-             </item>
-             <item row="2" column="2">
-              <widget class="QgsRasterBandComboBox" name="soil_organic_carbon_band">
-              </widget>
-             </item>
-             <item row="3" column="1" colspan="2">
-              <widget class="QLabel" name="soil_organic_carbon_status">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal; color: #c62828;</string>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item row="4" column="0">
-              <widget class="QLabel" name="productivity_layer_label">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal;</string>
-               </property>
-               <property name="text">
-                <string>Productivity layer</string>
-               </property>
-              </widget>
-             </item>
-             <item row="4" column="1">
-              <widget class="QgsMapLayerComboBox" name="productivity_layer">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-              </widget>
-             </item>
-             <item row="4" column="2">
-              <widget class="QgsRasterBandComboBox" name="productivity_band">
-              </widget>
-             </item>
-             <item row="5" column="1" colspan="2">
-              <widget class="QLabel" name="productivity_status">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal; color: #c62828;</string>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item row="6" column="0">
-              <widget class="QLabel" name="population_male_layer_label">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal;</string>
-               </property>
-               <property name="text">
-                <string>Population (Male) layer</string>
-               </property>
-              </widget>
-             </item>
-             <item row="6" column="1">
-              <widget class="QgsMapLayerComboBox" name="population_male_layer">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-              </widget>
-             </item>
-             <item row="6" column="2">
-              <widget class="QgsRasterBandComboBox" name="population_male_band">
-              </widget>
-             </item>
-             <item row="7" column="1" colspan="2">
-              <widget class="QLabel" name="population_male_status">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal; color: #c62828;</string>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-             <item row="8" column="0">
-              <widget class="QLabel" name="population_female_layer_label">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal;</string>
-               </property>
-               <property name="text">
-                <string>Population (Female) layer</string>
-               </property>
-              </widget>
-             </item>
-             <item row="8" column="1">
-              <widget class="QgsMapLayerComboBox" name="population_female_layer">
-               <property name="sizePolicy">
-                <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
-                 <horstretch>0</horstretch>
-                 <verstretch>0</verstretch>
-                </sizepolicy>
-               </property>
-              </widget>
-             </item>
-             <item row="8" column="2">
-              <widget class="QgsRasterBandComboBox" name="population_female_band">
-              </widget>
-             </item>
-             <item row="9" column="1" colspan="2">
-              <widget class="QLabel" name="population_female_status">
-               <property name="styleSheet">
-                <string notr="true">font-weight: normal; color: #c62828;</string>
-               </property>
-               <property name="wordWrap">
-                <bool>true</bool>
-               </property>
-              </widget>
-             </item>
-            </layout>
+            <widget class="QGroupBox" name="degradation_layers_box">
+             <property name="title">
+              <string>Degradation layers</string>
+             </property>
+             <layout class="QVBoxLayout" name="degradation_layers_box_layout">
+              <item>
+               <widget class="QLabel" name="degradation_layers_help_label">
+                <property name="styleSheet">
+                 <string notr="true">font-weight: normal;</string>
+                </property>
+                <property name="text">
+                 <string>Their symbology must have the Degradation, Stable and Improvement classes.</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <layout class="QGridLayout" name="degradation_layers_layout">
+                <item row="0" column="0">
+                 <widget class="QLabel" name="soil_organic_carbon_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Soil organic carbon degradation layer</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="0" column="1">
+                 <widget class="QgsMapLayerComboBox" name="soil_organic_carbon_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="1" colspan="2">
+                 <widget class="QLabel" name="soil_organic_carbon_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="0">
+                 <widget class="QLabel" name="productivity_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Land productivity degradation layer</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="1">
+                 <widget class="QgsMapLayerComboBox" name="productivity_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="3" column="1" colspan="2">
+                 <widget class="QLabel" name="productivity_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="4" column="0">
+                 <widget class="QLabel" name="land_cover_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Land cover degradation layer</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="4" column="1">
+                 <widget class="QgsMapLayerComboBox" name="land_cover_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="5" column="1" colspan="2">
+                 <widget class="QLabel" name="land_cover_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="land_cover_layers_box">
+             <property name="title">
+              <string>Land cover layers</string>
+             </property>
+             <layout class="QVBoxLayout" name="land_cover_layers_box_layout">
+              <item>
+               <widget class="QLabel" name="land_cover_layers_help_label">
+                <property name="styleSheet">
+                 <string notr="true">font-weight: normal;</string>
+                </property>
+                <property name="text">
+                 <string>The land cover of the initial and the final years, compared by the area of each class of their symbology, a paletted or a singleband pseudocolor symbology.</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <layout class="QGridLayout" name="land_cover_layers_layout">
+                <item row="0" column="0">
+                 <widget class="QLabel" name="land_cover_initial_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Land cover layer (initial year)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="0" column="1">
+                 <widget class="QgsMapLayerComboBox" name="land_cover_initial_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="0" column="2">
+                 <widget class="QSpinBox" name="land_cover_initial_year"/>
+                </item>
+                <item row="1" column="1" colspan="2">
+                 <widget class="QLabel" name="land_cover_initial_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="0">
+                 <widget class="QLabel" name="land_cover_final_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Land cover layer (final year)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="1">
+                 <widget class="QgsMapLayerComboBox" name="land_cover_final_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="2">
+                 <widget class="QSpinBox" name="land_cover_final_year"/>
+                </item>
+                <item row="3" column="1" colspan="2">
+                 <widget class="QLabel" name="land_cover_final_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item>
+            <widget class="QGroupBox" name="population_layers_box">
+             <property name="title">
+              <string>Population layers</string>
+             </property>
+             <layout class="QVBoxLayout" name="population_layers_box_layout">
+              <item>
+               <widget class="QLabel" name="population_layers_help_label">
+                <property name="styleSheet">
+                 <string notr="true">font-weight: normal;</string>
+                </property>
+                <property name="text">
+                 <string>The population layers, in people per hectare, are counted by the classes of the soil organic carbon layer, on its grid.</string>
+                </property>
+                <property name="wordWrap">
+                 <bool>true</bool>
+                </property>
+               </widget>
+              </item>
+              <item>
+               <layout class="QGridLayout" name="population_layers_layout">
+                <item row="0" column="0">
+                 <widget class="QLabel" name="population_male_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Population layer (male)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="0" column="1">
+                 <widget class="QgsMapLayerComboBox" name="population_male_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="1" colspan="2">
+                 <widget class="QLabel" name="population_male_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="0">
+                 <widget class="QLabel" name="population_female_layer_label">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal;</string>
+                  </property>
+                  <property name="text">
+                   <string>Population layer (female)</string>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="1">
+                 <widget class="QgsMapLayerComboBox" name="population_female_layer">
+                  <property name="sizePolicy">
+                   <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+                    <horstretch>0</horstretch>
+                    <verstretch>0</verstretch>
+                   </sizepolicy>
+                  </property>
+                 </widget>
+                </item>
+                <item row="3" column="1" colspan="2">
+                 <widget class="QLabel" name="population_female_status">
+                  <property name="styleSheet">
+                   <string notr="true">font-weight: normal; color: #c62828;</string>
+                  </property>
+                  <property name="wordWrap">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+               </layout>
+              </item>
+             </layout>
+            </widget>
            </item>
           </layout>
          </widget>
@@ -1006,11 +1126,6 @@ p, li { white-space: pre-wrap; }
    <class>QgsMapLayerComboBox</class>
    <extends>QComboBox</extends>
    <header>qgsmaplayercombobox.h</header>
-  </customwidget>
-  <customwidget>
-   <class>QgsRasterBandComboBox</class>
-   <extends>QComboBox</extends>
-   <header>qgsrasterbandcombobox.h</header>
   </customwidget>
   <customwidget>
    <class>QgsCollapsibleGroupBox</class>

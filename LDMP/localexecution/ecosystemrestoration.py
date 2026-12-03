@@ -20,6 +20,7 @@ from ..jobs.models import Job
 from ..reports.ecosystem_restoration.land_degradation import (
     band_info,
     calculate_land_degradation,
+    sdg_output_layers,
 )
 from ..reports.ecosystem_restoration.manifest import write_manifest
 from ..reports.ecosystem_restoration.report import (
@@ -212,6 +213,7 @@ def _create_report(
         "spatial_layers": spatial_layers,
         "selected_sites": job.params.get("selected_sites") or {},
         "land_degradation_layers": job.params.get("land_degradation_layers") or {},
+        "land_cover_layers": job.params.get("land_cover_layers") or {},
         "population_layers": job.params.get("population_layers") or {},
     }
     job_output_path.write_text(json.dumps(inputs, indent=2))
@@ -401,10 +403,12 @@ def _create_report(
         country,
     )
 
-    # SDG 15.3.1 layers cropped by the sites of the reporting year
+    # SDG 15.3.1, population and land cover layers cropped by the sites of the
+    # reporting year in one GeoTIFF, the land cover layers one per year with
+    # the hectares of each class of their symbology
     sdg_outputs_path = None
-    if inputs["land_degradation_layers"]:
-        inputs["land_degradation"], sdg_outputs_path = calculate_land_degradation(
+    if inputs["land_degradation_layers"] or inputs["land_cover_layers"]:
+        land_degradation, land_cover, sdg_outputs_path = calculate_land_degradation(
             inputs["land_degradation_layers"],
             sites,
             reporting_period[1],
@@ -413,7 +417,12 @@ def _create_report(
             country,
             aoi_geometry,
             inputs["population_layers"],
+            inputs["land_cover_layers"],
         )
+        if land_degradation is not None:
+            inputs["land_degradation"] = land_degradation
+        if land_cover is not None:
+            inputs["land_cover"] = land_cover
 
     # Custom AOI of the report, its polygons in EPSG:4326
     custom_aoi_path = None
@@ -444,6 +453,7 @@ def _create_report(
         f"{gef_cp_id}" if gef_cp_id else "All projects",
         selected_sites,
         inputs.get("land_degradation"),
+        inputs.get("land_cover"),
     )
 
     job.end_date = dt.datetime.now(dt.UTC)
@@ -491,13 +501,13 @@ def _create_report(
                 rasters={
                     DataType.FLOAT32.value: Raster(
                         uri=URI(uri=sdg_outputs_path),
-                        # Degradation bands, then the people per hectare
                         bands=[
                             JobBand(**band_info({**layer, "type": name}))
-                            for name, layer in {
-                                **inputs["land_degradation_layers"],
-                                **inputs["population_layers"],
-                            }.items()
+                            for name, layer in sdg_output_layers(
+                                inputs["land_degradation_layers"],
+                                inputs["population_layers"],
+                                inputs["land_cover_layers"],
+                            ).items()
                         ],
                         datatype=DataType.FLOAT32,
                         filetype=RasterFileType.GEOTIFF,

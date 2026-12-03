@@ -22,3 +22,6 @@ SDG_COLORS = {
     "Degraded": "#C54F53",
     "No data": "#9BA3AB",
 }
+# Colors of the net gain and the net loss of a land cover class
+GAIN_COLOR = SDG_COLORS["Improved"]
+LOSS_COLOR = SDG_COLORS["Degraded"]

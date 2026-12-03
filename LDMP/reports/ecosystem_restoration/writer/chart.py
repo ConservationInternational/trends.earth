@@ -12,7 +12,9 @@ from ..model import RestorationDataModel
 from ..styles import (
     AXIS_COLOR,
     FONT_FAMILY,
+    GAIN_COLOR,
     GRID_COLOR,
+    LOSS_COLOR,
     REPORTED_COLOR,
     SDG_COLORS,
     SPATIAL_COLOR,
@@ -124,6 +126,44 @@ def write_sdg_population_chart(
     chart.base_chart_name = chart_name
     chart.plot_title = tr("Population by land-condition class")
     chart.value_axis_label = tr("Population (millions)")
+
+    return chart.export()
+
+
+def write_land_cover_change_chart(
+    changes: dict[str, float],
+    initial_year: int,
+    final_year: int,
+    output_dir: Path,
+    chart_name: str,
+) -> tuple[bool, list]:
+    """Save the net change of the hectares of each land cover class."""
+    tr = tr_ecosystem_restoration.tr
+    values = list(changes.values())
+
+    chart = BarChart(
+        root_output_dir=str(output_dir),
+        size=(1000, 510),
+        show_legend=False,
+        categories=list(changes),
+        series=[
+            BarSeries(
+                tr("Net change"),
+                values,
+                [GAIN_COLOR if value >= 0 else LOSS_COLOR for value in values],
+                [f"<b>{value:+,.0f}</b>" for value in values],
+            ),
+        ],
+        font_family=FONT_FAMILY,
+        text_color=TEXT_COLOR,
+        axis_color=AXIS_COLOR,
+        grid_color=GRID_COLOR,
+    )
+    chart.base_chart_name = chart_name
+    chart.plot_title = tr("Net Land-cover change, {}-{}").format(
+        initial_year, final_year
+    )
+    chart.value_axis_label = tr("Change in area (ha)")
 
     return chart.export()
 

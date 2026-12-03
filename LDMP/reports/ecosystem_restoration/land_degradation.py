@@ -24,6 +24,11 @@ POPULATION_LAYERS = {
     "population_female": "Population (Female)",
 }
 POPULATION_CLASS_LAYER = "soil_organic_carbon"
+# Land cover layers of the initial and final years, with their year
+LAND_COVER_LAYERS = {
+    "land_cover_initial": "Land cover (initial year)",
+    "land_cover_final": "Land cover (final year)",
+}
 # Classes of the symbology of a SDG 15.3.1 degradation band
 DEGRADATION_CLASSES = ("Degradation", "Stable", "Improvement")
 # Hectares of the sites without a class: no data, or out of the layer
@@ -82,16 +87,17 @@ def _grid(path: str, mask: QgsGeometry) -> tuple[float, float, list[float]]:
     )
 
 
-def _band_description(name: str) -> str:
+def _band_description(name: str, layer: dict) -> str:
     """Description of the cropped band of a layer."""
     if name in POPULATION_LAYERS:
         return f"{POPULATION_LAYERS[name]} (people per hectare)"
+    if name in LAND_COVER_LAYERS:
+        return f"Land cover ({layer['year']})"
     return f"{LAND_DEGRADATION_LAYERS[name]} degradation"
 
 
 def crop_layers(layers: dict[str, dict], mask: QgsGeometry, output_path: Path) -> Path:
-    """Write the band of each layer, the degradation and population layers,
-    cropped by the mask, as Float32 for the people per hectare."""
+    """Crop layers of each layer."""
     cutline = f"/vsimem/{uuid.uuid4().hex}.geojson"
     gdal.FileFromMemBuffer(
         cutline,
@@ -136,7 +142,7 @@ def crop_layers(layers: dict[str, dict], mask: QgsGeometry, output_path: Path) -
         )
         for number, (name, layer) in enumerate(layers.items(), start=1):
             band = dataset.GetRasterBand(number)
-            band.SetDescription(_band_description(name))
+            band.SetDescription(_band_description(name, layer))
             band.SetNoDataValue(CROP_NO_DATA)
             band.SetMetadata(
                 {"layer": name, "source": layer["source"], "band": str(layer["band"])}
@@ -258,51 +264,31 @@ def _integrated_areas(
     return {name: float((mask * row_areas).sum()) for name, mask in masks.items()}
 
 
-def calculate_land_degradation(
+def _land_degradation_results(
     layers: dict[str, dict],
-    sites: dict[tuple[str, int], list[dict]],
+    population_layers: dict[str, dict],
+    bands: dict[str, np.ndarray] | None,
+    row_areas: np.ndarray | None,
+    total_area: float,
     reporting_year: int,
-    output_dir: Path,
-    gef_cp_id: str | None = None,
-    country: str | None = None,
-    aoi: QgsGeometry | None = None,
-    population_layers: dict[str, dict] | None = None,
-) -> tuple[dict, Path | None]:
-    """Hectares of the classes of each layer in the sites of the reporting,
-    and the people of the population layers by class of the soil organic
-    carbon layer."""
-    population_layers = population_layers or {}
-    mask = sites_mask(sites, reporting_year, gef_cp_id, country, aoi)
-    total_area = 0.0
-    if not mask.isEmpty():
-        total_area = _distance_area().measureArea(mask) / 10000
-
-    tif_path = None
+) -> dict:
+    """Hectares of the classes of each degradation layer."""
     areas = {name: dict.fromkeys(DEGRADATION_CLASSES, 0.0) for name in layers}
     integrated = dict.fromkeys(INTEGRATED_CLASSES[:-1], 0.0)
     population = {
         name: dict.fromkeys(INTEGRATED_CLASSES, 0.0) for name in population_layers
     }
-    if total_area > 0:
-        outputs_dir = output_dir / SDG_OUTPUTS_DIR_NAME
-        outputs_dir.mkdir(parents=True, exist_ok=True)
-        tif_path = crop_layers(
-            {**layers, **population_layers},
-            mask,
-            outputs_dir / SDG_OUTPUTS_FILE_NAME,
+    if bands is not None:
+        for name, layer in layers.items():
+            areas[name] = _class_areas(bands[name], row_areas, layer)
+        integrated = _integrated_areas(
+            [bands[name] for name in layers], row_areas, layers
         )
-        bands, row_areas = _read_bands(tif_path)
-        population_bands = dict(zip(population_layers, bands[len(layers) :]))
-        bands = bands[: len(layers)]
-        for values, (name, layer) in zip(bands, layers.items()):
-            areas[name] = _class_areas(values, row_areas, layer)
-        integrated = _integrated_areas(bands, row_areas, layers)
         if POPULATION_CLASS_LAYER in layers:
-            soc_values = bands[list(layers).index(POPULATION_CLASS_LAYER)]
             for name, layer in population_layers.items():
                 population[name] = _population_by_class(
-                    _people_per_hectare(population_bands[name], layer),
-                    soc_values,
+                    _people_per_hectare(bands[name], layer),
+                    bands[POPULATION_CLASS_LAYER],
                     row_areas,
                     layers[POPULATION_CLASS_LAYER],
                 )
@@ -341,15 +327,105 @@ def calculate_land_degradation(
                 NO_DATA_CLASS: max(total_area - classified, 0.0),
             },
         }
-    return results, tif_path
+    return results
+
+
+def _land_cover_results(
+    layers: dict[str, dict],
+    bands: dict[str, np.ndarray] | None,
+    row_areas: np.ndarray | None,
+    total_area: float,
+    reporting_year: int,
+) -> dict:
+    """Hectares of each class of the symbology of each land cover layer."""
+    results = {"reporting_year": reporting_year, "total_area": total_area, "layers": {}}
+    for name, layer in layers.items():
+        areas = dict.fromkeys(layer["classes"], 0.0)
+        if bands is not None:
+            areas = {
+                class_name: float(
+                    (class_mask(bands[name], layer, class_name) * row_areas).sum()
+                )
+                for class_name in layer["classes"]
+            }
+        results["layers"][name] = {
+            "label": LAND_COVER_LAYERS[name],
+            "year": layer["year"],
+            "name": layer.get("name"),
+            "source": layer["source"],
+            "band": layer["band"],
+            "areas": {
+                **areas,
+                NO_DATA_CLASS: max(total_area - sum(areas.values()), 0.0),
+            },
+        }
+    return results
+
+
+def sdg_output_layers(
+    layers: dict[str, dict],
+    population_layers: dict[str, dict] | None = None,
+    land_cover_layers: dict[str, dict] | None = None,
+) -> dict[str, dict]:
+    """Layers of the bands of the SDG outputs GeoTIFF."""
+    return {
+        **layers,
+        **((population_layers or {}) if layers else {}),
+        **(land_cover_layers or {}),
+    }
+
+
+def calculate_land_degradation(
+    layers: dict[str, dict],
+    sites: dict[tuple[str, int], list[dict]],
+    reporting_year: int,
+    output_dir: Path,
+    gef_cp_id: str | None = None,
+    country: str | None = None,
+    aoi: QgsGeometry | None = None,
+    population_layers: dict[str, dict] | None = None,
+    land_cover_layers: dict[str, dict] | None = None,
+) -> tuple[dict | None, dict | None, Path | None]:
+    """Calculate land degradation."""
+    population_layers = population_layers if layers else {}
+    land_cover_layers = land_cover_layers or {}
+    output_layers = sdg_output_layers(layers, population_layers, land_cover_layers)
+    mask = sites_mask(sites, reporting_year, gef_cp_id, country, aoi)
+    total_area = 0.0
+    if not mask.isEmpty():
+        total_area = _distance_area().measureArea(mask) / 10000
+
+    tif_path = None
+    bands = row_areas = None
+    if total_area > 0 and output_layers:
+        outputs_dir = output_dir / SDG_OUTPUTS_DIR_NAME
+        outputs_dir.mkdir(parents=True, exist_ok=True)
+        tif_path = crop_layers(
+            output_layers, mask, outputs_dir / SDG_OUTPUTS_FILE_NAME
+        )
+        values, row_areas = _read_bands(tif_path)
+        bands = dict(zip(output_layers, values))
+
+    land_degradation = None
+    if layers:
+        land_degradation = _land_degradation_results(
+            layers, population_layers or {}, bands, row_areas, total_area, reporting_year
+        )
+    land_cover = None
+    if land_cover_layers:
+        land_cover = _land_cover_results(
+            land_cover_layers, bands, row_areas, total_area, reporting_year
+        )
+    return land_degradation, land_cover, tif_path
 
 
 def band_info(layer: dict) -> dict:
-    """Name, metadata and no data of the band of a cropped layer: of its
-    source band, the TE style of the band, or the name of its type."""
+    """Name, metadata and no data of the band of a cropped layer."""
     info = layer.get("band_info") or {}
     if layer["type"] in POPULATION_LAYERS:
         default_name = POPULATION_LAYERS[layer["type"]]
+    elif layer["type"] in LAND_COVER_LAYERS:
+        default_name = f"Land cover ({layer['year']})"
     else:
         default_name = f"{LAND_DEGRADATION_LAYERS[layer['type']]} (degradation)"
     return {

@@ -40,6 +40,7 @@ from .reports.ecosystem_restoration.data_progress_template.generator import (
 )
 from .reports.ecosystem_restoration.land_degradation import (
     DEGRADATION_CLASSES,
+    LAND_COVER_LAYERS,
     LAND_DEGRADATION_LAYERS,
     POPULATION_CLASS_LAYER,
     POPULATION_LAYERS,
@@ -140,10 +141,9 @@ def _exact(value: float) -> dict:
     return {"min": value, "max": value, "min_inclusive": True}
 
 
-def degradation_class_values(renderer) -> dict[str, list[dict]]:
-    """Value ranges of each degradation class of a singleband pseudocolor or
-    a paletted symbology, as QGIS draws them, by the English name of the
-    class, its label in English or translated, case ignored.
+def symbology_items(renderer) -> list[tuple[dict, str]]:
+    """Value range and label of each item of a singleband pseudocolor or a
+    paletted symbology, as QGIS draws them.
 
     A range has a min, a max, None for no limit, and min_inclusive: an exact
     value, or for a discrete color ramp the values above the value of the
@@ -179,14 +179,50 @@ def degradation_class_values(renderer) -> dict[str, list[dict]]:
             )
     elif isinstance(renderer, QgsPalettedRasterRenderer):
         items = [(_exact(item.value), item.label) for item in renderer.classes()]
+    return items
 
+
+def degradation_class_values(renderer) -> dict[str, list[dict]]:
+    """Value ranges of each degradation class of the symbology."""
     values = {}
-    for value_range, label in items:
+    for value_range, label in symbology_items(renderer):
         label = label.strip().lower()
         for name in DEGRADATION_CLASSES:
             if label in (name.lower(), tr_layers.tr(name).strip().lower()):
                 values.setdefault(name, []).append(value_range)
     return values
+
+
+def symbology_class_values(renderer) -> dict[str, list[dict]]:
+    """Value ranges of each class of the symbology, by its label, in the
+    order of the symbology."""
+    values = {}
+    for value_range, label in symbology_items(renderer):
+        values.setdefault(label.strip(), []).append(value_range)
+    return values
+
+
+def symbology_band(layer) -> int | None:
+    """Band of the symbology of a raster layer, None without."""
+    if not isinstance(layer, QgsRasterLayer) or layer.renderer() is None:
+        return None
+    bands = layer.renderer().usesBands()
+    return bands[0] if bands else None
+
+
+def land_cover_symbology_errors(layer, band: int) -> list[str]:
+    """Validate cover symbology."""
+    errors = _raster_file_errors(layer, band)
+    if errors:
+        return errors
+    if not symbology_class_values(layer.renderer()):
+        return [
+            tr_layers.tr(
+                "The symbology of the layer has no class: use a paletted or a "
+                "singleband pseudocolor symbology."
+            )
+        ]
+    return []
 
 
 def band_no_data_value(layer, band: int) -> float | None:
@@ -203,16 +239,7 @@ def degradation_symbology_errors(layer, band: int) -> list[str]:
     errors = _raster_file_errors(layer, band)
     if errors:
         return errors
-    renderer = layer.renderer()
-    if renderer is None:
-        return [tr_layers.tr("The layer has no symbology.")]
-    if band not in renderer.usesBands():
-        return [
-            tr_layers.tr("The symbology of the layer is not of the band {}.").format(
-                band
-            )
-        ]
-    values = degradation_class_values(renderer)
+    values = degradation_class_values(layer.renderer())
     missing = [name for name in DEGRADATION_CLASSES if name not in values]
     if missing:
         return [
@@ -230,7 +257,7 @@ def _raster_file_errors(layer, band: int) -> list[str]:
     if layer.providerType() != "gdal" or not raster_layer_path(layer):
         return [tr_layers.tr("The layer is not a raster file.")]
     if band is None or not 1 <= band <= layer.bandCount():
-        return [tr_layers.tr("Select a band of the layer.")]
+        return [tr_layers.tr("The symbology of the layer is not of a band.")]
     return []
 
 
@@ -450,34 +477,28 @@ class DlgEcosystemRestorationProgress(
         self.region_button.setVisible(is_custom_aoi)
 
     def _setup_land_degradation_layers(self):
-        """Get the land degradation and population layers list."""
-        for name in (*LAND_DEGRADATION_LAYERS, *POPULATION_LAYERS):
+        """Get the land degradation, land cover and population layers list."""
+        this_year = QtCore.QDate.currentDate().year()
+        for name, default_year in (
+            ("land_cover_initial", self.baseline_year.value()),
+            ("land_cover_final", self.reporting_year.value()),
+        ):
+            spin_box = getattr(self, f"{name}_year")
+            spin_box.setMaximum(this_year)
+            spin_box.setValue(default_year)
+            spin_box.setMinimumWidth(2 * spin_box.sizeHint().width())
+        for name in (*LAND_DEGRADATION_LAYERS, *LAND_COVER_LAYERS, *POPULATION_LAYERS):
             layer_combo = getattr(self, f"{name}_layer")
-            band_combo = getattr(self, f"{name}_band")
             layer_combo.setFilters(QgsMapLayerProxyModel.RasterLayer)
             layer_combo.setAllowEmptyLayer(True)
             layer_combo.setCurrentIndex(0)
-            band_combo.setLayer(None)
             layer_combo.layerChanged.connect(
-                lambda layer, name=name: self._land_degradation_layer_changed(
-                    name, layer
-                )
-            )
-            band_combo.bandChanged.connect(
-                lambda _, name=name: self._update_land_degradation_status(name)
+                lambda _, name=name: self._land_degradation_layer_changed(name)
             )
             self._update_land_degradation_status(name)
 
-    def _land_degradation_layer_changed(self, name: str, layer):
-        """List the bands of the layer, the band of its symbology chosen."""
-        band_combo = getattr(self, f"{name}_band")
-        band_combo.blockSignals(True)
-        band_combo.setLayer(layer)
-        if isinstance(layer, QgsRasterLayer) and layer.renderer() is not None:
-            bands = layer.renderer().usesBands()
-            if bands:
-                band_combo.setBand(bands[0])
-        band_combo.blockSignals(False)
+    def _land_degradation_layer_changed(self, name: str):
+        """Check the chosen layer, of the band of its symbology."""
         self._update_land_degradation_status(name)
         # The population layers are on the grid of the soil organic carbon
         if name == POPULATION_CLASS_LAYER:
@@ -485,11 +506,12 @@ class DlgEcosystemRestorationProgress(
                 self._update_land_degradation_status(population_name)
 
     def _land_degradation_layer(self, name: str):
-        """Layer and band chosen of the SDG 15.3.1 layer, None when none."""
+        """Layer chosen of the SDG 15.3.1 layer and the band of its
+        symbology, None when none."""
         layer = getattr(self, f"{name}_layer").currentLayer()
         if layer is None:
             return None, None
-        return layer, getattr(self, f"{name}_band").currentBand()
+        return layer, symbology_band(layer)
 
     def _land_degradation_errors(self, name: str) -> list[str]:
         """Errors of the symbology of the chosen layer, or of the population
@@ -500,6 +522,8 @@ class DlgEcosystemRestorationProgress(
         if name in POPULATION_LAYERS:
             soc_layer, _ = self._land_degradation_layer(POPULATION_CLASS_LAYER)
             return population_layer_errors(layer, band, soc_layer)
+        if name in LAND_COVER_LAYERS:
+            return land_cover_symbology_errors(layer, band)
         return degradation_symbology_errors(layer, band)
 
     def _update_land_degradation_status(self, name: str):
@@ -542,10 +566,48 @@ class DlgEcosystemRestorationProgress(
             }
         return params
 
+    def _land_cover_params(self) -> dict[str, dict]:
+        """Return the parameters of the chosen land cover layers, with year."""
+        params = {}
+        for name in LAND_COVER_LAYERS:
+            layer, band = self._land_degradation_layer(name)
+            if layer is None:
+                continue
+            params[name] = {
+                "name": layer.name(),
+                "source": raster_layer_path(layer),
+                "band": band,
+                "year": getattr(self, f"{name}_year").value(),
+                "classes": symbology_class_values(layer.renderer()),
+                "no_data_value": band_no_data_value(layer, band),
+                "band_info": source_band_info(raster_layer_path(layer), band),
+            }
+        return params
+
+    def _check_land_cover_years(self) -> bool:
+        """Validate land cover years."""
+        initial_year = self.land_cover_initial_year.value()
+        final_year = self.land_cover_final_year.value()
+        if initial_year <= final_year:
+            return True
+        QtWidgets.QMessageBox.critical(
+            None,
+            self.tr("Error"),
+            self.tr(
+                "The initial year of the land cover ({}) is after its final "
+                "year ({})."
+            ).format(initial_year, final_year),
+        )
+        return False
+
     def _check_land_degradation_layers(self) -> bool:
         """Shows an error and returns False when layer has errors."""
         messages = []
-        for name, label in {**LAND_DEGRADATION_LAYERS, **POPULATION_LAYERS}.items():
+        for name, label in {
+            **LAND_DEGRADATION_LAYERS,
+            **LAND_COVER_LAYERS,
+            **POPULATION_LAYERS,
+        }.items():
             self._update_land_degradation_status(name)
             errors = self._land_degradation_errors(name)
             if errors:
@@ -561,10 +623,10 @@ class DlgEcosystemRestorationProgress(
             None,
             self.tr("Error"),
             self.tr(
-                "Select the degradation band of the SDG 15.3.1 output layers, "
-                "with the Degradation, Stable and Improvement classes, and the "
-                "population layers on the grid of the soil organic carbon "
-                "layer:\n{}"
+                "Select the SDG 15.3.1 output layers styled by their degradation "
+                "band, with the Degradation, Stable and Improvement classes, the "
+                "land cover layers styled with classes, and the population "
+                "layers on the grid of the soil organic carbon layer:\n{}"
             ).format("\n".join(messages)),
         )
         return False
@@ -976,6 +1038,8 @@ class DlgEcosystemRestorationProgress(
         # Optional SDG 15.3.1 layers, with the degradation symbology
         if not self._check_land_degradation_layers():
             return
+        if not self._check_land_cover_years():
+            return
 
         # Sites of the maps, one site at least
         selected_sites = self._selected_sites()
@@ -1004,6 +1068,7 @@ class DlgEcosystemRestorationProgress(
             ],
             "selected_sites": selected_sites,
             "land_degradation_layers": self._land_degradation_params(),
+            "land_cover_layers": self._land_cover_params(),
             "population_layers": self._population_params(),
         }
         job_manager.submit_local_job_as_qgstask(

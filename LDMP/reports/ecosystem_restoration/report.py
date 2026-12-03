@@ -15,6 +15,7 @@ from .model import IndicatorDataModel, RestorationDataModel, SpatialSupportedOve
 from .spatial import EXAMPLE_GEF_CP_ID, GEF_CP_ID_REGEX
 from .writer.chart import (
     write_current_progress_indicator_chart,
+    write_land_cover_change_chart,
     write_progress_over_time_chart,
     write_progress_to_bar_chart,
     write_sdg_component_chart,
@@ -558,6 +559,32 @@ def _site_maps(
     return maps
 
 
+def _land_cover_changes(
+    land_cover: dict | None,
+) -> tuple[int, int, dict[str, float]] | None:
+    """Initial year, final year, and the net change of the hectares of
+    each class of the land cover."""
+    layers = (land_cover or {}).get("layers") or {}
+    initial, final = layers.get("land_cover_initial"), layers.get("land_cover_final")
+    if not initial or not final:
+        return None
+    classes = [
+        name
+        for name in dict.fromkeys([*initial["areas"], *final["areas"]])
+        if name != NO_DATA_CLASS
+    ]
+    if not classes:
+        return None
+    return (
+        initial["year"],
+        final["year"],
+        {
+            name: final["areas"].get(name, 0.0) - initial["areas"].get(name, 0.0)
+            for name in classes
+        },
+    )
+
+
 def generate_report(
     output_dir: Path,
     report_title: str,
@@ -570,15 +597,9 @@ def generate_report(
     gef_child_project: str,
     selected_sites: dict[tuple[str, int], list[dict]],
     land_degradation: dict | None = None,
+    land_cover: dict | None = None,
 ) -> Path | None:
-    """Generate the PDF report of Ecosystem Restoration Progress.
-
-    The reporting period is the baseline year and the reporting year.
-    The selected sites are the sites of read_sites_yearly drawn in the maps.
-    The land degradation is the result of calculate_land_degradation, None
-    without SDG 15.3.1 layers.
-    Returns the path of the PDF, or None when it could not be exported.
-    """
+    """Generate the PDF report of Ecosystem Restoration Progress."""
     global_data = _format_data(data, spatial_data, reporting_period)
     indicators = global_data.sub_indicator_data
     # Charts of the report, in the charts folder
@@ -654,6 +675,20 @@ def generate_report(
         write_sdg_component_chart(component_shares, charts_dir, "sdg_components"),
     ):
         pictures["SDG.Chart2"] = _chart_path(charts_dir, "sdg_components")
+
+    # Net change of the hectares of each land cover class between the years
+    land_cover_changes = _land_cover_changes(land_cover)
+    if land_cover_changes is not None and _log_export(
+        "land_cover_change",
+        write_land_cover_change_chart(
+            land_cover_changes[2],
+            land_cover_changes[0],
+            land_cover_changes[1],
+            charts_dir,
+            "land_cover_change",
+        ),
+    ):
+        pictures["SDG.Chart3"] = _chart_path(charts_dir, "land_cover_change")
 
     return write_pdf(
         TEMPLATE_PATH,

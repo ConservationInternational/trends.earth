@@ -9,9 +9,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Trends.Earth 2.3.2\n"
+"Project-Id-Version: Trends.Earth 2.3.10\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-16 04:09+0000\n"
+"POT-Creation-Date: 2026-12-02 04:13+0000\n"
 "PO-Revision-Date: 2022-05-26 11:57+0000\n"
 "Last-Translator: Alex Zvoleff <azvoleff@conservation.org>, 2022\n"
 "Language-Team: French (https://app.transifex.com/conservation-international/teams/80165/fr/)\n"
@@ -41,26 +41,41 @@ msgstr ""
 " en question."
 
 #: ../../source/for_users/designingreports/index.rst:11
+msgid ""
+"Report maps use the area of interest saved with each job as their mask. "
+"Reports cannot be generated if that geometry is missing or invalid. Older "
+"jobs and datasets imported without a selected region may not have a saved "
+"area of interest."
+msgstr ""
+
+#: ../../source/for_users/designingreports/index.rst:16
+msgid ""
+"If report generation fails, check the ``report_*.process.log`` file in the "
+"report output directory for subprocess startup errors, and any "
+"``warning_logs_*.html`` files for errors during report generation."
+msgstr ""
+
+#: ../../source/for_users/designingreports/index.rst:20
 msgid "Designing reports is a two-step process that involves:"
 msgstr ""
 "La conception des rapports est un processus en deux étapes qui implique :"
 
-#: ../../source/for_users/designingreports/index.rst:13
+#: ../../source/for_users/designingreports/index.rst:22
 msgid "Designing templates using the QGIS layout framework;"
 msgstr "Conception de modèles à l'aide du cadre de mise en page de QGIS ;"
 
-#: ../../source/for_users/designingreports/index.rst:14
+#: ../../source/for_users/designingreports/index.rst:23
 msgid ""
 "Specifying the configuration parameters in a report configuration file."
 msgstr ""
 "Spécifier les paramètres de configuration dans un fichier de configuration "
 "de rapport."
 
-#: ../../source/for_users/designingreports/index.rst:17
+#: ../../source/for_users/designingreports/index.rst:26
 msgid "Prerequisites"
 msgstr "Conditions préalables"
 
-#: ../../source/for_users/designingreports/index.rst:18
+#: ../../source/for_users/designingreports/index.rst:27
 msgid ""
 "Before embarking on designing new or customizing existing reports, it is "
 "recommended to familiarize with the following topics:"
@@ -69,7 +84,7 @@ msgstr ""
 "personnalisation de rapports existants, il est recommandé de se familiariser"
 " avec les sujets suivants :"
 
-#: ../../source/for_users/designingreports/index.rst:21
+#: ../../source/for_users/designingreports/index.rst:30
 msgid ""
 "`QGIS Expression Framework "
 "<https://docs.qgis.org/3.16/en/docs/user_manual/working_with_vector/expression.html>`_"
@@ -77,7 +92,7 @@ msgstr ""
 "`QGIS Expression Framework "
 "<https://docs.qgis.org/3.16/en/docs/user_manual/working_with_vector/expression.html>`_"
 
-#: ../../source/for_users/designingreports/index.rst:22
+#: ../../source/for_users/designingreports/index.rst:31
 msgid ""
 "`QGIS Layout Framework "
 "<https://docs.qgis.org/3.16/en/docs/user_manual/print_composer/index.html>`_"
@@ -85,7 +100,7 @@ msgstr ""
 "`QGIS Layout Framework "
 "<https://docs.qgis.org/3.16/en/docs/user_manual/print_composer/index.html>`_"
 
-#: ../../source/for_users/designingreports/index.rst:23
+#: ../../source/for_users/designingreports/index.rst:32
 msgid ""
 "`JSON Data Format <https://developer.mozilla.org/en-"
 "US/docs/Learn/JavaScript/Objects/JSON>`_"
@@ -93,11 +108,11 @@ msgstr ""
 "`JSON Data Format <https://developer.mozilla.org/en-"
 "US/docs/Learn/JavaScript/Objects/JSON>`_"
 
-#: ../../source/for_users/designingreports/index.rst:29
+#: ../../source/for_users/designingreports/index.rst:38
 msgid "Layout Expression Variables"
 msgstr "Variables d'expression de mise en page"
 
-#: ../../source/for_users/designingreports/index.rst:30
+#: ../../source/for_users/designingreports/index.rst:39
 msgid ""
 "A report is made up of static content (such as logos, disclaimer text etc.) "
 "that does not change from one report to another. It may also include dynamic"
@@ -109,7 +124,7 @@ msgstr ""
 "également inclure du contenu dynamique (comme des cartes ou des informations"
 " sur les attributs) qui est généré au moment de l'exécution du rapport."
 
-#: ../../source/for_users/designingreports/index.rst:34
+#: ../../source/for_users/designingreports/index.rst:43
 msgid ""
 "The Trends.Earth toolbox provides a number of layout expression variables "
 "that can be used to insert dynamic content in a layout. Some of these are "
@@ -123,122 +138,122 @@ msgstr ""
 "disponibles qu'au moment de l'exécution. Le tableau ci-dessous fournit un "
 "résumé des variables disponibles."
 
-#: ../../source/for_users/designingreports/index.rst:39
+#: ../../source/for_users/designingreports/index.rst:48
 msgid "Job Variables"
 msgstr "Variables d'emploi"
 
-#: ../../source/for_users/designingreports/index.rst:40
+#: ../../source/for_users/designingreports/index.rst:49
 msgid ""
 "These are characterized by a `te_job_` prefix and only available at runtime."
 msgstr ""
 "Celles-ci sont caractérisées par un préfixe `te_job_` et ne sont disponibles"
 " qu'au moment de l'exécution."
 
-#: ../../source/for_users/designingreports/index.rst:43
-#: ../../source/for_users/designingreports/index.rst:67
+#: ../../source/for_users/designingreports/index.rst:52
+#: ../../source/for_users/designingreports/index.rst:76
 msgid "Variable Name"
 msgstr "Nom de la variable"
 
-#: ../../source/for_users/designingreports/index.rst:43
-#: ../../source/for_users/designingreports/index.rst:67
-#: ../../source/for_users/designingreports/index.rst:244
-#: ../../source/for_users/designingreports/index.rst:278
-#: ../../source/for_users/designingreports/index.rst:303
-#: ../../source/for_users/designingreports/index.rst:332
+#: ../../source/for_users/designingreports/index.rst:52
+#: ../../source/for_users/designingreports/index.rst:76
+#: ../../source/for_users/designingreports/index.rst:253
+#: ../../source/for_users/designingreports/index.rst:287
+#: ../../source/for_users/designingreports/index.rst:312
+#: ../../source/for_users/designingreports/index.rst:341
 msgid "Description"
 msgstr "Description"
 
-#: ../../source/for_users/designingreports/index.rst:43
-#: ../../source/for_users/designingreports/index.rst:67
+#: ../../source/for_users/designingreports/index.rst:52
+#: ../../source/for_users/designingreports/index.rst:76
 msgid "Data Type"
 msgstr "Type de données"
 
-#: ../../source/for_users/designingreports/index.rst:45
+#: ../../source/for_users/designingreports/index.rst:54
 msgid "`te_job_id`"
 msgstr "`te_job_id`"
 
-#: ../../source/for_users/designingreports/index.rst:45
+#: ../../source/for_users/designingreports/index.rst:54
 msgid "Unique identified corresponding to the job's UUID"
 msgstr "Identifié unique correspondant à l'UUID de la tâche."
 
-#: ../../source/for_users/designingreports/index.rst:45
-#: ../../source/for_users/designingreports/index.rst:47
-#: ../../source/for_users/designingreports/index.rst:49
-#: ../../source/for_users/designingreports/index.rst:51
-#: ../../source/for_users/designingreports/index.rst:55
-#: ../../source/for_users/designingreports/index.rst:57
-#: ../../source/for_users/designingreports/index.rst:59
-#: ../../source/for_users/designingreports/index.rst:69
+#: ../../source/for_users/designingreports/index.rst:54
+#: ../../source/for_users/designingreports/index.rst:56
+#: ../../source/for_users/designingreports/index.rst:58
+#: ../../source/for_users/designingreports/index.rst:60
+#: ../../source/for_users/designingreports/index.rst:64
+#: ../../source/for_users/designingreports/index.rst:66
+#: ../../source/for_users/designingreports/index.rst:68
+#: ../../source/for_users/designingreports/index.rst:78
 msgid "String"
 msgstr "Chaîne de caractères"
 
-#: ../../source/for_users/designingreports/index.rst:47
+#: ../../source/for_users/designingreports/index.rst:56
 msgid "`te_job_input_params`"
 msgstr "`te_job_input_params`"
 
-#: ../../source/for_users/designingreports/index.rst:47
+#: ../../source/for_users/designingreports/index.rst:56
 msgid "JSON representation of a job's input parameters"
 msgstr "Représentation JSON des paramètres d'entrée d'une tâche"
 
-#: ../../source/for_users/designingreports/index.rst:49
+#: ../../source/for_users/designingreports/index.rst:58
 msgid "`te_job_paths`"
 msgstr "`te_job_paths`"
 
-#: ../../source/for_users/designingreports/index.rst:49
+#: ../../source/for_users/designingreports/index.rst:58
 msgid "Local path to the job's dataset(s)"
 msgstr "Chemin local vers le(s) jeu(x) de données de la tâche"
 
-#: ../../source/for_users/designingreports/index.rst:51
+#: ../../source/for_users/designingreports/index.rst:60
 msgid "`te_job_alg_name`"
 msgstr "`te_job_alg_name`"
 
-#: ../../source/for_users/designingreports/index.rst:51
+#: ../../source/for_users/designingreports/index.rst:60
 msgid "Job's algorithm name"
 msgstr "Nom de l'algorithme du travail"
 
-#: ../../source/for_users/designingreports/index.rst:53
+#: ../../source/for_users/designingreports/index.rst:62
 msgid "`te_job_creation_date`"
 msgstr "`te_job_creation_date`"
 
-#: ../../source/for_users/designingreports/index.rst:53
+#: ../../source/for_users/designingreports/index.rst:62
 msgid "Creation date/time of a job"
 msgstr "Date/heure de création d'un travail"
 
-#: ../../source/for_users/designingreports/index.rst:53
+#: ../../source/for_users/designingreports/index.rst:62
 msgid "String in %Y-%m-%d %H:%M format"
 msgstr "Chaîne au format %Y-%m-%d %H:%M"
 
-#: ../../source/for_users/designingreports/index.rst:55
+#: ../../source/for_users/designingreports/index.rst:64
 msgid "`te_job_status`"
 msgstr "`te_job_status`"
 
-#: ../../source/for_users/designingreports/index.rst:55
+#: ../../source/for_users/designingreports/index.rst:64
 msgid "Completion status of a job e.g. DOWNLOADED, GENERATED_LOCALLY etc."
 msgstr ""
 "État d'achèvement d'un travail, par exemple : TELECHARGÉ, GENERÉ_LOCALEMENT,"
 " etc."
 
-#: ../../source/for_users/designingreports/index.rst:57
+#: ../../source/for_users/designingreports/index.rst:66
 msgid "`te_job_name`"
 msgstr "`te_job_name`"
 
-#: ../../source/for_users/designingreports/index.rst:57
+#: ../../source/for_users/designingreports/index.rst:66
 msgid "Name of the job as inputted by the user."
 msgstr "Nom de l'emploi tel que saisi par l'utilisateur."
 
-#: ../../source/for_users/designingreports/index.rst:59
+#: ../../source/for_users/designingreports/index.rst:68
 msgid "`te_job_comments`"
 msgstr "`te_job_comments`"
 
-#: ../../source/for_users/designingreports/index.rst:59
+#: ../../source/for_users/designingreports/index.rst:68
 msgid "Comments to a job as provided by the user"
 msgstr "Commentaires sur un travail tels que fournis par l'utilisateur"
 
-#: ../../source/for_users/designingreports/index.rst:63
+#: ../../source/for_users/designingreports/index.rst:72
 msgid "Layer Variables"
 msgstr "Variables de couche"
 
-#: ../../source/for_users/designingreports/index.rst:64
+#: ../../source/for_users/designingreports/index.rst:73
 msgid ""
 "These are characterized by a `te_current_layer_` prefix and only available "
 "at runtime."
@@ -246,19 +261,19 @@ msgstr ""
 "Ils sont caractérisés par un préfixe `te_current_layer_` et ne sont "
 "disponibles qu'au moment de l'exécution."
 
-#: ../../source/for_users/designingreports/index.rst:69
+#: ../../source/for_users/designingreports/index.rst:78
 msgid "`te_current_layer_name`"
 msgstr "`te_current_layer_name`"
 
-#: ../../source/for_users/designingreports/index.rst:69
+#: ../../source/for_users/designingreports/index.rst:78
 msgid "Name of the layer in the current execution context"
 msgstr "Nom de la couche dans le contexte d'exécution actuel"
 
-#: ../../source/for_users/designingreports/index.rst:73
+#: ../../source/for_users/designingreports/index.rst:82
 msgid "Report Settings Variables"
 msgstr "Variables des paramètres du rapport"
 
-#: ../../source/for_users/designingreports/index.rst:74
+#: ../../source/for_users/designingreports/index.rst:83
 msgid ""
 "These are characterized by a `te_report_` prefix and are available at both "
 "design time and runtime. Refer to the :ref:`report_settings` section for a "
@@ -270,19 +285,19 @@ msgstr ""
 "section :ref:`report_settings` pour une description détaillée des paramètres"
 " de rapport et des noms de variables correspondants."
 
-#: ../../source/for_users/designingreports/index.rst:78
+#: ../../source/for_users/designingreports/index.rst:87
 msgid "Template Types"
 msgstr "Types de modèles"
 
-#: ../../source/for_users/designingreports/index.rst:79
+#: ../../source/for_users/designingreports/index.rst:88
 msgid "There are two main report template types:"
 msgstr "Il existe deux principaux types de modèles de rapports :"
 
-#: ../../source/for_users/designingreports/index.rst:82
+#: ../../source/for_users/designingreports/index.rst:91
 msgid "Full Template"
 msgstr "Modèle complet"
 
-#: ../../source/for_users/designingreports/index.rst:83
+#: ../../source/for_users/designingreports/index.rst:92
 msgid ""
 "This is designed to contain - or provide an allowance to include - more "
 "information such as author name. The default template is set on an A4 page "
@@ -295,11 +310,11 @@ msgstr ""
 "légende, une barre d'échelle, une flèche orientée au nord, un texte "
 "d'avertissement et un logo."
 
-#: ../../source/for_users/designingreports/index.rst:88
+#: ../../source/for_users/designingreports/index.rst:97
 msgid "Simple Template"
 msgstr "Modèle simple"
 
-#: ../../source/for_users/designingreports/index.rst:89
+#: ../../source/for_users/designingreports/index.rst:98
 msgid ""
 "This is designed to be a lighter version of the template with the default "
 "one set on an 83mm by 59mm page size (in landscape mode) or vice versa in "
@@ -311,7 +326,7 @@ msgstr ""
 " mode portrait. Il contient une carte, une légende, une flèche orientée au "
 "nord, une barre d'échelle, un texte d'avertissement et un logo."
 
-#: ../../source/for_users/designingreports/index.rst:94
+#: ../../source/for_users/designingreports/index.rst:103
 msgid ""
 "For each template type, you will need to provide both the portrait and "
 "landscape versions as the toolbox will select one of these depending on the "
@@ -321,35 +336,35 @@ msgstr ""
 "paysage, car la boîte à outils sélectionnera l'une d'entre elles en fonction"
 " des dimensions de la couche cartographique à restituer."
 
-#: ../../source/for_users/designingreports/index.rst:98
+#: ../../source/for_users/designingreports/index.rst:107
 msgid "Designing Report Templates"
 msgstr "Conception de modèles de rapports"
 
-#: ../../source/for_users/designingreports/index.rst:99
+#: ../../source/for_users/designingreports/index.rst:108
 msgid "You can create templates either by:"
 msgstr "Vous pouvez créer des modèles soit en :"
 
-#: ../../source/for_users/designingreports/index.rst:102
+#: ../../source/for_users/designingreports/index.rst:111
 msgid "Creating A New One"
 msgstr "Créant un nouveau"
 
-#: ../../source/for_users/designingreports/index.rst:103
+#: ../../source/for_users/designingreports/index.rst:112
 msgid "Navigate to **Project > New Print Layout...**."
 msgstr "Naviguez vers **Projet > Nouvelle mise en page d'impression...**."
 
-#: ../../source/for_users/designingreports/index.rst:109
+#: ../../source/for_users/designingreports/index.rst:118
 msgid "Specify a user-friendly name for the layout."
 msgstr "Spécifiez un nom convivial pour la mise en page."
 
-#: ../../source/for_users/designingreports/index.rst:116
+#: ../../source/for_users/designingreports/index.rst:125
 msgid "Modifying an Existing One"
 msgstr "Modifiant un modèle existant"
 
-#: ../../source/for_users/designingreports/index.rst:117
+#: ../../source/for_users/designingreports/index.rst:126
 msgid "Navigate to **Project > Layout Manager...**."
 msgstr "Naviguez vers ** Projet > Gestionnaire de mise en page... **."
 
-#: ../../source/for_users/designingreports/index.rst:123
+#: ../../source/for_users/designingreports/index.rst:132
 msgid ""
 "Select **Specific** in the drop-down menu under **New from Template** "
 "section."
@@ -357,7 +372,7 @@ msgstr ""
 "Sélectionnez **Spécifique** dans le menu déroulant sous la section **Nouveau"
 " à partir du modèle**."
 
-#: ../../source/for_users/designingreports/index.rst:129
+#: ../../source/for_users/designingreports/index.rst:138
 msgid ""
 "Click on the browse button (with three dots) to select an existing qpt "
 "template. The default templates can be found in "
@@ -367,19 +382,19 @@ msgstr ""
 "modèle QPT existant. Le modèle par défaut se trouve dans "
 "`[base_data_directory]/reports/templates`."
 
-#: ../../source/for_users/designingreports/index.rst:135
+#: ../../source/for_users/designingreports/index.rst:144
 msgid "Click on **Create...** button."
 msgstr "Cliquez sur le bouton **Créer...**."
 
-#: ../../source/for_users/designingreports/index.rst:141
+#: ../../source/for_users/designingreports/index.rst:150
 msgid "Specify a user-friendly name for the template."
 msgstr "Spécifiez un nom convivial pour le modèle."
 
-#: ../../source/for_users/designingreports/index.rst:150
+#: ../../source/for_users/designingreports/index.rst:159
 msgid "Adding Layout Items"
 msgstr "Ajouter un élément de mise en page"
 
-#: ../../source/for_users/designingreports/index.rst:151
+#: ../../source/for_users/designingreports/index.rst:160
 msgid ""
 "You can add items to the template in a similar fashion as defined in the "
 "`QGIS manual "
@@ -395,7 +410,7 @@ msgstr ""
 "dialogue **Constructeur d'expressions** et peut être insérée dans un élément"
 " d'étiquette comme toute autre variable QGIS."
 
-#: ../../source/for_users/designingreports/index.rst:158
+#: ../../source/for_users/designingreports/index.rst:167
 msgid ""
 "For instance, to insert a job's algorithm name in a label item, you can use "
 "the following expression: :code:`[% @te_job_alg_name %]`."
@@ -404,7 +419,7 @@ msgstr ""
 " d'étiquette, vous pouvez utiliser l'expression suivante : :code:`[% "
 "@te_job_alg_name %]`."
 
-#: ../../source/for_users/designingreports/index.rst:164
+#: ../../source/for_users/designingreports/index.rst:173
 msgid ""
 "For a map item, do not add any layers or specify a map theme as the layers "
 "and their ordering will be automatically set during the report generation "
@@ -414,7 +429,7 @@ msgstr ""
 "thème de carte, car les calques et leur ordre sont automatiquement définis "
 "lors de la génération du rapport."
 
-#: ../../source/for_users/designingreports/index.rst:167
+#: ../../source/for_users/designingreports/index.rst:176
 msgid ""
 "When using a legend item, ensure the **Auto update** option is selected. The"
 " toolbox will determine which legend items to show/hide depending on the "
@@ -424,7 +439,7 @@ msgstr ""
 "**Mise à jour automatique** est sélectionnée. La boîte à outils détermine "
 "quels éléments de légende afficher/masquer en fonction du contexte de rendu."
 
-#: ../../source/for_users/designingreports/index.rst:174
+#: ../../source/for_users/designingreports/index.rst:183
 msgid ""
 "For map items rendering a job's layers or label items that use the toolbox's"
 " expression variables, please ensure that you define their corresponding "
@@ -444,11 +459,11 @@ msgstr ""
 "Nous apprendrons comment utiliser ces ID d'élément dans la section : "
 ":ref:`item_scope_mapping`."
 
-#: ../../source/for_users/designingreports/index.rst:187
+#: ../../source/for_users/designingreports/index.rst:196
 msgid "Configuring Report Parameters"
 msgstr "Configurer les paramètres du rapport"
 
-#: ../../source/for_users/designingreports/index.rst:188
+#: ../../source/for_users/designingreports/index.rst:197
 msgid ""
 "The next step is to define which templates will be used for which "
 "algorithms. This is done through a report configuration file "
@@ -461,7 +476,7 @@ msgstr ""
 "-`templates.json`- créé dans  `[base_data_directory]/reports/templates` lors"
 " du premier chargement de la boîte à outils."
 
-#: ../../source/for_users/designingreports/index.rst:192
+#: ../../source/for_users/designingreports/index.rst:201
 msgid ""
 "`templates.json` is a list of report configuration objects where each "
 "configuration object corresponds to one or more scopes. A scope, in this "
@@ -471,7 +486,7 @@ msgstr ""
 "correspondant à un ou plusieurs Scopes. Dans ce cas, la portée fait "
 "référence à l'algorithme. La configuration se compose de deux parties :"
 
-#: ../../source/for_users/designingreports/index.rst:195
+#: ../../source/for_users/designingreports/index.rst:204
 msgid ""
 "**template_info** - Contains information about the QGIS report templates "
 "associated with one or more algorithm scopes."
@@ -479,20 +494,20 @@ msgstr ""
 "**template_info** - Contient des informations sur les modèles de rapport "
 "QGIS associés à une ou plusieurs plages d'algorithmes."
 
-#: ../../source/for_users/designingreports/index.rst:196
+#: ../../source/for_users/designingreports/index.rst:205
 msgid "**output_options** - Output options for exporting a report."
 msgstr ""
 "**output_options** - Options de sortie pour l'exportation des rapports."
 
-#: ../../source/for_users/designingreports/index.rst:198
+#: ../../source/for_users/designingreports/index.rst:207
 msgid "See sample below:"
 msgstr "Voir l'exemple suivant :"
 
-#: ../../source/for_users/designingreports/index.rst:240
+#: ../../source/for_users/designingreports/index.rst:249
 msgid "template_info"
 msgstr "template_info"
 
-#: ../../source/for_users/designingreports/index.rst:241
+#: ../../source/for_users/designingreports/index.rst:250
 msgid ""
 "Contains information about the QGIS report templates associated with one or "
 "more algorithm scopes."
@@ -500,102 +515,102 @@ msgstr ""
 "Contient des informations sur les modèles de rapport QGIS associés à une ou "
 "plusieurs plages d'algorithmes."
 
-#: ../../source/for_users/designingreports/index.rst:244
-#: ../../source/for_users/designingreports/index.rst:278
-#: ../../source/for_users/designingreports/index.rst:303
-#: ../../source/for_users/designingreports/index.rst:332
+#: ../../source/for_users/designingreports/index.rst:253
+#: ../../source/for_users/designingreports/index.rst:287
+#: ../../source/for_users/designingreports/index.rst:312
+#: ../../source/for_users/designingreports/index.rst:341
 msgid "Property Name"
 msgstr "Nom de la propriété"
 
-#: ../../source/for_users/designingreports/index.rst:244
-#: ../../source/for_users/designingreports/index.rst:278
-#: ../../source/for_users/designingreports/index.rst:303
-#: ../../source/for_users/designingreports/index.rst:332
+#: ../../source/for_users/designingreports/index.rst:253
+#: ../../source/for_users/designingreports/index.rst:287
+#: ../../source/for_users/designingreports/index.rst:312
+#: ../../source/for_users/designingreports/index.rst:341
 msgid "Required"
 msgstr "Requis"
 
-#: ../../source/for_users/designingreports/index.rst:246
+#: ../../source/for_users/designingreports/index.rst:255
 msgid "`id`"
 msgstr "`id`"
 
-#: ../../source/for_users/designingreports/index.rst:246
+#: ../../source/for_users/designingreports/index.rst:255
 msgid "A unique UUID identifier in string format"
 msgstr "Un identifiant UUID unique au format de chaîne"
 
-#: ../../source/for_users/designingreports/index.rst:246
-#: ../../source/for_users/designingreports/index.rst:252
-#: ../../source/for_users/designingreports/index.rst:254
-#: ../../source/for_users/designingreports/index.rst:256
-#: ../../source/for_users/designingreports/index.rst:258
-#: ../../source/for_users/designingreports/index.rst:260
-#: ../../source/for_users/designingreports/index.rst:280
+#: ../../source/for_users/designingreports/index.rst:255
+#: ../../source/for_users/designingreports/index.rst:261
+#: ../../source/for_users/designingreports/index.rst:263
+#: ../../source/for_users/designingreports/index.rst:265
+#: ../../source/for_users/designingreports/index.rst:267
+#: ../../source/for_users/designingreports/index.rst:269
 #: ../../source/for_users/designingreports/index.rst:289
-#: ../../source/for_users/designingreports/index.rst:305
-#: ../../source/for_users/designingreports/index.rst:309
-#: ../../source/for_users/designingreports/index.rst:334
+#: ../../source/for_users/designingreports/index.rst:298
+#: ../../source/for_users/designingreports/index.rst:314
+#: ../../source/for_users/designingreports/index.rst:318
+#: ../../source/for_users/designingreports/index.rst:343
 msgid "Yes"
 msgstr "Oui"
 
-#: ../../source/for_users/designingreports/index.rst:248
-#: ../../source/for_users/designingreports/index.rst:305
+#: ../../source/for_users/designingreports/index.rst:257
+#: ../../source/for_users/designingreports/index.rst:314
 msgid "`name`"
 msgstr "`name`"
 
-#: ../../source/for_users/designingreports/index.rst:248
+#: ../../source/for_users/designingreports/index.rst:257
 msgid "A friendly name of the template configuration"
 msgstr "Un nom convivial pour la configuration du modèle"
 
-#: ../../source/for_users/designingreports/index.rst:248
-#: ../../source/for_users/designingreports/index.rst:250
-#: ../../source/for_users/designingreports/index.rst:341
+#: ../../source/for_users/designingreports/index.rst:257
+#: ../../source/for_users/designingreports/index.rst:259
+#: ../../source/for_users/designingreports/index.rst:350
 msgid "No"
 msgstr "Non"
 
-#: ../../source/for_users/designingreports/index.rst:250
+#: ../../source/for_users/designingreports/index.rst:259
 msgid "`description`"
 msgstr "`description`"
 
-#: ../../source/for_users/designingreports/index.rst:250
+#: ../../source/for_users/designingreports/index.rst:259
 msgid "A brief description of the template configuration"
 msgstr "Brève description de la configuration du modèle"
 
-#: ../../source/for_users/designingreports/index.rst:252
+#: ../../source/for_users/designingreports/index.rst:261
 msgid "`simple_portrait_path`"
 msgstr "`simple_portrait_path`"
 
-#: ../../source/for_users/designingreports/index.rst:252
+#: ../../source/for_users/designingreports/index.rst:261
 msgid "Name of the template file for a simple portrait layout"
 msgstr "Nom du fichier modèle pour une disposition verticale simple"
 
-#: ../../source/for_users/designingreports/index.rst:254
+#: ../../source/for_users/designingreports/index.rst:263
 msgid "`simple_landscape_path`"
 msgstr "`simple_landscape_path`"
 
-#: ../../source/for_users/designingreports/index.rst:254
+#: ../../source/for_users/designingreports/index.rst:263
 msgid "Name of the template file for a simple landscape layout"
 msgstr "Nom du fichier modèle pour une disposition horizontale simple"
 
-#: ../../source/for_users/designingreports/index.rst:256
+#: ../../source/for_users/designingreports/index.rst:265
 msgid "`full_portrait_path`"
 msgstr "`full_portrait_path`"
 
-#: ../../source/for_users/designingreports/index.rst:256
+#: ../../source/for_users/designingreports/index.rst:265
 msgid "Name of the template file for a full portrait layout"
 msgstr "Nom du fichier modèle pour la disposition verticale complète"
 
-#: ../../source/for_users/designingreports/index.rst:258
+#: ../../source/for_users/designingreports/index.rst:267
 msgid "`full_landscape_path`"
 msgstr "`full_landscape_path`"
 
-#: ../../source/for_users/designingreports/index.rst:258
+#: ../../source/for_users/designingreports/index.rst:267
 msgid "Name of the template file for a full landscape layout"
 msgstr "Nom du fichier modèle pour la disposition horizontale complète"
 
-#: ../../source/for_users/designingreports/index.rst:260
+#: ../../source/for_users/designingreports/index.rst:269
 msgid "`item_scopes`"
 msgstr "`item_scopes`"
 
-#: ../../source/for_users/designingreports/index.rst:260
+#: ../../source/for_users/designingreports/index.rst:269
 msgid ""
 "A list of item scope objects. It should contain at least one scope "
 "definition."
@@ -603,11 +618,11 @@ msgstr ""
 "Liste des objets de portée du projet. Il devrait contenir au moins une "
 "définition de la portée."
 
-#: ../../source/for_users/designingreports/index.rst:262
+#: ../../source/for_users/designingreports/index.rst:271
 msgid "See :ref:`item_scope_mapping` for more information."
 msgstr "Pour plus de détails, voir :  :ref:`item_scope_mapping`. "
 
-#: ../../source/for_users/designingreports/index.rst:267
+#: ../../source/for_users/designingreports/index.rst:276
 msgid ""
 "The paths defined above are basically file names which are relative to the "
 "location of the `templates.json` configuration file."
@@ -615,19 +630,19 @@ msgstr ""
 "Le chemin défini ci-dessus est essentiellement le nom du fichier par rapport"
 " à l'emplacement du modèle `templates.json`."
 
-#: ../../source/for_users/designingreports/index.rst:274
+#: ../../source/for_users/designingreports/index.rst:283
 msgid "output_options"
 msgstr "output_options"
 
-#: ../../source/for_users/designingreports/index.rst:275
+#: ../../source/for_users/designingreports/index.rst:284
 msgid "Options for exporting an output report."
 msgstr "Options pour exporter les rapports de sortie."
 
-#: ../../source/for_users/designingreports/index.rst:280
+#: ../../source/for_users/designingreports/index.rst:289
 msgid "`formats`"
 msgstr "`formats`"
 
-#: ../../source/for_users/designingreports/index.rst:280
+#: ../../source/for_users/designingreports/index.rst:289
 msgid ""
 "A list of format objects specifying the output format of the report. You can"
 " have a report produced in multiple types such as PDF and PNG."
@@ -636,11 +651,11 @@ msgstr ""
 "rapport. Votre rapport peut être exporté vers de multiples formats comme PDF"
 " et PNG."
 
-#: ../../source/for_users/designingreports/index.rst:284
+#: ../../source/for_users/designingreports/index.rst:293
 msgid "At least one output format needs to be defined."
 msgstr "Vous devez définir au moins un format d'exportation."
 
-#: ../../source/for_users/designingreports/index.rst:286
+#: ../../source/for_users/designingreports/index.rst:295
 msgid ""
 "See :ref:`output_format` for configuration options for an output format "
 "object."
@@ -648,30 +663,30 @@ msgstr ""
 "Voir :ref:`output_format` pour les options de configuration des éléments de "
 "format d'exportation."
 
-#: ../../source/for_users/designingreports/index.rst:289
+#: ../../source/for_users/designingreports/index.rst:298
 msgid "`template_type`"
 msgstr "`template_type`"
 
-#: ../../source/for_users/designingreports/index.rst:289
+#: ../../source/for_users/designingreports/index.rst:298
 msgid "Report template type in string format."
 msgstr "Type de modèle de rapport au format string."
 
-#: ../../source/for_users/designingreports/index.rst:291
+#: ../../source/for_users/designingreports/index.rst:300
 msgid "Supported options include: **SIMPLE**, **FULL** or **ALL**."
 msgstr "Les options supportées incluent : **SIMPLE**, **ENTIER** ou **TOUT**."
 
-#: ../../source/for_users/designingreports/index.rst:293
-#: ../../source/for_users/designingreports/index.rst:338
+#: ../../source/for_users/designingreports/index.rst:302
+#: ../../source/for_users/designingreports/index.rst:347
 msgid "Please note that these should be in uppercase as provided above."
 msgstr ""
 "Veuillez noter que ceux-ci doivent être en majuscules comme indiqué ci-"
 "dessus."
 
-#: ../../source/for_users/designingreports/index.rst:299
+#: ../../source/for_users/designingreports/index.rst:308
 msgid "item_scope_mapping"
 msgstr "item_scope_mapping"
 
-#: ../../source/for_users/designingreports/index.rst:300
+#: ../../source/for_users/designingreports/index.rst:309
 msgid ""
 "Provides a mechanism for grouping layout items based on a scope (i.e. "
 "algorithm)."
@@ -679,7 +694,7 @@ msgstr ""
 "Fournit un mécanisme pour regrouper les éléments de mise en page en fonction"
 " de l'échelle (c'est-à-dire un algorithme)."
 
-#: ../../source/for_users/designingreports/index.rst:305
+#: ../../source/for_users/designingreports/index.rst:314
 msgid ""
 "Name of the algorithm that will be matched to this configuration e.g. "
 "`productivity`, `sdg-15-3-1-sub-indicators` etc. Refers to the algorithm "
@@ -690,11 +705,11 @@ msgstr ""
 "d'algorithmes définis dans 'script.json' dans le dossier de données de la "
 "boîte à outils."
 
-#: ../../source/for_users/designingreports/index.rst:309
+#: ../../source/for_users/designingreports/index.rst:318
 msgid "`type_id_mapping`"
 msgstr "`type_id_mapping`"
 
-#: ../../source/for_users/designingreports/index.rst:309
+#: ../../source/for_users/designingreports/index.rst:318
 msgid ""
 "A dictionary containing an enumeration of the layout item type and "
 "corresponding list of item IDs defined in the template."
@@ -703,43 +718,43 @@ msgstr ""
 "page et la liste correspondante des identifiants des éléments définis dans "
 "le modèle."
 
-#: ../../source/for_users/designingreports/index.rst:312
+#: ../../source/for_users/designingreports/index.rst:321
 msgid "Supported layout item types include: **map**, **label**, **picture**"
 msgstr ""
 "Les types d'éléments de format supportés incluent : **carte**, "
 "**étiquette**, **image**"
 
-#: ../../source/for_users/designingreports/index.rst:322
+#: ../../source/for_users/designingreports/index.rst:331
 msgid "See :ref:`adding_layout_items` on how to specify item IDs."
 msgstr ""
 "Voir :ref:`adding_layout_items` pour savoir comment définir les identifiants"
 " des éléments."
 
-#: ../../source/for_users/designingreports/index.rst:328
+#: ../../source/for_users/designingreports/index.rst:337
 msgid "output_format"
 msgstr "output_format"
 
-#: ../../source/for_users/designingreports/index.rst:329
+#: ../../source/for_users/designingreports/index.rst:338
 msgid "Format information for the report output."
 msgstr "Informations sur le format du rapport exporté."
 
-#: ../../source/for_users/designingreports/index.rst:334
+#: ../../source/for_users/designingreports/index.rst:343
 msgid "`format_type`"
 msgstr "`format_type`"
 
-#: ../../source/for_users/designingreports/index.rst:334
+#: ../../source/for_users/designingreports/index.rst:343
 msgid "An enumeration of the file output type."
 msgstr "Une énumération des types de fichiers exportés."
 
-#: ../../source/for_users/designingreports/index.rst:336
+#: ../../source/for_users/designingreports/index.rst:345
 msgid "Supported enumeration options include: **PDF** and **IMAGE**."
 msgstr "Les options d'énumération supportées incluent : **PDF** et **IMAGE**."
 
-#: ../../source/for_users/designingreports/index.rst:341
+#: ../../source/for_users/designingreports/index.rst:350
 msgid "`params`"
 msgstr "`params`"
 
-#: ../../source/for_users/designingreports/index.rst:341
+#: ../../source/for_users/designingreports/index.rst:350
 msgid ""
 "Depending on the specified output type, this property contains additional "
 "information regarding the format."
@@ -747,7 +762,7 @@ msgstr ""
 "En fonction du type de fichier d'exportation défini, cette propriété "
 "contient des informations additionnelles sur le format."
 
-#: ../../source/for_users/designingreports/index.rst:344
+#: ../../source/for_users/designingreports/index.rst:353
 msgid ""
 "For instance, if the IMAGE is specified as the output format, then this "
 "property can be used to specify the IMAGE type. Does nothing for PDF type "
@@ -757,11 +772,11 @@ msgstr ""
 "propriété peut être utilisée pour définir le type IMAGE. N'affecte pas le "
 "type PDF et définit par défaut PNG pour un type IMAGE."
 
-#: ../../source/for_users/designingreports/index.rst:351
+#: ../../source/for_users/designingreports/index.rst:360
 msgid "Resetting to Default Templates and Configuration"
 msgstr "Réinitialise les modèles et la configuration par défaut "
 
-#: ../../source/for_users/designingreports/index.rst:352
+#: ../../source/for_users/designingreports/index.rst:361
 msgid ""
 "To revert back to the default templates and report configuration file that "
 "ship with the toolbox, perform the following steps:"
@@ -769,7 +784,7 @@ msgstr ""
 "Pour revenir aux modèles et au ficher de configuration du rapport par défaut"
 " édité avec la boîte à outils, suivez les étapes ci-dessous :"
 
-#: ../../source/for_users/designingreports/index.rst:354
+#: ../../source/for_users/designingreports/index.rst:363
 msgid ""
 "Close QGIS then back-up the `templates` folder in "
 "`[base_data_directory]/reports/templates`."
@@ -777,6 +792,6 @@ msgstr ""
 "Fermez QGIS puis restaurez le dossier `templates` dans "
 "`[base_data_directory]/reports/templates`."
 
-#: ../../source/for_users/designingreports/index.rst:356
+#: ../../source/for_users/designingreports/index.rst:365
 msgid "Proceed to delete the `templates` folder then restart QGIS."
 msgstr "Supprimez le dossier 'templates' puis relancez QGIS."

@@ -268,6 +268,7 @@ class PlanningPanel(QtWidgets.QWidget):
         self._failed_results = {}
         self._changing = False
         self._disposed = False
+        self._view_setup_id = None
         self._scope_preview = None
         self._admin_region_cache = {}
         self.setObjectName("trends_earth_ldn_planning_panel")
@@ -551,6 +552,8 @@ class PlanningPanel(QtWidgets.QWidget):
     def dispose(self):
         if self._disposed:
             return
+        self._view_save_timer.stop()
+        self._save_view_state()
         self._disposed = True
         if getattr(self, "_scope_preview", None) is not None:
             self._scope_preview.clear()
@@ -886,6 +889,7 @@ class PlanningPanel(QtWidgets.QWidget):
         inputs = self._inputs()
         if inputs is None or getattr(self, "_restoring_view_state", False):
             return
+        self._view_save_timer.stop()
         state = {
             "expanded": {
                 key: not group.isCollapsed()
@@ -908,6 +912,9 @@ class PlanningPanel(QtWidgets.QWidget):
             self.view_save_status.setVisible(False)
 
     def _restore_view_state(self, inputs):
+        setup_id = self._setup()["id"] if inputs is not None else None
+        if setup_id is not None and setup_id == self._view_setup_id:
+            return
         defaults = {
             "prepare": True,
             "ranking": False,
@@ -938,6 +945,10 @@ class PlanningPanel(QtWidgets.QWidget):
             scroll = state.get("scroll", 0) if isinstance(state, dict) else 0
             if type(scroll) is int:
                 self.scroll.verticalScrollBar().setValue(max(0, scroll))
+            # A hidden panel has no final scrollbar range yet; restore again
+            # on first show, but never replay saved positions during refreshes.
+            if self.isVisible():
+                self._view_setup_id = setup_id
         finally:
             self._restoring_view_state = False
 
@@ -1483,6 +1494,7 @@ class PlanningPanel(QtWidgets.QWidget):
     def _setup_changed(self, _index):
         if self._changing or self.data is None or self.setup_combo.currentIndex() < 0:
             return
+        self._save_view_state()
         self._clear_scope_preview()
         self.data["current"] = self.setup_combo.currentData()
         self._save()
@@ -1501,6 +1513,7 @@ class PlanningPanel(QtWidgets.QWidget):
             setup["task_name"] = f"{name} {suffix}"
             suffix += 1
         setup["inputs"] = copy.deepcopy(inputs)
+        self._save_view_state()
         self.data["setups"].append(setup)
         self.data["current"] = setup["id"]
         self._save()
@@ -1663,6 +1676,7 @@ class PlanningPanel(QtWidgets.QWidget):
         except (OSError, TypeError, ValueError) as exc:
             QtWidgets.QMessageBox.critical(self, self.tr("Cannot load setup"), str(exc))
             return
+        self._save_view_state()
         self.data["setups"].append(setup)
         self.data["current"] = setup["id"]
         self._save()
@@ -2840,6 +2854,7 @@ class PlanningPanel(QtWidgets.QWidget):
             " - alternative"
         )
         setup.pop("latest_result_id", None)
+        self._save_view_state()
         self.data["setups"].append(setup)
         self.data["current"] = setup["id"]
         self._save()

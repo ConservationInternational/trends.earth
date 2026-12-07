@@ -459,6 +459,86 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsInstance(panel.setup_menu_button, QtWidgets.QToolButton)
             self.assertIsNotNone(panel.setup_menu_button.menu())
 
+    def test_background_refresh_preserves_live_scroll_position(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setParent(None)
+            panel.resize(480, 700)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
+            scrollbar = panel.scroll.verticalScrollBar()
+            self.assertGreater(scrollbar.maximum(), 300)
+            scrollbar.setValue(100)
+            panel._save_view_state()
+            panel.combos["land_types"].setFocus()
+            scrollbar.setValue(300)
+            self.assertTrue(panel._view_save_timer.isActive())
+            changes = []
+            scrollbar.valueChanged.connect(changes.append)
+
+            for _ in range(3):
+                workflow.main_dock.cache_refresh_finished.emit()
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(scrollbar.value(), 300)
+            self.assertEqual(changes, [])
+
+            def configure(dialog):
+                dialog._add_raster_paths([str(workflow.land_cover)])
+                scrollbar.setValue(300)
+                changes.clear()
+
+            workflow.run_step("land_types", configure)
+            self.assertEqual(scrollbar.value(), 300)
+            self.assertEqual(changes, [])
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_reopening_panel_restores_scroll_after_layout(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setParent(None)
+            panel.resize(480, 700)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
+            scrollbar = panel.scroll.verticalScrollBar()
+            self.assertGreater(scrollbar.maximum(), 300)
+            scrollbar.setValue(300)
+            self.assertTrue(panel._view_save_timer.isActive())
+
+            panel = workflow.open_panel()
+            panel.setParent(None)
+            panel.resize(480, 700)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(panel.scroll.verticalScrollBar().value(), 300)
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_switching_setups_saves_and_restores_each_view(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setParent(None)
+            panel.resize(480, 700)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
+            first_id = panel._setup()["id"]
+            scrollbar = panel.scroll.verticalScrollBar()
+            scrollbar.setValue(300)
+            panel._new_setup()
+            QtWidgets.QApplication.processEvents()
+            second_id = panel._setup()["id"]
+            panel.section_groups["ranking"].setCollapsed(False)
+            QtWidgets.QApplication.processEvents()
+            scrollbar.setValue(500)
+
+            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(scrollbar.value(), 300)
+            self.assertTrue(panel.section_groups["ranking"].isCollapsed())
+            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(scrollbar.value(), 500)
+            self.assertFalse(panel.section_groups["ranking"].isCollapsed())
+            self.assertEqual(workflow.exceptions, [])
+
     def test_scope_preview_mask_intersects_area_and_land_filters(self):
         from qgis.gui import QgsMapCanvas
 

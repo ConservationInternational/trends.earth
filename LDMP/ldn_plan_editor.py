@@ -977,9 +977,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "are not relaxed."
             )
         )
-        compact_form.addRow(
-            self.tr("Maximum stage trade-off"), self.compactness_slack
-        )
+        compact_form.addRow(self.tr("Maximum stage trade-off"), self.compactness_slack)
         self.compactness_time_limit = QtWidgets.QSpinBox()
         self.compactness_time_limit.setRange(1, 3600)
         self.compactness_time_limit.setToolTip(

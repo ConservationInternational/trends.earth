@@ -12,13 +12,14 @@ from te_algorithms.gdal.land_deg.ldn_planning_inputs import area_checksum
 from te_schemas.jobs import JobStatus
 
 from .jobs.manager import job_manager
+from .ldn_plan_editor import LDNPlanEditor
 from .ldn_planning_actions import (
     arr_factory,
+    choose_input_files,
     land_types_factory,
     launch_calculate_dialog,
     open_excel_report,
     priority_factory,
-    selection_factory,
 )
 
 SETTINGS_KEY = "trends_earth/ldn_planning_setups"
@@ -27,25 +28,36 @@ RESULTS = (
     ("arr", "Avoid / Reduce / Reverse", "ldn-planning-arr", (1,)),
     ("land_types", "Land types (optional)", "ldn-planning-land-types", (1,)),
     ("priority", "Priority layers", "ldn-planning-priority", (1, 2, 3)),
-    ("candidate", "Priority selections", "ldn-planning-selection", (1,)),
-    ("scenario", "Completed run", "ldn-planning-projection", (1, 2, 3)),
+    ("scenario", "Completed plan", "ldn-planning-plan", (1, 2, 3)),
 )
 AVAILABLE = (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY)
 AOI_FILTERED_RESULTS = ("arr", "land_types", "priority")
 AUTO_SELECT_RESULT_KEYS = {
     "ldn-planning-arr": "arr",
     "ldn-planning-land-types": "land_types",
-    "ldn-planning-selection": "candidate",
+    "ldn-planning-priority": "priority",
 }
 
 
 def new_setup(area=None):
     return {
         "id": str(uuid.uuid4()),
-        "targets": [],
-        "targets_layer_job_id": None,
-        "task_name": "New setup",
+        "interventions": LDNPlanEditor.default_interventions(),
+        "goals": [],
+        "regions": {},
+        "scope_land_cover": None,
         "comparison_job_id": None,
+        "optimization_settings": {
+            "objective": "min_cost",
+            "budget": None,
+            "planning_unit_target_cells": 500_000,
+            "solver_backend": "scipy",
+            "max_run_seconds": 600,
+            "threads": 0,
+            "cost_raster_path": None,
+            "risk_raster_path": None,
+        },
+        "task_name": "New setup",
         "inputs": {
             "area": copy.deepcopy(area)
             if area is not None
@@ -94,7 +106,7 @@ def validate_selections(selections):
     if (
         not isinstance(selections, dict)
         or not set(selections)
-        <= {"arr", "land_types", "priority", "candidate", "baseline", "land_cover"}
+        <= {"arr", "land_types", "priority", "baseline", "land_cover"}
         or any(
             not isinstance(selection, dict)
             or not isinstance(selection.get("job_id"), str)
@@ -110,8 +122,10 @@ def validate_setup(setup):
         not isinstance(setup, dict)
         or not isinstance(setup.get("id"), str)
         or not isinstance(setup.get("task_name"), str)
-        or not isinstance(setup.get("targets"), list)
-        or not isinstance(setup.get("targets_layer_job_id"), (str, type(None)))
+        or not isinstance(setup.get("interventions"), list)
+        or not isinstance(setup.get("goals"), list)
+        or not isinstance(setup.get("regions"), dict)
+        or not isinstance(setup.get("optimization_settings"), dict)
         or not isinstance(setup.get("comparison_job_id"), (str, type(None)))
     ):
         raise TypeError("Invalid scenario setup.")
@@ -122,6 +136,8 @@ def validate_setup(setup):
         inputs["area"].get("sha256"), str
     ):
         raise TypeError("Invalid scenario area.")
+    if not isinstance(inputs["area"].get("admin_country"), (str, type(None))):
+        raise TypeError("Invalid scenario administrative country.")
     if not isinstance(inputs.get("rate_arr_job_id"), (str, type(None))):
         raise TypeError("Invalid scenario ARR reference.")
     period = inputs.get("rate_source_period")
@@ -133,25 +149,12 @@ def validate_setup(setup):
         raise ValueError("Invalid scenario rate period.")
     validate_selections(inputs.get("selections"))
     validate_context(inputs.get("context"))
-    for target in setup["targets"]:
-        if (
-            not isinstance(target, dict)
-            or target.get("intervention") not in ("avoid", "reduce", "reverse")
-            or not isinstance(target.get("effectiveness"), (int, float))
-            or not math.isfinite(target["effectiveness"])
-            or not 0 <= target["effectiveness"] <= 1
-            or not isinstance(target.get("wkt_geometry"), str)
-            or not target["wkt_geometry"]
-            or not isinstance(target.get("geometry_crs"), str)
-            or not target["geometry_crs"]
-        ):
-            raise ValueError("Invalid spatial target.")
 
 
 def current_area():
     """Fingerprint the actual analysis geometry, not just its display name."""
     from .areaofinterest import prepare_area_of_interest
-    from .conf import Setting, settings_manager
+    from .conf import AreaSetting, Setting, settings_manager
 
     aoi = prepare_area_of_interest(show_errors=False)
     if aoi is None:
@@ -159,6 +162,13 @@ def current_area():
     return {
         "name": settings_manager.get_value(Setting.AREA_NAME) or "",
         "sha256": area_checksum(aoi.get_geojson()),
+        "admin_country": (
+            settings_manager.get_value(Setting.COUNTRY_ID)
+            if settings_manager.get_value(Setting.AREA_FROM_OPTION)
+            == AreaSetting.COUNTRY_REGION.value
+            and not settings_manager.get_value(Setting.REGION_ID)
+            else None
+        ),
     }
 
 
@@ -258,6 +268,8 @@ class PlanningPanel(QtWidgets.QWidget):
         self._failed_results = {}
         self._changing = False
         self._disposed = False
+        self._scope_preview = None
+        self._admin_region_cache = {}
         self.setObjectName("trends_earth_ldn_planning_panel")
         layout = QtWidgets.QVBoxLayout(self)
         from .region_selector import RegionSelector
@@ -294,22 +306,21 @@ class PlanningPanel(QtWidgets.QWidget):
         body_layout = QtWidgets.QVBoxLayout(body)
         note = QtWidgets.QLabel(
             self.tr(
-                "Prepare inputs, optionally select priority layers and pixels, "
-                "then load spatial targets. Spatial targets define interventions "
-                "and effectiveness; priorities rank pixels only within them."
+                "Choose optional priority layers, define interventions and "
+                "measurable goals, then run an open-source allocation optimizer."
             )
         )
         note.setWordWrap(True)
         body_layout.addWidget(note)
+        self._build_setup_controls(body_layout)
         self.section_groups = {}
         self.section_layouts = {}
         self.section_titles = {}
         for key, title in (
             ("prepare", self.tr("1  Prepare inputs")),
-            ("ranking", self.tr("2  Select priority layers")),
-            ("candidates", self.tr("3  Select priority pixels")),
-            ("targets", self.tr("4  Spatial targets")),
-            ("scenario", self.tr("5  Scenario setup and run")),
+            ("ranking", self.tr("2  Optional priority layers")),
+            ("goals", self.tr("3  Interventions and goals")),
+            ("scenario", self.tr("4  Run plan")),
         ):
             section = QgsCollapsibleGroupBox(title)
             section_layout = QtWidgets.QVBoxLayout(section)
@@ -394,7 +405,6 @@ class PlanningPanel(QtWidgets.QWidget):
             self.jurisdictions_combo.addItem(label, value)
         breakdown_layout.addRow(self.tr("Jurisdictions"), self.jurisdictions_combo)
         self.jurisdictions_combo.activated.connect(self._choose_jurisdictions)
-        self.scenario_layout.addWidget(self.context_group)
 
         self.combos = {}
         self.status_labels = {}
@@ -464,7 +474,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 "arr": "prepare",
                 "land_types": "prepare",
                 "priority": "ranking",
-                "candidate": "candidates",
                 "scenario": "scenario",
             }[key]
             if key == "scenario":
@@ -475,8 +484,10 @@ class PlanningPanel(QtWidgets.QWidget):
                 else self.section_layouts[section_key]
             )
             target_layout.addWidget(group)
+            if key == "arr":
+                # The projection years prefill from the selected ARR result.
+                target_layout.addWidget(self.context_group)
         self.section_layouts["prepare"].addWidget(self.input_context_group)
-        self.results_layout.addLayout(self.comparison_layout)
         self.scroll = scroll
         body_layout.addStretch()
         scroll.setWidget(body)
@@ -541,6 +552,8 @@ class PlanningPanel(QtWidgets.QWidget):
         if self._disposed:
             return
         self._disposed = True
+        if getattr(self, "_scope_preview", None) is not None:
+            self._scope_preview.clear()
         for signal in self._signals:
             signal.disconnect(self.refresh)
         job_manager.submitted_local_job.disconnect(self._submitted_result)
@@ -602,6 +615,7 @@ class PlanningPanel(QtWidgets.QWidget):
             ),
         )
         if answer == QtWidgets.QMessageBox.StandardButton.Yes:
+            self._clear_scope_preview()
             inputs["area"] = area
             self._save()
             self.refresh()
@@ -609,6 +623,7 @@ class PlanningPanel(QtWidgets.QWidget):
     def _selection_changed(self, key):
         if self._changing:
             return
+        self._clear_scope_preview()
         inputs = self._inputs()
         if inputs is None:
             return
@@ -637,7 +652,12 @@ class PlanningPanel(QtWidgets.QWidget):
                 self.breakdown_combo.findData(inputs["context"]["breakdown"])
             )
             self.breakdown_combo.blockSignals(blocked)
+            self.land_cover_combo.setEnabled(
+                inputs["context"]["breakdown"] == "land_cover"
+            )
         self._save()
+        if key == "land_types":
+            self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
         self._update_status()
 
     def _baseline_changed(self, _index):
@@ -800,6 +820,7 @@ class PlanningPanel(QtWidgets.QWidget):
     def _band_changed(self, key, combo, bands):
         if self._changing:
             return
+        self._clear_scope_preview()
         inputs = self._inputs()
         if inputs is None:
             return
@@ -813,6 +834,8 @@ class PlanningPanel(QtWidgets.QWidget):
                 "area_sha256": inputs["area"].get("sha256"),
             }
         self._save()
+        if key == "land_cover":
+            self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
         self._update_status()
 
     def _selected_baseline(self):
@@ -888,8 +911,7 @@ class PlanningPanel(QtWidgets.QWidget):
         defaults = {
             "prepare": True,
             "ranking": False,
-            "candidates": False,
-            "targets": True,
+            "goals": True,
             "scenario": True,
             "results": False,
         }
@@ -985,36 +1007,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 else:
                     items.append(self.tr("%s coverage: Not available") % name.title())
             items.append(self.tr("Scores compare only within each class."))
-        elif key == "candidate":
-            selections = summary.get("selections", {})
-            selections = selections if isinstance(selections, dict) else {}
-            items = [
-                area(
-                    self.tr(name.title()),
-                    (
-                        selection.get("selected_area_km2")
-                        if isinstance(selection := selections.get(name), dict)
-                        else None
-                    ),
-                )
-                for name in ("avoid", "reduce", "reverse")
-            ]
-            if job_manager.ensure_params_loaded(job):
-                settings = (job.params or {}).get("selections")
-                if isinstance(settings, dict):
-                    for name in ("avoid", "reduce", "reverse"):
-                        setting = settings.get(name)
-                        if not isinstance(setting, dict):
-                            continue
-                        method = {
-                            "area": self.tr("area limit"),
-                            "threshold": self.tr("minimum score"),
-                        }.get(setting.get("mode"), self.tr("Not available"))
-                        items.append(self.tr("%s: %s") % (name.title(), method))
-                else:
-                    items.append(self.tr("Selection method: Not available."))
-            else:
-                items.append(self.tr("Selection method: Not available."))
         else:
             projection = report.get("projection", {})
             projection = projection if isinstance(projection, dict) else {}
@@ -1057,53 +1049,17 @@ class PlanningPanel(QtWidgets.QWidget):
         )
 
     def _build_scenario_editor(self):
-        from .calculate_ldn_planning import ScenarioTargetsWidget
-
         inner = self.scenario_layout
-        self.scenario_editor = ScenarioTargetsWidget(self)
+        self.scenario_editor = LDNPlanEditor(self)
         self.scenario_editor.changed.connect(self._store_editor)
-        self.section_layouts["targets"].addWidget(self.scenario_editor)
-        setup_note = QtWidgets.QLabel(
-            self.tr(
-                "A setup includes choices from every step. Edits are saved "
-                "automatically; loading a setup does not run it."
-            )
+        self.scenario_editor.preview_requested.connect(self._preview_scope)
+        self.section_layouts["goals"].addWidget(self.scenario_editor)
+        inner.addWidget(
+            QtWidgets.QLabel(self.tr("Compare with completed plan (optional)"))
         )
-        setup_note.setWordWrap(True)
-        inner.addWidget(setup_note)
-        inner.addWidget(QtWidgets.QLabel(self.tr("Active setup")))
-        self.setup_combo = QtWidgets.QComboBox()
-        self.setup_combo.currentIndexChanged.connect(self._setup_changed)
-        inner.addWidget(self.setup_combo)
-        name_label = QtWidgets.QLabel(self.tr("Setup name"))
-        self.setup_name_edit = QtWidgets.QLineEdit()
-        self.setup_name_edit.setPlaceholderText(self.tr("Name this setup"))
-        self.setup_name_edit.setToolTip(
-            self.tr("Used for the saved setup and its scenario runs.")
-        )
-        name_label.setBuddy(self.setup_name_edit)
-        inner.addWidget(name_label)
-        inner.addWidget(self.setup_name_edit)
-        self.setup_name_edit.textChanged.connect(self._store_editor)
-        draft_menu = QtWidgets.QMenu(self)
-        draft_menu.addAction(self.tr("New setup"), self._new_setup)
-        draft_menu.addSeparator()
-        draft_menu.addAction(self.tr("Save setup to file..."), self._export_setup)
-        draft_menu.addAction(self.tr("Load setup from file..."), self._import_setup)
-        self.setup_menu_button = QtWidgets.QPushButton(self.tr("Setup actions"))
-        self.setup_menu_button.setMenu(draft_menu)
-        inner.addWidget(self.setup_menu_button)
-        self.setup_save_status = QtWidgets.QLabel()
-        self.setup_save_status.setWordWrap(True)
-        inner.addWidget(self.setup_save_status)
-        self.comparison_label = QtWidgets.QLabel()
-        self.comparison_label.setWordWrap(True)
-        inner.addWidget(self.comparison_label)
-        self.clear_comparison_button = QtWidgets.QPushButton(
-            self.tr("Clear comparison reference")
-        )
-        self.clear_comparison_button.clicked.connect(self._clear_comparison)
-        inner.addWidget(self.clear_comparison_button)
+        self.comparison_combo = QtWidgets.QComboBox()
+        self.comparison_combo.currentIndexChanged.connect(self._comparison_changed)
+        inner.addWidget(self.comparison_combo)
         self.readiness_label = QtWidgets.QLabel()
         self.readiness_label.setWordWrap(True)
         self.readiness_label.setTextInteractionFlags(
@@ -1112,25 +1068,276 @@ class PlanningPanel(QtWidgets.QWidget):
         self.readiness_label.linkActivated.connect(self._focus_section)
         inner.addWidget(self.readiness_label)
         self.step_buttons["scenario"].setToolTip(
-            self.tr("Run this scenario as a new saved result.")
+            self.tr("Optimize and evaluate this plan as a new saved result.")
         )
         inner.addWidget(self.step_buttons["scenario"])
-        self.comparison_layout = QtWidgets.QVBoxLayout()
         self.copy_setup_button = QtWidgets.QPushButton(
-            self.tr("Create setup from this run...")
+            self.tr("Copy completed run to new setup...")
         )
         self.copy_setup_button.clicked.connect(self._alternative)
-        self.comparison_layout.addWidget(self.copy_setup_button)
-        self.compare_button = QtWidgets.QPushButton(
-            self.tr("Use as comparison reference")
+        inner.addWidget(self.copy_setup_button)
+
+    def _build_setup_controls(self, parent_layout):
+        setup_group = QtWidgets.QGroupBox(self.tr("Plan setup"))
+        self.setup_group = setup_group
+        setup_layout = QtWidgets.QFormLayout(setup_group)
+        setup_layout.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        setup_row = QtWidgets.QHBoxLayout()
+        self.setup_combo = QtWidgets.QComboBox()
+        self.setup_combo.setToolTip(
+            self.tr("Select the saved setup to edit or use for a new plan run.")
         )
-        self.compare_button.setToolTip(
+        self.setup_combo.currentIndexChanged.connect(self._setup_changed)
+        setup_row.addWidget(self.setup_combo, 1)
+
+        draft_menu = QtWidgets.QMenu(self)
+        draft_menu.addAction(self.tr("New blank setup"), self._new_setup)
+        draft_menu.addSeparator()
+        draft_menu.addAction(self.tr("Save setup to file..."), self._export_setup)
+        draft_menu.addAction(self.tr("Load setup from file..."), self._import_setup)
+        self.setup_menu_button = QtWidgets.QToolButton()
+        self.setup_menu_button.setText("⚙")
+        self.setup_menu_button.setToolTip(self.tr("Setup actions"))
+        self.setup_menu_button.setAccessibleName(self.tr("Setup actions"))
+        self.setup_menu_button.setPopupMode(
+            QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+        self.setup_menu_button.setMenu(draft_menu)
+        self.setup_menu_button.setFixedWidth(34)
+        setup_row.addWidget(self.setup_menu_button)
+        setup_layout.addRow(self.tr("Active setup"), setup_row)
+
+        self.setup_name_edit = QtWidgets.QLineEdit()
+        self.setup_name_edit.setPlaceholderText(self.tr("Name this setup"))
+        self.setup_name_edit.setToolTip(
+            self.tr("Used for the saved setup and its scenario runs.")
+        )
+        self.setup_name_edit.textChanged.connect(self._store_editor)
+        setup_layout.addRow(self.tr("Setup name"), self.setup_name_edit)
+
+        setup_note = QtWidgets.QLabel(
             self.tr(
-                "Select a reference for the next Run scenario. This does not start a run."
+                "Edits are saved automatically. Loading or creating a setup "
+                "does not run it."
             )
         )
-        self.compare_button.clicked.connect(self._compare)
-        self.comparison_layout.addWidget(self.compare_button)
+        setup_note.setWordWrap(True)
+        setup_layout.addRow(setup_note)
+        self.setup_save_status = QtWidgets.QLabel()
+        self.setup_save_status.setWordWrap(True)
+        setup_layout.addRow(self.setup_save_status)
+        parent_layout.addWidget(setup_group)
+
+    def _setup_admin_country(self):
+        from .conf import AreaSetting, Setting, settings_manager
+
+        inputs = self._inputs()
+        if inputs is None:
+            return None
+        area = inputs["area"]
+        if "admin_country" in area:
+            return area["admin_country"]
+        # Older setups recorded only a fingerprint. Never use another area's country.
+        if settings_manager.get_value(
+            Setting.AREA_FROM_OPTION
+        ) == AreaSetting.COUNTRY_REGION.value and not settings_manager.get_value(
+            Setting.REGION_ID
+        ):
+            current = self._current_area()
+            if current is not None and current["sha256"] == area["sha256"]:
+                return settings_manager.get_value(Setting.COUNTRY_ID)
+        return None
+
+    def _load_admin_region_references(self):
+        from . import download
+        from .planning_regions import jurisdiction_regions_from_geojson
+
+        country = self._setup_admin_country()
+        if not country:
+            raise ValueError(
+                self.tr(
+                    "Choose a country-level administrative area for this setup first."
+                )
+            )
+        if country in self._admin_region_cache:
+            return copy.deepcopy(self._admin_region_cache[country])
+        geojson = download.download_boundary_geojson(
+            country, admin_level=1, shape_id=None
+        )
+        if not geojson or not geojson.get("features"):
+            raise ValueError(
+                self.tr("No administrative units are available for this country.")
+            )
+        regions = jurisdiction_regions_from_geojson(geojson, str(country))
+        if not regions:
+            raise ValueError(
+                self.tr("Administrative units have no stable identifiers.")
+            )
+        self._admin_region_cache[country] = regions
+        return copy.deepcopy(regions)
+
+    def _preview_scope(self, request):
+        from qgis.utils import iface
+
+        from .planning_regions import ScopePreview
+
+        if self._scope_preview is None:
+            self._scope_preview = ScopePreview(iface.mapCanvas())
+        if not request.get("checked", True):
+            self._scope_preview.clear()
+            return
+        scope = request["scope"]
+        regions = self._setup().get("regions") or {}
+        selected = [
+            regions[region_id]
+            for region_id in scope.get("region_ids") or []
+            if region_id in regions
+        ]
+        aoi_region = None
+        if not selected:
+            from .areaofinterest import prepare_area_of_interest
+
+            aoi = prepare_area_of_interest(show_errors=False)
+            if aoi is not None:
+                try:
+                    aoi_geometry = aoi.get_unary_geometry()
+                except RuntimeError as exc:
+                    iface.messageBar().pushWarning(self.tr("LDN planning"), str(exc))
+                    return
+                aoi_region = {
+                    "wkt_geometry": aoi_geometry.asWkt(),
+                    "geometry_crs": "EPSG:4326",
+                }
+        if (selected or aoi_region) and not self._scope_preview.show(
+            selected, aoi_region=aoi_region
+        ):
+            iface.messageBar().pushWarning(
+                self.tr("LDN planning"),
+                self.tr("The selected areas could not be displayed on the map."),
+            )
+        elif not selected:
+            iface.messageBar().pushInfo(
+                self.tr("LDN planning"),
+                self.tr(
+                    "This row applies to the whole area. Select a region to highlight "
+                    "a smaller area."
+                ),
+            )
+        try:
+            config = self._scope_preview_configuration(request)
+            self._scope_preview.start_mask(config, self._scope_preview_finished)
+        except (OSError, RuntimeError, ValueError) as exc:
+            iface.messageBar().pushWarning(
+                self.tr("LDN planning"),
+                self.tr("Could not calculate the exact scope preview: %s") % str(exc),
+            )
+
+    def _scope_preview_configuration(self, request):
+        from .calculate_ldn_priority import job_raster_path
+
+        arr = self._selected("arr")
+        if arr is None:
+            raise ValueError(self.tr("Select an available ARR classification first."))
+        arr_path, _result = job_raster_path(arr)
+        inputs = self._inputs()
+        context = inputs["context"]
+        land_type_path = None
+        land_type_band_index = 1
+        if context["breakdown"] == "saved":
+            land_types = self._selected("land_types")
+            if land_types is not None:
+                land_type_path, _result = job_raster_path(land_types)
+            elif request["scope"].get("land_types"):
+                raise ValueError(
+                    self.tr("The selected land-type breakdown is unavailable.")
+                )
+        elif context["breakdown"] == "land_cover":
+            band = self._land_cover_bands.get(self.land_cover_combo.currentData())
+            if band is not None:
+                land_type_path = str(band.path)
+                land_type_band_index = int(band.band_index)
+            elif request["scope"].get("land_types"):
+                raise ValueError(
+                    self.tr("The selected land-cover breakdown is unavailable.")
+                )
+
+        scope_cover_path = None
+        scope_cover_band_index = 1
+        scope_cover = self._setup().get("scope_land_cover") or {}
+        if scope_cover:
+            cover_key = (
+                f"{scope_cover.get('job_id')}:{scope_cover.get('band_index', 1)}"
+            )
+            cover_band = self._land_cover_bands.get(cover_key)
+            if cover_band is not None:
+                scope_cover_path = str(cover_band.path)
+                scope_cover_band_index = int(cover_band.band_index)
+            elif request["scope"].get("land_cover_classes"):
+                raise ValueError(
+                    self.tr("The selected scope land-cover layer is unavailable.")
+                )
+        elif request["scope"].get("land_cover_classes"):
+            raise ValueError(self.tr("Select the land-cover layer used by this scope."))
+
+        selected_region_ids = request["scope"].get("region_ids") or []
+        regions = self._setup().get("regions") or {}
+        uses_admin_regions = any(
+            regions.get(region_id, {}).get("source") == "admin"
+            for region_id in selected_region_ids
+        )
+        admin_path = None
+        if uses_admin_regions:
+            from .calculate_ldn_planning import _resolve_admin_zones
+
+            admin_path = _resolve_admin_zones(self)
+            if not admin_path:
+                raise ValueError(
+                    self.tr("Could not prepare cached administrative boundaries.")
+                )
+
+        return {
+            "arr_path": arr_path,
+            "arr_band_index": 1,
+            "arr_classes": request.get("arr_classes"),
+            "regions": copy.deepcopy(regions),
+            "region_ids": list(selected_region_ids),
+            "land_type_path": land_type_path,
+            "land_type_band_index": land_type_band_index,
+            "land_types": request["scope"].get("land_types"),
+            "scope_land_cover_path": scope_cover_path,
+            "scope_land_cover_band_index": scope_cover_band_index,
+            "land_cover_classes": request["scope"].get("land_cover_classes"),
+            "jurisdictions_path": context.get("jurisdictions_path"),
+            "admin_jurisdictions_path": admin_path,
+        }
+
+    def _scope_preview_finished(self, error, area_km2):
+        if self._disposed:
+            return
+        from qgis.utils import iface
+
+        if error:
+            iface.messageBar().pushWarning(
+                self.tr("LDN planning"),
+                self.tr("Scope preview failed: %s") % error,
+            )
+        elif area_km2 <= 0:
+            iface.messageBar().pushWarning(
+                self.tr("LDN planning"),
+                self.tr("This row has no eligible area on the selected ARR grid."),
+            )
+        else:
+            iface.messageBar().pushInfo(
+                self.tr("LDN planning"),
+                self.tr("Eligible area highlighted: %s km²")
+                % QtCore.QLocale().toString(float(area_km2), "f", 2),
+            )
+
+    def _clear_scope_preview(self):
+        if self._scope_preview is not None:
+            self._scope_preview.clear()
+        if hasattr(self, "scenario_editor"):
+            self.scenario_editor.clear_preview_state()
 
     def _setup(self):
         if self.data is None:
@@ -1145,14 +1352,19 @@ class PlanningPanel(QtWidgets.QWidget):
         )
 
     def _restore_editor(self, inputs):
+        self.scenario_editor.set_jurisdiction_loader(
+            self._load_admin_region_references if self._setup_admin_country() else None
+        )
         self.context_group.setEnabled(inputs is not None)
-        self.section_groups["targets"].setEnabled(inputs is not None)
+        self.section_groups["goals"].setEnabled(inputs is not None)
         self.scenario_group.setEnabled(inputs is not None)
         self.results_group.setEnabled(inputs is not None)
         self.setup_combo.clear()
         if inputs is None:
             self.setup_name_edit.clear()
             self.scenario_editor.restore(new_setup())
+            self._refresh_comparison_combo(None)
+            self.comparison_combo.setEnabled(False)
             return
         context = inputs["context"]
         self._set_year_controls(self._baseline_year_range(), context)
@@ -1172,18 +1384,106 @@ class PlanningPanel(QtWidgets.QWidget):
             self.setup_combo.findData(self.data["current"])
         )
         self.setup_name_edit.setText(self._setup()["task_name"])
-        self.scenario_editor.restore(self._setup())
-        combo = self.scenario_editor.combo_targets_layer
-        blocked = combo.blockSignals(True)
-        combo.setCurrentIndex(-1)
-        combo.blockSignals(blocked)
-        self.scenario_editor._refresh_targets_combo(
-            self._setup().get("targets_layer_job_id")
+        scope_cover = self._setup().get("scope_land_cover") or {}
+        self.scenario_editor.set_scope_choices(
+            land_types=self._scope_land_type_options(inputs),
+            land_cover_bands=self._land_cover_bands,
+            selected=(
+                f"{scope_cover.get('job_id')}:{scope_cover.get('band_index', 1)}"
+                if scope_cover.get("job_id")
+                else None
+            ),
+            selected_legend=scope_cover.get("class_legend"),
         )
+        self.scenario_editor.restore(self._setup())
+        self._refresh_comparison_combo(self._setup().get("comparison_job_id"))
+        self.comparison_combo.setEnabled(True)
+
+    def _scope_land_type_options(self, inputs):
+        if inputs is None:
+            return {}
+        context = inputs["context"]
+        if context["breakdown"] == "saved":
+            land = self._selected("land_types")
+            if land is None:
+                return {}
+            from te_schemas.results import RasterResults
+
+            from .jobs.manager import job_manager
+
+            job_manager.ensure_results_loaded(land)
+            result = land.get_first_result_by_type(RasterResults)
+            if result is None:
+                return {}
+            units = (result.data or {}).get("land_types_key", {}).get("units", {})
+            return {
+                int(code): value.get("label", str(code))
+                if isinstance(value, dict)
+                else str(value)
+                for code, value in units.items()
+            }
+        if context["breakdown"] == "land_cover":
+            band = self._land_cover_bands.get(self.land_cover_combo.currentData())
+            return self._land_cover_class_labels(band)
+        return {}
+
+    @staticmethod
+    def _land_cover_class_labels(band):
+        if band is None:
+            return {}
+        metadata = getattr(getattr(band, "band_info", None), "metadata", {}) or {}
+        nesting = metadata.get("nesting")
+        if not nesting:
+            return {}
+        from te_schemas.land_cover import LCLegendNesting
+
+        legend = LCLegendNesting.Schema().loads(nesting)
+        return {
+            int(item["value"]): item["label"]
+            for item in legend.child.get_ramp_items()
+            if item["value"] != legend.child.nodata.code
+        }
+
+    def _refresh_comparison_combo(self, selected_id):
+        from .calculate_ldn_priority import planning_raster_jobs
+
+        blocked = self.comparison_combo.blockSignals(True)
+        self.comparison_combo.clear()
+        self.comparison_combo.addItem(self.tr("Do not compare"), None)
+        jobs = sorted(
+            planning_raster_jobs("ldn-planning-plan"),
+            key=lambda job: job.start_date,
+            reverse=True,
+        )
+        for job in jobs:
+            if job.status in AVAILABLE:
+                self.comparison_combo.addItem(job.task_name or str(job.id), str(job.id))
+        if selected_id:
+            index = self.comparison_combo.findData(selected_id)
+            if index < 0:
+                self.comparison_combo.addItem(
+                    self.tr("Unavailable: %s") % selected_id, selected_id
+                )
+                index = self.comparison_combo.count() - 1
+            self.comparison_combo.setCurrentIndex(index)
+        else:
+            self.comparison_combo.setCurrentIndex(0)
+        self.comparison_combo.blockSignals(blocked)
+
+    def _comparison_changed(self, _index):
+        if self._changing or self._inputs() is None:
+            return
+        self._setup()["comparison_job_id"] = self.comparison_combo.currentData()
+        saved = self._save()
+        self.setup_save_status.setText(
+            self.tr("Changes saved.") if saved else self.tr("Changes were not saved.")
+        )
+        self._update_readiness()
 
     def _setup_changed(self, _index):
         if self._changing or self.data is None or self.setup_combo.currentIndex() < 0:
             return
+        self._clear_scope_preview()
         self.data["current"] = self.setup_combo.currentData()
         self._save()
         self.refresh()
@@ -1212,9 +1512,26 @@ class PlanningPanel(QtWidgets.QWidget):
     def _store_editor(self, *_args):
         if self._changing or self._inputs() is None:
             return
-        self.scenario_editor._refresh_target_list()
-        self._setup().update(self.scenario_editor.draft_values())
+        self._clear_scope_preview()
         self._setup()["task_name"] = self.setup_name_edit.text()
+        try:
+            draft = self.scenario_editor.draft_values()
+        except (ValueError, TypeError) as exc:
+            self.scenario_editor.validation.setText(str(exc))
+            self.setup_combo.setItemText(
+                self.setup_combo.currentIndex(),
+                self._setup()["task_name"] or self.tr("Unnamed setup"),
+            )
+            saved = self._save()
+            self.setup_save_status.setText(
+                self.tr("Changes saved.")
+                if saved
+                else self.tr("Changes were not saved.")
+            )
+            self._update_readiness()
+            return
+        self.scenario_editor.validation.clear()
+        self._setup().update(draft)
         self.setup_combo.setItemText(
             self.setup_combo.currentIndex(),
             self._setup()["task_name"] or self.tr("Unnamed setup"),
@@ -1228,6 +1545,7 @@ class PlanningPanel(QtWidgets.QWidget):
     def _context_changed(self, changed_year=None, *_args):
         if self._changing or self._inputs() is None:
             return
+        self._clear_scope_preview()
         inputs = self._inputs()
         context = inputs["context"]
         context.update(
@@ -1270,7 +1588,15 @@ class PlanningPanel(QtWidgets.QWidget):
         self.land_cover_combo.setEnabled(
             self.breakdown_combo.currentData() == "land_cover"
         )
+        if context["breakdown"] != "saved" and inputs["selections"].pop(
+            "land_types", None
+        ):
+            combo = self.combos["land_types"]
+            blocked = combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(blocked)
         self._save()
+        self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
         self._update_status()
 
     def _export_setup(self):
@@ -1313,10 +1639,9 @@ class PlanningPanel(QtWidgets.QWidget):
         inputs = self._inputs()
         if inputs is None:
             return
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        path = choose_input_files(
             self,
             self.tr("Load setup from file"),
-            "",
             self.tr("JSON files (*.json)"),
         )
         if not path:
@@ -1389,11 +1714,9 @@ class PlanningPanel(QtWidgets.QWidget):
             ),
             "ranking": self.combos["priority"],
             "priority": self.combos["priority"],
-            "candidate": self.combos["candidate"],
-            "candidates": self.section_groups["candidates"],
             "context": self.context_group,
             "breakdown": self.input_context_group,
-            "targets": self.scenario_editor,
+            "goals": self.section_groups["goals"],
             "scenario": self.section_groups["scenario"],
         }.get(section, self.region_selector)
         ancestor = widget.parentWidget()
@@ -1410,7 +1733,7 @@ class PlanningPanel(QtWidgets.QWidget):
         from te_algorithms.common.checksum import file_checksum
         from te_algorithms.gdal.util import dataset_checksums
 
-        from .calculate_ldn_planning import ScenarioTargetsWidget, _status_type
+        from .calculate_ldn_planning import _status_type
         from .calculate_ldn_priority import job_raster_path
 
         inputs = self._inputs()
@@ -1521,6 +1844,7 @@ class PlanningPanel(QtWidgets.QWidget):
             "land_type_job_id": None,
             "land_type_labels": None,
             "jurisdictions_path": None,
+            "admin_jurisdictions_path": None,
             "aoi_checksum": inputs["area"]["sha256"],
         }
         arr_checksums = (arr.params or {}).get("status_input_checksums")
@@ -1566,7 +1890,8 @@ class PlanningPanel(QtWidgets.QWidget):
                     "land_type_band_index": land.band_index,
                     "land_type_job_id": str(land.job.id),
                     "land_type_labels": {
-                        str(k): v for k, v in ScenarioTargetsWidget._LC_LABELS.items()
+                        str(k): v
+                        for k, v in self._land_cover_class_labels(land).items()
                     },
                 }
             )
@@ -1595,56 +1920,117 @@ class PlanningPanel(QtWidgets.QWidget):
                         self.tr("Could not prepare administrative jurisdictions.")
                     )
         setup = self._setup()
-        targets = []
-        priority_selection = None
-        selection_job = self._selected("candidate")
-        spatial_targets = setup["targets"]
-        if (
-            spatial_targets
-            and selection_job is None
-            and inputs["selections"].get("candidate")
+        comparison_job_id = setup.get("comparison_job_id")
+        if comparison_job_id:
+            comparison_job = next(
+                (
+                    job
+                    for job in self._jobs.values()
+                    if str(job.id) == comparison_job_id
+                ),
+                None,
+            )
+            if comparison_job is None:
+                raise ValueError(
+                    self.tr("The selected comparison plan is unavailable.")
+                )
+            if not job_manager.ensure_params_loaded(comparison_job):
+                raise ValueError(
+                    self.tr("Could not load the selected comparison plan parameters.")
+                )
+            if not job_manager.ensure_results_loaded(comparison_job):
+                raise ValueError(
+                    self.tr("Could not load the selected comparison plan report.")
+                )
+            report = (comparison_job.results.data or {}).get("report") or {}
+            projection = report.get("projection")
+            previous_params = copy.deepcopy(comparison_job.params or {})
+            previous_params.pop("comparison", None)
+            previous_params["input_checksums"] = report.get(
+                "input_checksums", previous_params.get("input_checksums")
+            )
+            if not isinstance(projection, dict) or not previous_params.get(
+                "input_checksums"
+            ):
+                raise ValueError(
+                    self.tr(
+                        "The selected plan has no projection or input provenance "
+                        "for comparison."
+                    )
+                )
+            params["comparison"] = {
+                "job_id": str(comparison_job.id),
+                "task_name": comparison_job.task_name or str(comparison_job.id),
+                "projection": projection,
+                "parameters": previous_params,
+            }
+        plan = self.scenario_editor.draft_values()
+        if not plan["goals"]:
+            raise ValueError(self.tr("Add at least one measurable goal."))
+        if not plan["interventions"]:
+            raise ValueError(self.tr("Add at least one intervention."))
+        selected_region_ids = {
+            region_id
+            for row in [*plan["interventions"], *plan["goals"]]
+            for region_id in row.get("region_ids") or []
+        }
+        uses_admin_regions = any(
+            (setup.get("regions") or {}).get(region_id, {}).get("source") == "admin"
+            for region_id in selected_region_ids
+        )
+        if uses_admin_regions:
+            if not params.get("admin_jurisdictions_path") and check_files:
+                from .calculate_ldn_planning import _resolve_admin_zones
+
+                params["admin_jurisdictions_path"] = _resolve_admin_zones(self)
+            if check_files and not params.get("admin_jurisdictions_path"):
+                raise ValueError(
+                    self.tr("Could not prepare cached administrative boundaries.")
+                )
+        elif context["jurisdictions"] == "admin":
+            params["admin_jurisdictions_path"] = params.get("jurisdictions_path")
+        if any(
+            row.get("land_cover_classes")
+            for row in [*plan["interventions"], *plan["goals"]]
         ):
-            raise ValueError(self.tr("Select an available priority selection."))
-        if selection_job is not None and spatial_targets:
-            if self._lineage_states.get("candidate") == "stale":
+            scope_cover = plan.get("scope_land_cover")
+            if not scope_cover:
                 raise ValueError(
                     self.tr(
-                        "Priority inputs differ; update the priority selection before running."
+                        "Select the land-cover layer used by intervention and goal scopes."
                     )
                 )
-            if not job_manager.ensure_params_loaded(selection_job):
-                raise ValueError(
-                    self.tr("Priority selection settings are unavailable.")
-                )
-            selection_params = selection_job.params or {}
-            priority = self._selected("priority")
-            if priority is None or not job_manager.ensure_params_loaded(priority):
-                raise ValueError(
-                    self.tr("Select the priority layer used to create this selection.")
-                )
-            if selection_params.get("priority_job_id") != str(priority.id):
+            cover_key = f"{scope_cover['job_id']}:{scope_cover['band_index']}"
+            cover_band = self._land_cover_bands.get(cover_key)
+            if cover_band is None:
                 raise ValueError(
                     self.tr(
-                        "The priority selection was created from a different "
-                        "priority layer. Recreate it from the selected layer."
+                        "The land-cover layer used by intervention or goal scopes is unavailable."
                     )
                 )
-            score_path, _priority_result = job_raster_path(priority)
-            if selection_params.get("score_path") != score_path:
+            params["scope_land_cover_path"] = str(cover_band.path)
+            params["scope_land_cover_band_index"] = int(cover_band.band_index)
+            params["scope_land_cover_job_id"] = str(cover_band.job.id)
+            params["scope_land_cover_labels"] = {
+                str(code): label
+                for code, label in self._land_cover_class_labels(cover_band).items()
+            }
+        priority = self._selected("priority")
+        if inputs["selections"].get("priority") and priority is None:
+            raise ValueError(self.tr("The selected priority layers are unavailable."))
+        if priority is not None:
+            if self._lineage_states.get("priority") == "stale":
+                raise ValueError(self.tr("The selected priority layers need updating."))
+            if self._lineage_states.get("priority") != "match":
                 raise ValueError(
-                    self.tr(
-                        "The priority layer no longer matches this selection. "
-                        "Recreate the priority selection."
-                    )
+                    self.tr("The selected priority layers are not verified.")
                 )
-            selections = selection_params.get("selections")
-            if not isinstance(selections, dict) or not selections:
-                raise ValueError(
-                    self.tr("The priority selection has no saved class settings.")
-                )
-            _selection_path, selection_result = job_raster_path(selection_job)
+            from .calculate_ldn_priority import priority_coverage_path
+
+            score_path, priority_result = job_raster_path(priority)
+            coverage_path = priority_coverage_path(priority_result)
             score_sha256 = (
-                (selection_result.data or {})
+                (priority_result.data or {})
                 .get("report", {})
                 .get("summary", {})
                 .get("score_sha256")
@@ -1652,27 +2038,31 @@ class PlanningPanel(QtWidgets.QWidget):
             if check_files and (
                 not score_sha256 or file_checksum(score_path) != score_sha256
             ):
-                raise ValueError(
-                    self.tr(
-                        "The priority layer changed since selection. Recreate "
-                        "the priority selection."
-                    )
-                )
-            priority_selection = {
-                "score_path": score_path,
-                "score_sha256": score_sha256,
-                "coverage_path": selection_params.get("coverage_path"),
-                "selections": copy.deepcopy(selections),
-                "priority_job_id": str(priority.id),
-                "selection_job_id": str(selection_job.id),
+                raise ValueError(self.tr("The priority score raster has changed."))
+            params.update(
+                {
+                    "priority_score_path": score_path,
+                    "priority_coverage_path": coverage_path,
+                }
+            )
+        params.update(plan)
+        params["regions"] = copy.deepcopy(setup.get("regions") or {})
+        params["region_source_paths"] = sorted(
+            {
+                params["regions"][region_id]["path"]
+                for region_id in selected_region_ids
+                if params["regions"].get(region_id, {}).get("source") == "file"
+                and params["regions"][region_id].get("path")
             }
-        if spatial_targets:
-            targets.extend(copy.deepcopy(spatial_targets))
-        if priority_selection:
-            params["priority_selection"] = priority_selection
+        )
+        params["risk_raster_path"] = plan["optimization_settings"].get(
+            "risk_raster_path"
+        )
+        params["cost_raster_path"] = plan["optimization_settings"].get(
+            "cost_raster_path"
+        )
         params.update(
             {
-                "targets": targets,
                 "task_name": setup["task_name"],
                 "task_notes": "",
                 "planning_setup_id": setup["id"],
@@ -1687,10 +2077,22 @@ class PlanningPanel(QtWidgets.QWidget):
                     "status_baseline_path",
                     "status_reporting_path",
                     "land_type_path",
+                    "scope_land_cover_path",
                     "jurisdictions_path",
+                    "admin_jurisdictions_path",
+                    "priority_score_path",
+                    "priority_coverage_path",
+                    "risk_raster_path",
+                    "cost_raster_path",
                 )
                 if params.get(key)
             }
+            params["input_checksums"].update(
+                {
+                    f"region_source_{index}": dataset_checksums(path)
+                    for index, path in enumerate(params["region_source_paths"])
+                }
+            )
         return params
 
     def _update_readiness(self):
@@ -1698,23 +2100,16 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         try:
             self._scenario_params()
-            comparison_id = self._setup().get("comparison_job_id")
-            if comparison_id and comparison_id not in self._jobs:
-                raise ValueError(
-                    self.tr("Comparison reference unavailable; clear or replace it.")
-                )
         except (ValueError, OSError, RuntimeError) as exc:
             import html
 
             self._readiness_state = self.tr("Needs attention")
             message = str(exc)
             lowered = message.lower()
-            if "priority target" in lowered or "spatial target" in lowered:
-                focus, label = "targets", self.tr("Configure targets")
-            elif "candidate" in lowered or "selection" in lowered:
-                focus, label = "candidates", self.tr("Review priority selection")
-            elif "priority" in lowered or "ranking" in lowered:
+            if "priority" in lowered or "ranking" in lowered:
                 focus, label = "ranking", self.tr("Review priority layers")
+            elif "goal" in lowered or "intervention" in lowered:
+                focus, label = "goals", self.tr("Review interventions and goals")
             elif (
                 "baseline" in lowered
                 or "jurisdiction" in lowered
@@ -1723,8 +2118,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 focus, label = "breakdown", self.tr("Review inputs")
             elif "year" in lowered:
                 focus, label = "context", self.tr("Review projection period")
-            elif "comparison" in lowered:
-                focus, label = "scenario", self.tr("Review comparison reference")
             elif "setup name" in lowered:
                 focus, label = "scenario", self.tr("Name this setup")
             elif "region" in lowered or "area" in lowered:
@@ -1732,7 +2125,7 @@ class PlanningPanel(QtWidgets.QWidget):
             elif "arr" in lowered:
                 focus, label = "prepare", self.tr("Review inputs")
             else:
-                focus, label = "targets", self.tr("Review scenario targets")
+                focus, label = "goals", self.tr("Review interventions and goals")
             self.readiness_label.setText(
                 self.tr("Needs attention: %s") % html.escape(message)
                 + f' <a href="{focus}">{label}</a>'
@@ -1741,9 +2134,6 @@ class PlanningPanel(QtWidgets.QWidget):
             required = ["arr"]
             if self._inputs()["context"]["breakdown"] == "saved":
                 required.append("land_types")
-            has_spatial_targets = bool(self._setup()["targets"])
-            if has_spatial_targets and self._selected("candidate") is not None:
-                required.append("candidate")
             unverified = any(
                 self._lineage_states.get(key)
                 in (
@@ -1756,16 +2146,10 @@ class PlanningPanel(QtWidgets.QWidget):
             self._readiness_state = (
                 self.tr("Check inputs") if unverified else self.tr("Ready to run")
             )
-            if not has_spatial_targets:
-                ready_text = self.tr("No spatial targets")
-            elif self._selected("candidate") is not None:
-                ready_text = self.tr(
-                    "Spatial targets define interventions; the priority selection will rank pixels only within those targets."
-                )
-            else:
-                ready_text = self.tr(
-                    "Spatial targets define intervention locations, types, and effectiveness."
-                )
+            goals = self._setup().get("goals", [])
+            ready_text = self.tr(
+                "%d goals and %d interventions configured. Priority layers are optional."
+            ) % (len(goals), len(self._setup().get("interventions", [])))
             self.readiness_label.setText(
                 self.tr(
                     "Scenario configured, but some source links or ARR input "
@@ -1776,13 +2160,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 else ready_text
             )
         self._update_section_title("scenario")
-
-    def _clear_comparison(self):
-        if self._inputs() is None:
-            return
-        self._setup()["comparison_job_id"] = None
-        self._save()
-        self._update_status()
 
     def refresh(self, *_args):
         if self._disposed:
@@ -1878,6 +2255,14 @@ class PlanningPanel(QtWidgets.QWidget):
                     )
                 if baseline_changed:
                     self._save()
+                # A selected land-types layer always defines the breakdown;
+                # repair older setups that kept "none" or "land_cover".
+                if (
+                    inputs["selections"].get("land_types")
+                    and inputs["context"]["breakdown"] != "saved"
+                ):
+                    inputs["context"]["breakdown"] = "saved"
+                    self._save()
             self._restore_editor(inputs)
             self.input_context_group.setEnabled(inputs is not None)
             self._restore_view_state(inputs)
@@ -1901,10 +2286,7 @@ class PlanningPanel(QtWidgets.QWidget):
                 self.export_buttons[key].setEnabled(False)
             for key, group in self.section_groups.items():
                 group.setTitle(self.section_titles[key])
-            self.compare_button.setEnabled(False)
             self.copy_setup_button.setEnabled(False)
-            self.comparison_label.clear()
-            self.clear_comparison_button.setVisible(False)
             self.setup_save_status.clear()
             self._update_readiness()
             return
@@ -2046,11 +2428,10 @@ class PlanningPanel(QtWidgets.QWidget):
                     self.tr("Create priority layers..."),
                     self.tr("Revise priority layers..."),
                 ),
-                "candidate": (
-                    self.tr("Create priority selection..."),
-                    self.tr("Revise priority selection..."),
+                "scenario": (
+                    self.tr("Optimize and run plan"),
+                    self.tr("Run plan again"),
                 ),
-                "scenario": (self.tr("Run scenario"), self.tr("Run scenario")),
             }
             button.setText(button_labels[key][bool(selection)])
             self.map_buttons[key].setEnabled(job is not None)
@@ -2088,21 +2469,6 @@ class PlanningPanel(QtWidgets.QWidget):
             self._set_lineage_status(key, state, text)
         for key in self.section_groups:
             self._update_section_title(key)
-        setup = self._setup()
-        comparison_id = setup.get("comparison_job_id") if setup else None
-        comparison_job = self._jobs.get(comparison_id)
-        self.comparison_label.setText(
-            self.tr("Comparison reference: %s")
-            % (comparison_job.task_name or comparison_id)
-            if comparison_job is not None
-            else (
-                self.tr("Comparison reference unavailable: %s") % comparison_id
-                if comparison_id
-                else ""
-            )
-        )
-        self.clear_comparison_button.setVisible(comparison_id is not None)
-        self.compare_button.setEnabled(self._selected("scenario") is not None)
         self.copy_setup_button.setEnabled(self._selected("scenario") is not None)
         self._update_readiness()
 
@@ -2111,17 +2477,16 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         if key == "scenario":
             state_label = getattr(self, "_readiness_state", self.tr("Needs attention"))
-        elif key == "targets":
+        elif key == "goals":
             state_label = (
-                self.tr("Loaded")
-                if (self._setup() or {}).get("targets")
-                else self.tr("No spatial targets")
+                self.tr("Configured")
+                if (self._setup() or {}).get("goals")
+                else self.tr("Add goals")
             )
         else:
             result_key = {
                 "prepare": "arr",
                 "ranking": "priority",
-                "candidates": "candidate",
             }[key]
             state = self._lineage_states.get(result_key, "empty")
             state_label = {
@@ -2132,18 +2497,11 @@ class PlanningPanel(QtWidgets.QWidget):
                 "failed": self.tr("Failed"),
                 "empty": (
                     self.tr("Optional")
-                    if key in ("ranking", "candidates")
+                    if key == "ranking"
                     else self.tr("Select inputs")
                 ),
             }[state]
-            if (
-                key in ("ranking", "candidates")
-                and state in ("stale", "unknown")
-                and not (
-                    (self._setup() or {}).get("targets")
-                    and self._inputs()["selections"].get("candidate")
-                )
-            ):
+            if key == "ranking" and state in ("stale", "unknown"):
                 state_label = self.tr("Not used")
         self.section_groups[key].setTitle(
             f"{self.section_titles[key]}  ·  {state_label}"
@@ -2250,25 +2608,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 mismatch = check_raster(selection_key, path_key, band_key, job_key)
                 if mismatch:
                     return "stale", mismatch
-        elif key == "candidate":
-            priority = self._selected("priority")
-            recorded = params.get("priority_job_id")
-            if not recorded:
-                missing.append(
-                    self.tr("Priority lineage not recorded; inspect this result.")
-                )
-            if priority is None:
-                missing.append(self.tr("Source priority: %s") % (recorded or "unknown"))
-            elif recorded and recorded != str(priority.id):
-                return "stale", self.tr(
-                    "Uses different priority layers; revise or clear the selection."
-                )
-            elif self._lineage_states.get("priority") == "stale":
-                return "stale", self.tr(
-                    "The selected priority layers need updating; revise or clear the selection."
-                )
-            elif self._lineage_states.get("priority") != "match":
-                missing.append(self.tr("The selected priority input is not verified."))
         if missing:
             return "unknown", " ".join(missing)
         return "match", self.tr(
@@ -2282,8 +2621,6 @@ class PlanningPanel(QtWidgets.QWidget):
             self._launch(land_types_factory)
         elif key == "priority":
             self._prioritize()
-        elif key == "candidate":
-            self._select_candidates()
         elif key == "scenario":
             self._scenario()
 
@@ -2309,7 +2646,7 @@ class PlanningPanel(QtWidgets.QWidget):
             self._launching_result_key = {
                 arr_factory: "arr",
                 land_types_factory: "land_types",
-                selection_factory: "candidate",
+                priority_factory: "priority",
             }.get(factory)
             try:
                 launch_calculate_dialog(
@@ -2401,91 +2738,15 @@ class PlanningPanel(QtWidgets.QWidget):
             kwargs["preselect_priority_settings"] = copy.deepcopy(previous.params or {})
         self._launch(priority_factory, **kwargs)
 
-    def _select_candidates(self):
-        priority = self._selected("priority")
-        if priority is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                self.tr("Select priority"),
-                self.tr("Create or select priority layers first."),
-            )
-            return
-        kwargs = {"preselect_priority_job_id": str(priority.id)}
-        previous = self._selected("candidate")
-        if previous is not None:
-            if not job_manager.ensure_params_loaded(previous):
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Settings unavailable"),
-                    self.tr(
-                        "The selected priority-selection settings cannot be loaded."
-                    ),
-                )
-                return
-            selections = (previous.params or {}).get("selections")
-            if not isinstance(selections, dict) or not selections:
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Settings unavailable"),
-                    self.tr(
-                        "The selected priority-selection settings are missing. "
-                        "Clear the selection to create a new priority selection."
-                    ),
-                )
-                return
-            kwargs["preselect_selections"] = copy.deepcopy(selections)
-        self._launch(selection_factory, **kwargs)
-
-    def _scenario(self, comparison=None):
+    def _scenario(self):
         self._update_status()
         if not self._require_area() or not self._save():
             return
-        from te_algorithms.gdal.land_deg.ldn_planning import compare_scenarios
-        from te_schemas.results import RasterResults
-
         from .areaofinterest import prepare_area_of_interest
 
         snapshot = copy.deepcopy((self._inputs(), self._setup()))
         try:
             params = self._scenario_params(check_files=True)
-            comparison_id = self._setup().get("comparison_job_id")
-            if comparison is None and comparison_id:
-                comparison = self._jobs.get(comparison_id)
-                if comparison is None:
-                    raise ValueError(
-                        self.tr(
-                            "Comparison result is unavailable. Clear or replace it."
-                        )
-                    )
-            if comparison is not None:
-                job_manager.ensure_results_loaded(comparison)
-                if not job_manager.ensure_params_loaded(comparison):
-                    raise ValueError(self.tr("Comparison parameters are unavailable."))
-                result = comparison.get_first_result_by_type(RasterResults)
-                if result is None:
-                    raise ValueError(self.tr("Comparison result has no raster data."))
-                params["comparison"] = {
-                    "job_id": str(comparison.id),
-                    "task_name": comparison.task_name,
-                    "projection": (result.data or {}).get("projection"),
-                    "parameters": comparison.params,
-                }
-                # The helper checks reference inputs before calculating differences.
-                compare_scenarios(params, params["comparison"]["projection"])
-            if (
-                not params["targets"]
-                and QtWidgets.QMessageBox.question(
-                    self,
-                    self.tr("No targets"),
-                    self.tr(
-                        "This scenario has no interventions and will produce no changes. Run it anyway?"
-                    ),
-                    QtWidgets.QMessageBox.StandardButton.Yes
-                    | QtWidgets.QMessageBox.StandardButton.No,
-                )
-                != QtWidgets.QMessageBox.StandardButton.Yes
-            ):
-                return
             aoi = prepare_area_of_interest()
             if aoi is None:
                 raise ValueError(self.tr("Select a valid region before running."))
@@ -2501,13 +2762,11 @@ class PlanningPanel(QtWidgets.QWidget):
                 )
             job_manager.submit_local_job_as_qgstask(
                 copy.deepcopy(params),
-                script_name="ldn-planning-projection",
+                script_name="ldn-planning-plan",
                 area_of_interest=aoi,
             )
         except (ValueError, OSError, RuntimeError) as exc:
-            QtWidgets.QMessageBox.critical(
-                self, self.tr("Cannot run scenario"), str(exc)
-            )
+            QtWidgets.QMessageBox.critical(self, self.tr("Cannot run plan"), str(exc))
         self._update_status()
 
     def _completed(self, job):
@@ -2588,18 +2847,6 @@ class PlanningPanel(QtWidgets.QWidget):
         self._focus_section("scenario")
         self.setup_name_edit.setFocus()
         self.setup_name_edit.selectAll()
-
-    def _compare(self):
-        scenario = self._selected("scenario")
-        if scenario is None:
-            QtWidgets.QMessageBox.information(
-                self, self.tr("Select run"), self.tr("Choose a completed run first.")
-            )
-            return
-        self._setup()["comparison_job_id"] = str(scenario.id)
-        self._save()
-        self._update_status()
-        self._focus_section("scenario")
 
     def _import_input(self):
         if not self._require_area():

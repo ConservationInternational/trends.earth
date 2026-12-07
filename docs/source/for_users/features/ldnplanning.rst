@@ -11,29 +11,21 @@ quality of land-based natural capital. Planning for LDN considers the response
 hierarchy of **Avoid**, **Reduce**, and **Reverse**: protect land from
 degradation, reduce ongoing degradation, and restore degraded land.
 
-The experimental LDN Planning tools in Trends.Earth support spatial analysis
-and comparison of proposed interventions. They use SDG 15.3.1 data and
-user-supplied information to help identify eligible areas, examine priorities,
-and estimate potential contributions to an LDN plan. The **LDN Planning** tab,
-after **Datasets** and before **News**, keeps setup inputs, intervention
-design, editable scenario setups and saved results together in Trends.Earth.
-Each scenario retains its own panel selections, projection context and
-spatial-target snapshots between sessions, while completed results remain
-immutable snapshots. Planning datasets
-are grouped into **Prepare inputs**, **Select priority layers**,
-**Select priority pixels**, **Spatial targets**, and **Scenario setup and run**.
-The two priority steps are optional. Disclosure arrows expand or collapse
-sections without changing which inputs are used. Priority layers express relative preferences
-within each ARR class; a priority selection applies thresholds or area limits
-to those scores. Spatial targets are polygons that define where action may
-occur and carry intervention and effectiveness attributes. Compact
-area and coverage details
-appear beside selected results; use the map to inspect spatial outputs. The
-**Completed runs** section opens maps and workbooks without changing the setup.
+The experimental LDN Planning tools in Trends.Earth combine SDG 15.3.1 data,
+planner-defined interventions and goals, and an open-source optimizer to
+identify candidate allocations. The **LDN Planning** tab, after **Datasets**
+and before **News**, groups work into **Prepare inputs**, optional **Priority
+layers**, **Interventions and goals**, and **Run plan**. Goals replace
+spatial targets, and the optimizer replaces manual priority-pixel selection.
+Priority layers only prefer higher-scoring land among allocations that are
+equally optimal for the selected objective; they do not set costs, amounts, or
+intervention locations by themselves. A completed plan includes an allocation
+map, optimization diagnostics, and a BAU comparison. **Completed runs** opens
+maps and reports without changing the active setup.
 
-ARR classification, land-type definition, prioritization, priority selection
-and scenario execution are accessed from this tab. Independent
-hotspot and observed-counterbalancing tools remain available under Experimental.
+ARR classification, land-type definition, priority scoring, and plan execution
+are accessed from this tab. Independent hotspot and observed-counterbalancing
+tools remain available under Experimental.
 
 .. note::
    Refer to the :ref:`tut_ldn_planning` for instructions on using these tools.
@@ -79,15 +71,28 @@ not degraded overall:
 Other inputs depend on the analysis:
 
 * Categorical rasters can define land types for like-for-like accounting.
+  Class names are read from a ``.csv`` or ``.txt`` key with the same file
+  name as each raster (class value in the first column, name in the second).
 * Prioritization criteria can use an existing land-cover dataset directly or
   previously imported prioritization inputs. Land-cover class names, colors
   and codes come from the selected band's stored legend. Other raster and
   polygon inputs can be imported once as managed datasets with recorded
   provenance, then reused through saved priorities. An advanced option
   also accepts a file directly.
-* Spatial targets supply interventions and effectiveness. An optional priority
-  selection is restricted to the spatial-target polygon union; priority
-  layers alone never define an intervention.
+* Interventions specify eligible ARR classes, effectiveness, and relative
+  cost. Goals specify target amounts, direction, and how outcomes are counted.
+  Both use **Applies to** to combine selected areas, land types, and classes
+  from an optional targeting land-cover layer. Selected areas are unioned;
+  land filters intersect them. Areas can be drawn, imported from a polygon
+  file, selected from project layers, or chosen as administrative units.
+  Imported polygons are copied into the setup; choosing an ID field lets a
+  later import of an updated file replace the matching areas. Areas are
+  listed alphabetically, and land-cover classes show their legend colours.
+  **Show on map** highlights a row's
+  eligible pixels and reports their area. Priority layers only break ties
+  among optimal-cost allocations. Search fields help find areas, land types,
+  and land-cover classes. Saved areas can be renamed; an area cannot be
+  removed while a goal or intervention still references it.
 * The business-as-usual (BAU) rate uses the SDG band used to create ARR.
   The baseline indicator defines the neutrality reference. A separate baseline
   is needed for a status band or a later-period indicator. Jurisdiction
@@ -131,73 +136,37 @@ ARR classification and saved land-types dropdowns include only datasets whose
 footprints cover at least 99% of the current setup area. This excludes
 classifications with less than 99% setup-area coverage.
 
-**Select priority pixels** uses either a minimum priority score or a maximum
-physical area for each selected class. Thresholds apply directly to relative
-priority scores. Area limits apply independently to each class and to whole
-pixels, so some of the requested area may remain unused. Excluded categories
-are never selected, including when the score threshold is zero. The resulting
-selection ranks pixels when spatial targets are present.
+Planning units are derived automatically from the raster grid, targeting about
+500,000 cells overall. Grid blocks are split at goal-region and jurisdiction
+boundaries and wherever ARR class, land type, priority band, risk, or cost
+differs. Administrative level-1 boundaries can define goals or reporting
+regions, but are never used as single, coarse planning units.
 
-**Scenario projection** uses the inputs that are selected or loaded; it has no
-separate on/off toggles. Spatial targets are the only source of intervention
-locations, intervention types, and effectiveness:
+The default objective, **Meet all goals at lowest cost**, meets the specified
+goals at minimum cost. **Best progress within a budget** minimizes weighted
+goal shortfall, then cost. Priority only breaks ties after the best cost or
+shortfall is fixed; there is no user-selected cost allowance for improving
+priority. The default cost is relative cost per km², with an optional cost
+raster for spatial differences. Priority scores are converted to within-ARR
+class terciles, so raw scores from different classes are never compared.
 
-* **Spatial targets only:** apply each polygon's intervention and effectiveness
-  to matching ARR-class pixels within its geometry.
-* **Priority selection and spatial targets:** rank and select pixels only
-  within the union of the target polygons. Thresholds and area limits apply to
-  pixels in that union, separately for each ARR class. Polygon attributes
-  remain authoritative for intervention and effectiveness; only selected
-  pixels of the matching ARR class are treated, and pixels outside the
-  polygons are never treated.
-* **Priority selection only:** no spatial target defines an intervention, so
-  the scenario has no intervention targets.
-* **Neither:** the scenario has no intervention targets.
+Goals can measure treated area, effectiveness-weighted area, or net results
+against BAU when the required outcome assumptions are available. Each plan
+creates an allocation map and evaluates it against the BAU projection in the
+same run. Projected effects are estimates based on the input data and
+effectiveness assumptions, not observed gains.
 
-For the last two combinations, the panel displays **No spatial targets**.
-Skipping optional priority steps is not a warning. A selected but stale priority
-selection must be revised or cleared when spatial targets will use it; it does
-not block a run without spatial targets. Run readiness describes the current
-setup, not the inputs recorded in a completed run.
-
-Priority selections never create interventions or provide effectiveness.
-Overlapping applicable polygons use the highest effectiveness. Reverse
-contributes expected gains; Avoid and Reduce contribute expected avoided
-losses. These expected areas depend on the input data and effectiveness
-assumptions.
-
-Each named scenario saves its own complete set of planning-panel selections and
-context, including ARR, land types, priority layers, priority selection,
-baseline, reporting settings, years, and jurisdiction settings. Baseline and
-shared reporting breakdowns are selected once under **Prepare inputs**;
-projection years and **Setup name** are in **Scenario setup and run**.
-Near the end of that section, use **Active setup** to switch setups, or
-**Setup actions > New setup** to start a new setup with the current input
-selections but no spatial targets. Enter **Setup name** beside the save controls;
-this name also labels scenario runs. There is no separate project to create.
-Edits persist automatically in QGIS settings.
-**Save setup to file...** exports a JSON file, and **Load setup from file...**
-restores it as a new editable setup. Incomplete setups can be saved;
-loading never starts a calculation. The file stores references, not raster data.
-Dataset references that are
-unavailable on this computer remain visible as unavailable selections and must
-be restored or replaced before running. The saved area fingerprint is restored,
-but the current Trends.Earth region is global: if it differs, switch back to
-the scenario's region before running.
-
-Choosing a saved spatial-target layer loads its polygon snapshot immediately;
-importing a polygon file also loads it. Choosing a layer again refreshes its
-snapshot. Replacing loaded targets requires confirmation, and cancelling leaves
-the previous snapshot and selection unchanged. **Remove spatial targets**
-clears the loaded targets, not the source dataset.
-
-**Completed runs**, after **Run scenario**, lists results newest first and is
-collapsed by default. **Open map** and **Open report** inspect a run without
-changing any setup inputs. **Create setup from this run...** explicitly creates
-a new editable setup. **Use as comparison reference** selects a reference for
-the next **Run scenario**; it does not calculate anything. The reference is
-shown in the setup section and can be cleared there. Completed results are
-never overwritten by editing, loading, or running a setup.
+Choose a setup at the top of the panel before preparing inputs. Its name field
+is directly below the selector; the adjacent settings button opens actions to
+create a blank setup or save/load setup files. Edits save automatically.
+Each named setup stores ARR, land types, priority layers, goals, interventions,
+baseline, reporting settings, years, regions, and optimizer settings. Use
+the settings button's **New blank setup** action to start another setup with
+the current inputs.
+**Save setup to file...** exports JSON and **Load setup from file...** imports
+it as an editable setup; these files store references and configuration, not
+raster data. Completed runs remain immutable. **Copy completed run to new setup...**
+creates a new editable setup using a completed plan's settings.
 
 Degraded classes in SDG 15.3.1 indicator and status bands are cumulative over
 the period recorded in the band's metadata. The BAU rate is therefore the

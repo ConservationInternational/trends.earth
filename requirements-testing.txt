@@ -1,5 +1,5 @@
-git+https://github.com/ConservationInternational/trends.earth-schemas.git@master
-git+https://github.com/ConservationInternational/trends.earth-algorithms.git@master
+git+https://github.com/ConservationInternational/trends.earth-schemas.git@ilup-optim
+git+https://github.com/ConservationInternational/trends.earth-algorithms.git@ilup-optim
 boto3
 PySocks>=1.7.1
 black[jupyter]

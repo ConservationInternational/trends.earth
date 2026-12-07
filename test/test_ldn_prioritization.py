@@ -12,10 +12,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from osgeo import gdal, ogr, osr
 from qgis.core import (
-    QgsFeature,
-    QgsGeometry,
     QgsRasterLayer,
-    QgsVectorLayer,
 )
 from qgis.PyQt import QtCore, QtWidgets
 from qgis.PyQt.QtGui import QColor
@@ -27,11 +24,9 @@ from LDMP.calculate_ldn_planning import (
     DlgCalculateLDNPlanningARR,
     DlgCalculateLDNPlanningHotspots,
     DlgCalculateLDNPlanningLandTypes,
-    ScenarioTargetsWidget,
 )
 from LDMP.calculate_ldn_priority import (
     DlgCalculateLDNPlanningPriority,
-    DlgCalculateLDNPlanningSelection,
     DlgPriorityCriterion,
     priority_coverage_path,
 )
@@ -39,9 +34,7 @@ from LDMP.conf import KNOWN_SCRIPTS
 from LDMP.jobs.manager import JobManager, job_manager
 from LDMP.localexecution.ldn_planning import (
     compute_arr_local,
-    compute_planning_local,
     compute_priority_local,
-    compute_selection_local,
 )
 
 
@@ -478,7 +471,6 @@ class PriorityInputTests(unittest.TestCase):
                 DlgCalculateLDNPlanningHotspots,
                 DlgCalculateLDNPlanningLandTypes,
                 DlgCalculateLDNPlanningPriority,
-                DlgCalculateLDNPlanningSelection,
                 DlgCalculateCounterbalancing,
             ):
                 dialog = dialog_type(
@@ -498,34 +490,6 @@ class PriorityInputTests(unittest.TestCase):
                         for label in dialog.findChildren(QtWidgets.QLabel)
                     )
                 )
-                if dialog_type is DlgCalculateLDNPlanningSelection:
-                    dialog._firstShowEvent = False
-                    dialog.show()
-                    for help_visible in (True, False):
-                        help_browser.setVisible(help_visible)
-                        for selection_mode in ("threshold", "area"):
-                            for mode, _threshold, _area in dialog.rows.values():
-                                mode.setCurrentIndex(mode.findData(selection_mode))
-                            dialog.resize(200, 150)
-                            QtWidgets.QApplication.processEvents()
-                            for controls in dialog.rows.values():
-                                for control in controls:
-                                    if not control.isHidden():
-                                        self.assertGreaterEqual(
-                                            control.height(),
-                                            control.minimumSizeHint().height(),
-                                        )
-                                        self.assertGreaterEqual(
-                                            control.width(),
-                                            control.minimumSizeHint().width(),
-                                        )
-                            scroll = dialog.form_scroll
-                            self.assertLessEqual(
-                                scroll.widget().width(), scroll.viewport().width()
-                            )
-                            self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
-                    dialog.splitter.setSizes([0, 1000])
-                    self.assertGreater(dialog.form_scroll.width(), 0)
                 if dialog_type is DlgCalculateLDNPlanningPriority:
                     self.assertEqual(dialog.windowTitle(), "Create priority layers")
                     self.assertEqual(
@@ -606,83 +570,6 @@ class PriorityInputTests(unittest.TestCase):
             dialog.close()
         parent.close()
 
-    def test_candidate_update_restores_selection_settings(self):
-        parent = QtWidgets.QWidget()
-        parent.cache_refresh_about_to_begin = Mock()
-        parent.cache_refresh_finished = Mock()
-        parent.refreshing_filesystem_cache = False
-        job = SimpleNamespace(id="new-priority", task_name="New priority")
-        with (
-            patch(
-                "LDMP.calculate.download.get_admin_bounds", return_value={"country": {}}
-            ),
-            patch("LDMP.calculate.download.get_cities", return_value={"city": {}}),
-            patch(
-                "LDMP.calculate_ldn_priority.planning_raster_jobs", return_value=[job]
-            ),
-        ):
-            dialog = DlgCalculateLDNPlanningSelection(
-                Mock(),
-                KNOWN_SCRIPTS[DlgCalculateLDNPlanningSelection.LOCAL_SCRIPT_NAME],
-                parent,
-            )
-            dialog._firstShowEvent = False
-            dialog.preselect_priority_job_id = "new-priority"
-            dialog.preselect_selections = {
-                "reverse": {"mode": "area", "threshold": 0.6, "area_km2": 25}
-            }
-            dialog.show()
-            QtWidgets.QApplication.processEvents()
-            mode, threshold, area = dialog.rows["reverse"]
-            self.assertEqual(mode.currentData(), "area")
-            self.assertAlmostEqual(threshold.value(), 0.6)
-            self.assertAlmostEqual(area.value(), 25)
-            self.assertEqual(set(dialog.rows), {"avoid", "reduce", "reverse"})
-            self.assertFalse(
-                any(
-                    checkbox.text().startswith("Select ")
-                    for checkbox in dialog.findChildren(QtWidgets.QCheckBox)
-                )
-            )
-            self.assertEqual(dialog.combo_priority.currentData(), "new-priority")
-            dialog.close()
-        parent.close()
-
-    def test_import_preserves_zero_default_and_transforms_geometry(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            source = directory / "source.gpkg"
-            reference = osr.SpatialReference()
-            reference.ImportFromEPSG(3857)
-            datasource = ogr.GetDriverByName("GPKG").CreateDataSource(str(source))
-            layer = datasource.CreateLayer("targets", reference, ogr.wkbPolygon)
-            feature = ogr.Feature(layer.GetLayerDefn())
-            feature.SetGeometry(
-                ogr.CreateGeometryFromWkt("POLYGON ((0 0, 1000 0, 1000 1000, 0 0))")
-            )
-            layer.CreateFeature(feature)
-            datasource = None
-            manager = Mock()
-            output = directory / "output.gpkg"
-            manager.get_job_file_path.return_value = output.with_suffix(".json")
-            manager._init_ldn_targets_layer.side_effect = lambda job: (
-                JobManager._init_ldn_targets_layer(manager, job)
-            )
-            JobManager.create_ldn_targets_layer_from_file(
-                manager,
-                str(source),
-                {
-                    "default_intervention": "reverse",
-                    "default_effectiveness": 0,
-                },
-                "Imported",
-            )
-            datasource = ogr.Open(str(output))
-            feature = datasource.GetLayer().GetNextFeature()
-            self.assertEqual(feature.GetField("effectiveness"), 0)
-            self.assertLess(feature.GetGeometryRef().GetEnvelope()[1], 0.01)
-            datasource = None
-
     def test_criterion_dialog_categorical_and_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "criterion.tif"
@@ -703,45 +590,6 @@ class PriorityInputTests(unittest.TestCase):
             self.assertEqual(dialog.criterion["resampling"], "nearest")
             self.assertEqual(dialog.criterion["source"], "Local inventory")
             dialog.close()
-
-    def test_live_targets_snapshot_does_not_commit_and_replaces_previous_load(self):
-        layer = QgsVectorLayer(
-            "Polygon?crs=EPSG:4326&field=intervention:string&field=effectiveness:double",
-            "targets",
-            "memory",
-        )
-        layer.startEditing()
-        feature = QgsFeature(layer.fields())
-        feature.setGeometry(QgsGeometry.fromWkt("POLYGON ((0 0, 1 0, 1 1, 0 0))"))
-        feature.setAttributes(["reverse", 0.0])
-        layer.addFeature(feature)
-        layer.setCustomProperty("job_id", "test-job")
-        job = Mock()
-        job.id = "test-job"
-        job.task_name = "targets"
-        job.get_first_result_by_type.return_value = None
-        dialog = Mock()
-        dialog.tr.side_effect = lambda text: text
-        dialog.combo_targets_layer.currentData.return_value = "test-job"
-        dialog._targets_jobs = [job]
-        dialog._targets = []
-        with patch("qgis.core.QgsProject.instance") as project:
-            project.return_value.mapLayers.return_value = {"layer": layer}
-            with patch("LDMP.calculate_ldn_planning.job_manager") as manager:
-                manager.get_job_file_path.return_value = Path("/missing")
-                with patch.object(
-                    QtWidgets.QMessageBox,
-                    "question",
-                    return_value=QtWidgets.QMessageBox.StandardButton.Yes,
-                ):
-                    ScenarioTargetsWidget._load_targets_from_job(dialog)
-                    ScenarioTargetsWidget._load_targets_from_job(dialog)
-        self.assertTrue(layer.isEditable())
-        self.assertTrue(layer.isModified())
-        self.assertEqual(len(dialog._targets), 1)
-        self.assertEqual(dialog._targets[0]["effectiveness"], 0)
-        self.assertIn("WGS 84", dialog._targets[0]["geometry_crs"])
-        layer.rollBack()
 
 
 class PlanningInputTests(unittest.TestCase):
@@ -1476,7 +1324,7 @@ class PlanningPanelTests(unittest.TestCase):
         self.assertNotIn("View planning summary...", titles)
         self.assertNotIn("Open Excel report", titles)
         self.assertIn("Open report folder", titles)
-        self.assertIn("Create priority selection...", titles)
+        self.assertNotIn("Create priority selection...", titles)
         self.assertTrue(button.isEnabled())
 
         unrelated = SimpleNamespace(script=SimpleNamespace(name="productivity", id="y"))
@@ -1511,166 +1359,6 @@ class PlanningPanelTests(unittest.TestCase):
         ]
         self.assertIn("summary", texts)
         dialog.close()
-
-    def test_setups_preserve_selection_and_explain_lineage(self):
-        from te_schemas.jobs import JobStatus
-
-        from LDMP.ldn_planning_panel import PlanningPanel
-
-        jobs = {
-            "ldn-planning-arr": [
-                SimpleNamespace(
-                    id="arr-1",
-                    task_name="ARR",
-                    status=JobStatus.GENERATED_LOCALLY,
-                    params={"aoi_checksum": "area-a"},
-                )
-            ],
-            "ldn-planning-priority": [
-                SimpleNamespace(
-                    id="priority-1",
-                    task_name="Priority",
-                    status=JobStatus.GENERATED_LOCALLY,
-                    params={
-                        "arr_layer_path": "/arr.tif",
-                        "arr_job_id": "arr-1",
-                        "arr_band_index": 1,
-                        "aoi_checksum": "area-a",
-                    },
-                )
-            ],
-            "ldn-planning-selection": [
-                SimpleNamespace(
-                    id="candidate-1",
-                    task_name="Candidate",
-                    status=JobStatus.GENERATED_LOCALLY,
-                    params={
-                        "aoi_checksum": "area-a",
-                        "priority_job_id": "priority-1",
-                        "selections": {
-                            "avoid": {
-                                "mode": "threshold",
-                                "threshold": 0.8,
-                                "area_km2": 100,
-                            }
-                        },
-                    },
-                )
-            ],
-        }
-        area = {"name": "Region A", "sha256": "area-a"}
-        baseline = SimpleNamespace(
-            job=SimpleNamespace(id="baseline-1"),
-            band_index=2,
-            path=Path("/baseline.tif"),
-            get_name_info=lambda: "Baseline band 2",
-            band_info=SimpleNamespace(name=ld_config.SDG_BAND_NAME),
-        )
-        dock = Mock()
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch("LDMP.region_selector.download.get_admin_bounds", return_value={}),
-            patch("LDMP.region_selector.get_admin_bbox", return_value=None),
-            patch("LDMP.ldn_planning_panel.current_area", return_value=area),
-            patch("LDMP.ldn_planning_panel.baseline_bands", return_value=[baseline]),
-            patch(
-                "LDMP.calculate_ldn_priority.planning_raster_jobs",
-                side_effect=lambda name, **_kwargs: jobs.get(name, []),
-            ),
-            patch(
-                "LDMP.ldn_planning_panel.job_manager.ensure_params_loaded",
-                return_value=True,
-            ),
-            patch(
-                "LDMP.calculate_ldn_priority.job_raster_path",
-                return_value=("/arr.tif", None),
-            ),
-            patch.object(
-                QtWidgets.QInputDialog, "getText", return_value=("Plan A", True)
-            ),
-        ):
-            settings = QtCore.QSettings(
-                str(Path(directory) / "settings.ini"), QtCore.QSettings.Format.IniFormat
-            )
-            panel = PlanningPanel(dock, settings=settings)
-            panel.baseline_combo.setCurrentIndex(
-                panel.baseline_combo.findData("baseline-1:2")
-            )
-            for key, job_id in (
-                ("arr", "arr-1"),
-                ("priority", "priority-1"),
-                ("candidate", "candidate-1"),
-            ):
-                panel.combos[key].setCurrentIndex(panel.combos[key].findData(job_id))
-            self.assertEqual(
-                panel.status_icons["candidate"].property("lineage_state"),
-                "match",
-                (
-                    panel.combos["candidate"].currentData(),
-                    panel._inputs()["selections"],
-                ),
-            )
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel._select_candidates()
-            self.assertEqual(
-                launch.call_args.kwargs["preselect_priority_job_id"], "priority-1"
-            )
-            panel.setup_name_edit.setText("Setup A")
-            panel.years["year_initial"].setValue(2000)
-            panel.years["year_final"].setValue(2019)
-            panel.years["target_year"].setValue(2030)
-            first_setup = panel._setup()["id"]
-            panel._new_setup()
-            panel.combos["candidate"].setCurrentIndex(0)
-            self.assertIsNone(panel.combos["candidate"].currentData())
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_setup))
-            self.assertEqual(panel.combos["candidate"].currentData(), "candidate-1")
-            panel.dispose()
-            panel.close()
-
-            reopened = PlanningPanel(dock, settings=settings)
-            self.assertEqual(reopened.combos["candidate"].currentData(), "candidate-1")
-            self.assertEqual(reopened.baseline_combo.currentData(), "baseline-1:2")
-            self.assertEqual(reopened.setup_name_edit.text(), "Setup A")
-            self.assertEqual(reopened.years["year_final"].value(), 2019)
-            jobs["ldn-planning-priority"] = []
-            reopened.refresh()
-            self.assertEqual(reopened.combos["priority"].currentData(), "priority-1")
-            self.assertIn(
-                "unavailable", reopened.status_labels["priority"].text().lower()
-            )
-            self.assertIn("Source priority", reopened.status_labels["candidate"].text())
-            saved_candidates = jobs["ldn-planning-selection"]
-            jobs["ldn-planning-selection"] = []
-            reopened.refresh()
-            with (
-                patch.object(QtWidgets.QMessageBox, "warning"),
-                patch.object(QtWidgets.QMessageBox, "critical"),
-                patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch,
-            ):
-                reopened._scenario()
-                launch.assert_not_called()
-            jobs["ldn-planning-selection"] = saved_candidates
-            reopened.refresh()
-            with patch(
-                "LDMP.ldn_planning_panel.current_area",
-                return_value={"name": "Region B", "sha256": "area-b"},
-            ):
-                reopened.refresh()
-                self.assertIn("differs", reopened.area_label.text())
-                with patch.object(QtWidgets.QMessageBox, "warning"):
-                    self.assertFalse(reopened._require_area())
-                with patch.object(
-                    QtWidgets.QMessageBox,
-                    "question",
-                    return_value=QtWidgets.QMessageBox.StandardButton.Yes,
-                ):
-                    reopened._adopt_area()
-                self.assertIn(
-                    "area changed", reopened.status_labels["candidate"].text()
-                )
-            reopened.dispose()
-            reopened.close()
 
     def test_planning_panel_refreshes_after_import_and_download(self):
         from te_schemas.jobs import JobStatus
@@ -1784,255 +1472,6 @@ class PlanningPanelTests(unittest.TestCase):
             self.assertEqual(panel.combos["arr"].findData("after-dispose"), -1)
             panel.close()
 
-    def test_section_actions_and_transitive_lineage_status(self):
-        from te_schemas.jobs import JobStatus
-
-        from LDMP.ldn_planning_panel import PlanningPanel
-
-        def job(job_id, params=None):
-            return SimpleNamespace(
-                id=job_id,
-                task_name=job_id,
-                status=JobStatus.GENERATED_LOCALLY,
-                params={"aoi_checksum": "area-a", **(params or {})},
-                start_date=0,
-            )
-
-        arr1, arr2 = job("arr-1"), job("arr-2")
-        land1, land2 = job("land-1"), job("land-2")
-        priority = job(
-            "priority-1",
-            {
-                "arr_layer_path": "/arr-1.tif",
-                "land_type_path": "/land-1.tif",
-                "arr_job_id": "arr-1",
-                "arr_band_index": 1,
-                "land_type_job_id": "land-1",
-            },
-        )
-        candidate = job(
-            "candidate-1",
-            {
-                "priority_job_id": "priority-1",
-                "selections": {
-                    "avoid": {"mode": "threshold", "threshold": 0.7, "area_km2": 100}
-                },
-            },
-        )
-        candidate2 = job(
-            "candidate-2",
-            {
-                "priority_job_id": "priority-1",
-                "selections": {
-                    "reverse": {"mode": "area", "threshold": 0.8, "area_km2": 25}
-                },
-            },
-        )
-        scenario = job(
-            "scenario-1",
-            {
-                "arr_layer_path": "/arr-1.tif",
-                "status_baseline_path": "/baseline.tif",
-                "status_baseline_band_index": 2,
-                "land_type_path": "/land-1.tif",
-                "priority_selection": {"selection_job_id": "candidate-1"},
-                "targets": [{"source_job_id": "candidate-1"}],
-                "aoi_checksum": "area-a",
-            },
-        )
-        jobs = {
-            "ldn-planning-arr": [arr1, arr2],
-            "ldn-planning-land-types": [land1, land2],
-            "ldn-planning-priority": [priority],
-            "ldn-planning-selection": [candidate, candidate2],
-            "ldn-planning-projection": [scenario],
-        }
-        baseline = SimpleNamespace(
-            job=SimpleNamespace(id="baseline-1"),
-            band_index=2,
-            path=Path("/baseline.tif"),
-            get_name_info=lambda: "Baseline",
-            band_info=SimpleNamespace(name=ld_config.SDG_BAND_NAME),
-        )
-        baseline2 = SimpleNamespace(
-            job=SimpleNamespace(id="baseline-2"),
-            band_index=1,
-            path=Path("/baseline-2.tif"),
-            get_name_info=lambda: "Other baseline",
-            band_info=SimpleNamespace(name=ld_config.SDG_BAND_NAME),
-        )
-        area = {"name": "Region A", "sha256": "area-a"}
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch("LDMP.region_selector.download.get_admin_bounds", return_value={}),
-            patch("LDMP.region_selector.get_admin_bbox", return_value=None),
-            patch("LDMP.ldn_planning_panel.current_area", return_value=area),
-            patch(
-                "LDMP.ldn_planning_panel.baseline_bands",
-                return_value=[baseline, baseline2],
-            ),
-            patch(
-                "LDMP.calculate_ldn_priority.planning_raster_jobs",
-                side_effect=lambda name, **_kwargs: jobs.get(name, []),
-            ),
-            patch(
-                "LDMP.ldn_planning_panel.job_manager.ensure_params_loaded",
-                return_value=True,
-            ),
-            patch(
-                "LDMP.calculate_ldn_priority.job_raster_path",
-                side_effect=lambda selected: (f"/{selected.id}.tif", None),
-            ),
-        ):
-            settings = QtCore.QSettings(
-                str(Path(directory) / "settings.ini"), QtCore.QSettings.Format.IniFormat
-            )
-            panel = PlanningPanel(Mock(), settings=settings)
-            panel.refresh()
-            panel.baseline_combo.setCurrentIndex(
-                panel.baseline_combo.findData("baseline-1:2")
-            )
-            for key, selected in (
-                ("arr", arr1),
-                ("land_types", land1),
-                ("priority", priority),
-                ("candidate", candidate),
-                ("scenario", scenario),
-            ):
-                panel.combos[key].setCurrentIndex(
-                    panel.combos[key].findData(selected.id)
-                )
-            for key in ("priority", "candidate", "scenario"):
-                self.assertEqual(
-                    panel.status_icons[key].property("lineage_state"),
-                    "match",
-                    (
-                        key,
-                        panel.combos[key].currentData(),
-                        panel._inputs()["selections"],
-                    ),
-                )
-            self.assertEqual(panel.status_labels["scenario"].text(), "Completed run")
-
-            arr1.params["aoi_checksum"] = "another-area"
-            panel._update_status()
-            for key in ("arr", "priority", "candidate"):
-                self.assertEqual(
-                    panel.status_icons[key].property("lineage_state"), "stale"
-                )
-            arr1.params.pop("aoi_checksum")
-            panel._update_status()
-            for key in ("arr", "priority", "candidate"):
-                self.assertEqual(
-                    panel.status_icons[key].property("lineage_state"), "unknown"
-                )
-            arr1.params["aoi_checksum"] = "area-a"
-            priority.params["arr_job_id"] = "arr-1"
-            priority.params["arr_layer_path"] = "/previous-location.tif"
-            panel._update_status()
-            self.assertEqual(
-                panel.status_icons["priority"].property("lineage_state"), "match"
-            )
-            panel.section_groups["ranking"].setCollapsed(False)
-            panel.section_groups["candidates"].setCollapsed(False)
-            priority.params["arr_layer_path"] = "/arr-1.tif"
-            panel._update_status()
-
-            panel.combos["arr"].setCurrentIndex(panel.combos["arr"].findData("arr-2"))
-            for key in ("priority", "candidate"):
-                self.assertEqual(
-                    panel.status_icons[key].property("lineage_state"), "stale"
-                )
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel.step_buttons["priority"].click()
-            selections = launch.call_args.kwargs["setup_inputs"]["state"]["selections"]
-            self.assertEqual(selections["arr"]["job_id"], "arr-2")
-            self.assertEqual(selections["land_types"]["job_id"], "land-1")
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel.step_buttons["candidate"].click()
-            self.assertEqual(
-                launch.call_args.kwargs["preselect_priority_job_id"], "priority-1"
-            )
-            self.assertEqual(
-                launch.call_args.kwargs["preselect_selections"]["avoid"]["threshold"],
-                0.7,
-            )
-            with patch.object(QtWidgets.QMessageBox, "critical") as error:
-                panel.step_buttons["scenario"].click()
-            self.assertTrue(error.called)
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel.step_buttons["arr"].click()
-            self.assertTrue(launch.called)
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel.step_buttons["land_types"].click()
-            self.assertTrue(launch.called)
-
-            panel.combos["arr"].setCurrentIndex(panel.combos["arr"].findData("arr-1"))
-            panel.baseline_combo.setCurrentIndex(
-                panel.baseline_combo.findData("baseline-2:1")
-            )
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            panel.baseline_combo.setCurrentIndex(
-                panel.baseline_combo.findData("baseline-1:2")
-            )
-            panel.combos["candidate"].setCurrentIndex(
-                panel.combos["candidate"].findData("candidate-2")
-            )
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            panel.combos["candidate"].setCurrentIndex(
-                panel.combos["candidate"].findData("candidate-1")
-            )
-            panel.combos["land_types"].setCurrentIndex(
-                panel.combos["land_types"].findData("land-2")
-            )
-            self.assertEqual(
-                panel.status_icons["priority"].property("lineage_state"), "stale"
-            )
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            panel.combos["land_types"].setCurrentIndex(
-                panel.combos["land_types"].findData("land-1")
-            )
-            panel.combos["land_types"].setCurrentIndex(0)
-            self.assertEqual(
-                panel.status_icons["priority"].property("lineage_state"), "unknown"
-            )
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            with patch("LDMP.ldn_planning_panel.launch_calculate_dialog") as launch:
-                panel.step_buttons["priority"].click()
-            selections = launch.call_args.kwargs["setup_inputs"]["state"]["selections"]
-            self.assertIsNone((selections.get("land_types") or {}).get("job_id"))
-            panel.combos["land_types"].setCurrentIndex(
-                panel.combos["land_types"].findData("land-1")
-            )
-            panel.combos["candidate"].setCurrentIndex(0)
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            panel.combos["candidate"].setCurrentIndex(
-                panel.combos["candidate"].findData("candidate-1")
-            )
-            priority.params.pop("arr_job_id")
-            panel._update_status()
-            self.assertEqual(
-                panel.status_icons["priority"].property("lineage_state"), "stale"
-            )
-            self.assertEqual(
-                panel.status_icons["candidate"].property("lineage_state"), "stale"
-            )
-            self.assertEqual(
-                panel.status_icons["scenario"].property("lineage_state"), "match"
-            )
-            panel.dispose()
-            panel.close()
-
     def test_unavailable_preselected_band_does_not_select_another(self):
         from LDMP.data_io import WidgetDataIOSelectTELayerExisting
         from LDMP.ldn_planning_actions import select_job_band
@@ -2075,7 +1514,6 @@ class PlanningPanelTests(unittest.TestCase):
                     "band_index": 3,
                     "area_sha256": "area",
                 },
-                "candidate": {"job_id": "candidate", "area_sha256": "area"},
             }
             setup = new_setup({"name": "Area", "sha256": "area"})
             setup["inputs"]["selections"] = selections
@@ -2138,22 +1576,6 @@ class PlanningPanelTests(unittest.TestCase):
                 self.assertTrue(panel._disposed)
                 dock.deleteLater()
 
-    def test_scenario_editor_has_only_target_and_draft_controls(self):
-        parent = QtWidgets.QWidget()
-        parent._main_dock = Mock()
-        editor = ScenarioTargetsWidget(parent)
-        for name in (
-            "combo_arr",
-            "combo_baseline",
-            "combo_reporting",
-            "combo_candidates",
-            "combo_land_type",
-        ):
-            self.assertFalse(hasattr(editor, name))
-        self.assertEqual(editor.findChildren(QtWidgets.QTabWidget), [])
-        editor.close()
-        parent.close()
-
     def test_histogram_text(self):
         from LDMP.ldn_planning_assets import histogram_text
 
@@ -2163,7 +1585,7 @@ class PlanningPanelTests(unittest.TestCase):
 
 
 class PrioritizationJobTests(unittest.TestCase):
-    def test_weight_ratios_and_maximum_area_caps(self):
+    def test_weight_ratios_are_applied_within_arr_class(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             arr = directory / "arr.tif"
@@ -2204,24 +1626,6 @@ class PrioritizationJobTests(unittest.TestCase):
             values = dataset.GetRasterBand(1).ReadAsArray()
             self.assertAlmostEqual(float(values[0, 0]), 0.2 * 2 / 3 + 1 / 3)
             self.assertAlmostEqual(float(values[0, 1]), 0.9 * 2 / 3)
-            for budget, expected in ((0.5, [[0, 0]]), (1.3, [[0, 1]])):
-                selection_job = SimpleNamespace(
-                    params={
-                        "score_path": str(priority.uri.uri),
-                        "priority_job_id": "priority",
-                        "priority_params": {"aoi_checksum": "source-area"},
-                        "selections": {"avoid": {"mode": "area", "area_km2": budget}},
-                    }
-                )
-                selection = compute_selection_local(
-                    selection_job,
-                    None,
-                    directory / f"area_{budget}.json",
-                    directory / "unused.tif",
-                )
-                dataset = gdal.Open(str(selection.uri.uri))
-                self.assertEqual(dataset.ReadAsArray().tolist(), expected)
-                self.assertEqual(selection_job.params["aoi_checksum"], "source-area")
 
     def test_arr_handler_preserves_fractional_risk_and_unknown_pixels(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2262,54 +1666,7 @@ class PrioritizationJobTests(unittest.TestCase):
             )
             del layer
 
-    def test_polygon_targets_preserve_fractional_effects(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            arr, baseline, reporting = [
-                directory / name
-                for name in ("arr.tif", "baseline.tif", "reporting.tif")
-            ]
-            make_raster(arr, [[3, 3, 1]])
-            make_raster(baseline, [[-1, 0, 0]])
-            make_raster(reporting, [[-1, -1, 0]])
-            dataset = gdal.Open(str(arr))
-            west, pixel_width, _, north, _, pixel_height = dataset.GetGeoTransform()
-            east, south = west + pixel_width, north + pixel_height
-            dataset = None
-            target = {
-                "wkt_geometry": (
-                    f"POLYGON (({west} {north}, {east} {north}, {east} {south}, "
-                    f"{west} {south}, {west} {north}))"
-                ),
-                "geometry_crs": "EPSG:4326",
-                "intervention": "reverse",
-                "effectiveness": 0.5,
-                "source_job_id": "targets",
-            }
-            job = SimpleNamespace(
-                params={
-                    "arr_layer_path": str(arr),
-                    "status_baseline_path": str(baseline),
-                    "status_reporting_path": str(reporting),
-                    "status_baseline_type": "3class",
-                    "status_reporting_type": "3class",
-                    "year_initial": 2000,
-                    "year_final": 2020,
-                    "target_year": 2030,
-                    "targets": [target],
-                }
-            )
-            result = compute_planning_local(
-                job, None, directory / "scenario.json", directory / "unused.tif"
-            )
-            dataset = gdal.Open(str(result.uri.uri))
-            values = dataset.GetRasterBand(1).ReadAsArray()
-            self.assertEqual(float(values[0, 0]), 50)
-            self.assertEqual(float(values[0, 1]), 0)
-            self.assertIn("Int16", result.rasters)
-            self.assertEqual(result.data["report"]["target_provenance"], [target])
-
-    def test_scoring_and_selection_publish_real_bands_and_reports(self):
+    def test_scoring_publishes_priority_and_coverage_bands(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             arr_path = directory / "arr.tif"
@@ -2353,29 +1710,8 @@ class PrioritizationJobTests(unittest.TestCase):
                 coverage_dataset.GetRasterBand(1).ReadAsArray().tolist(),
                 [[1, 1, 255, 255]],
             )
-            selected_job = SimpleNamespace(
-                params={
-                    "score_path": str(result.uri.uri),
-                    "priority_job_id": "priority",
-                    "priority_params": job.params,
-                    "selections": {"avoid": {"mode": "threshold", "threshold": 0.8}},
-                }
-            )
-            selected = compute_selection_local(
-                selected_job,
-                None,
-                directory / "selection.json",
-                directory / "unused.tif",
-            )
-            mask = gdal.Open(str(selected.uri.uri)).ReadAsArray()
-            self.assertEqual(int(mask[0, 1]), 1)
-            self.assertNotEqual(int(mask[0, 0]), 1)
-            # Reports must not share the job metadata file name.
-            for name in ("selection_priority_selection", "priority_priority"):
-                self.assertTrue((directory / f"{name}.xlsx").is_file())
-                self.assertTrue((directory / f"{name}.json").is_file())
 
-    def test_excluded_categories_have_zero_priority_and_are_never_selected(self):
+    def test_excluded_categories_have_zero_priority_and_are_marked_in_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
             arr_path = directory / "arr.tif"
@@ -2429,22 +1765,3 @@ class PrioritizationJobTests(unittest.TestCase):
             coverage_dataset = gdal.Open(coverage_path)
             coverage = coverage_dataset.GetRasterBand(1).ReadAsArray()
             self.assertEqual(coverage.tolist(), [[1, 2, 1]])
-            selected_job = SimpleNamespace(
-                params={
-                    "score_path": str(result.uri.uri),
-                    "coverage_path": coverage_path,
-                    "priority_job_id": "priority",
-                    "priority_params": job.params,
-                    "selections": {"avoid": {"mode": "threshold", "threshold": 0}},
-                }
-            )
-            selected = compute_selection_local(
-                selected_job,
-                None,
-                directory / "selection.json",
-                directory / "unused.tif",
-            )
-            mask = gdal.Open(str(selected.uri.uri)).ReadAsArray()
-            self.assertEqual(int(mask[0, 0]), 1)
-            self.assertNotEqual(int(mask[0, 1]), 1)
-            self.assertEqual(int(mask[0, 2]), 1)

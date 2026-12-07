@@ -89,8 +89,27 @@ def _add_at_front_of_path(d):
     sys.path.insert(0, resolved)
 
 
+def _prioritize_loaded_bundle_packages():
+    ext_libs = Path(plugin_dir) / "ext-libs"
+    for name, module in tuple(sys.modules.items()):
+        if name.split(".", 1)[0] not in ("te_algorithms", "te_schemas"):
+            continue
+        if not hasattr(module, "__path__"):
+            continue
+        bundled = ext_libs.joinpath(*name.split("."))
+        if bundled.is_dir():
+            paths = [str(bundled)]
+            paths.extend(
+                path
+                for path in module.__path__
+                if os.path.realpath(path) != str(bundled)
+            )
+            module.__path__ = paths
+
+
 # Put ext-libs folder near the front of the path (important on Linux)
 _add_at_front_of_path(str(Path(plugin_dir) / "ext-libs"))
+_prioritize_loaded_bundle_packages()
 
 
 def tr(message):

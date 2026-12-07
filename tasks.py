@@ -1053,6 +1053,25 @@ def plugin_setup(c, clean=True, link=False, pip="pip"):
                     "Git package installation completed. Dependencies were included with the packages."
                 )
 
+    # QGIS supplies ABI-compatible numpy/scipy. Never vendor wheels into the
+    # plugin: ext-libs is first on sys.path and plugin zips strip native binaries.
+    for package in Path(ext_libs).iterdir():
+        name = package.name.lower().replace("_", "-")
+        is_scientific_package = name in {
+            "numpy",
+            "numpy.libs",
+            "scipy",
+            "scipy.libs",
+        } or (
+            (name.startswith("numpy-") or name.startswith("scipy-"))
+            and name.endswith(".dist-info")
+        )
+        if is_scientific_package:
+            if package.is_dir():
+                shutil.rmtree(package)
+            else:
+                package.unlink()
+
     # Remove the .pyc files as these are no allowed on QGIS repo
     pyc_files = Path(ext_libs).rglob("*.pyc")
     for pyc in pyc_files:
@@ -2186,6 +2205,28 @@ def zipfile_build(
         if not tests:
             c.plugin.excludes.extend(c.plugin.tests)
         _make_zip(zf, c)
+        packaged = zf.namelist()
+        forbidden = [
+            name
+            for name in packaged
+            if any(
+                component.lower().replace("_", "-")
+                in {"numpy", "numpy.libs", "scipy", "scipy.libs"}
+                or (
+                    (
+                        component.lower().startswith("numpy-")
+                        or component.lower().startswith("scipy-")
+                    )
+                    and component.lower().endswith(".dist-info")
+                )
+                for component in Path(name).parts
+            )
+        ]
+        if forbidden:
+            raise RuntimeError(
+                "Plugin archive must not contain numpy/scipy; QGIS supplies "
+                f"ABI-compatible copies. Found: {forbidden[:5]}"
+            )
 
     return filename
 

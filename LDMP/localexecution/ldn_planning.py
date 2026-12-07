@@ -3,7 +3,7 @@
 Handlers, one per script:
   - compute_arr_local          (ldn-planning-arr)
   - compute_hotspots_local     (ldn-planning-hotspots)
-  - compute_planning_local     (ldn-planning-projection) — BAU + scenario + comparison
+  - compute_plan_local         (ldn-planning-plan) — optimize + scenario + BAU
   - compute_create_land_types_local (ldn-planning-land-types)
 
 All follow the same signature and mirror localexecution/counterbalancing.py.
@@ -12,13 +12,10 @@ All follow the same signature and mirror localexecution/counterbalancing.py.
 import logging
 from pathlib import Path
 
-from osgeo import gdal
-from te_algorithms.common.band_names import generate_sanitized_band_names
-from te_algorithms.common.checksum import file_checksum
+from osgeo import gdal, ogr, osr
 from te_algorithms.gdal.land_deg import zones as _zones
 from te_algorithms.gdal.land_deg.ldn_planning import (
-    apply_scenario,
-    compare_scenarios,
+    compare_plans,
     compute_arr_classification,
     compute_bau_rate,
     compute_hotspots,
@@ -46,6 +43,72 @@ from te_schemas.results import (
 from ..jobs.models import Job
 
 logger = logging.getLogger(__name__)
+
+
+def _planning_region_mask(
+    region_id, region, fallback_path, geotransform, projection, cols, rows
+):
+    from te_algorithms.gdal.land_deg.ldn_planning import (
+        _geometry_in_reference_crs,
+        _rasterize_aoi_block,
+    )
+
+    if region.get("wkt_geometry"):
+        geometry = _geometry_in_reference_crs(region, region_id, projection)
+        if geometry is None:
+            raise ValueError(f"Planning region {region_id!r} has invalid geometry.")
+        return _rasterize_aoi_block(
+            [geometry], geotransform, projection, 0, 0, cols, rows
+        )
+
+    path = region.get("path") or fallback_path
+    key_field = region.get("key_field")
+    key_value = region.get("key")
+    if not path or not key_field or key_value is None:
+        raise ValueError(
+            f"Planning jurisdiction {region_id!r} has no stable source reference."
+        )
+    dataset = ogr.Open(str(path), 0)
+    if dataset is None:
+        raise ValueError(f"Cannot open the jurisdiction source for {region_id!r}.")
+    layer = dataset.GetLayer(0)
+    if layer is None or layer.GetLayerDefn().GetFieldIndex(key_field) < 0:
+        raise ValueError(
+            f"Jurisdiction source is missing the stable field {key_field!r}."
+        )
+    source_srs = layer.GetSpatialRef()
+    if source_srs is None:
+        raise ValueError(f"Jurisdiction source for {region_id!r} has no CRS.")
+    source_srs = source_srs.Clone()
+    target_srs = osr.SpatialReference()
+    if not projection or target_srs.ImportFromWkt(projection) != 0:
+        raise ValueError("ARR raster has no valid CRS.")
+    source_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    target_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+    transform = (
+        osr.CoordinateTransformation(source_srs, target_srs)
+        if not source_srs.IsSame(target_srs)
+        else None
+    )
+    geometries = []
+    layer.ResetReading()
+    for feature in layer:
+        value = feature.GetField(key_field)
+        if value is None or str(value) != str(key_value):
+            continue
+        geometry = feature.GetGeometryRef()
+        if geometry is None or geometry.IsEmpty():
+            continue
+        geometry = geometry.Clone()
+        if transform is not None and geometry.Transform(transform) != 0:
+            raise ValueError(f"Could not transform jurisdiction {region_id!r}.")
+        geometries.append(geometry)
+    dataset = None
+    if not geometries:
+        raise ValueError(
+            f"Jurisdiction {region_id!r} is absent from its selected source."
+        )
+    return _rasterize_aoi_block(geometries, geotransform, projection, 0, 0, cols, rows)
 
 
 # ---------------------------------------------------------------------------
@@ -215,61 +278,6 @@ def compute_priority_local(
     return job.results
 
 
-def compute_selection_local(
-    job,
-    aoi,
-    job_output_path,
-    dataset_output_path,
-    progress_callback=None,
-    killed_callback=None,
-):
-    from te_algorithms.gdal.land_deg.ldn_priority import select_priority_areas
-
-    params = job.params
-    source_area = (params.get("priority_params") or {}).get("aoi_checksum")
-    if source_area:
-        params["aoi_checksum"] = source_area
-    summary, path = select_priority_areas(
-        score_path=params["score_path"],
-        output_path=str(job_output_path.with_suffix(".tif")),
-        selections=params["selections"],
-        coverage_path=params.get("coverage_path"),
-        progress_callback=progress_callback,
-        killed_callback=killed_callback,
-    )
-    band = Band(
-        name="LDN Planning - Priority selection",
-        metadata={
-            "priority_selection": True,
-            "priority_job_id": params["priority_job_id"],
-        },
-    )
-    # Write final band descriptions before hashing the priority-selection mask.
-    dataset = gdal.Open(str(path), gdal.GA_Update)
-    dataset.GetRasterBand(1).SetDescription(generate_sanitized_band_names([band])[0])
-    dataset = None
-    summary["mask_sha256"] = file_checksum(path)
-    report = save_priority_reports(
-        job_output_path.parent / f"{job_output_path.stem}_priority_selection.json",
-        summary,
-        params,
-    )
-    job.results = RasterResults(
-        name="ldn-planning-selection",
-        uri=URI(uri=Path(path)),
-        rasters={
-            DataType.INT16.value: Raster(
-                uri=URI(uri=Path(path)),
-                bands=[band],
-                datatype=DataType.INT16,
-                filetype=RasterFileType.GEOTIFF,
-            )
-        },
-        data={"report": report},
-    )
-    return job.results
-
-
 # ---------------------------------------------------------------------------
 # Handler 2 — Hotspot prioritization
 # ---------------------------------------------------------------------------
@@ -353,11 +361,11 @@ def compute_hotspots_local(
 
 
 # ---------------------------------------------------------------------------
-# Handler 3 — Scenario & BAU Projection (combined)
+# Handler 3 — Optimized plan
 # ---------------------------------------------------------------------------
 
 
-def compute_planning_local(
+def compute_plan_local(
     job: Job,
     aoi: AOI,
     job_output_path: Path,
@@ -365,218 +373,371 @@ def compute_planning_local(
     progress_callback=None,
     killed_callback=None,
 ) -> RasterResults:
-    """Local handler: combined Scenario & BAU Projection.
+    """Optimize interventions, apply the allocation, and compare it with BAU."""
+    import numpy as np
+    from te_algorithms.gdal.land_deg import ldn_optimization
+    from te_algorithms.gdal.land_deg.ldn_planning import (
+        _aligned_band,
+        _compute_pixel_areas_km2,
+        apply_allocation_scenario,
+    )
 
-    Computes the Business-As-Usual degradation trajectory, applies the planning
-    targets over the same horizon, and compares the scenario against BAU.
-
-    Expected ``job.params`` keys:
-        arr_layer_path (str): ARR raster (from the ARR classification tool).
-        arr_band_index (int): Band index (default 1).
-        status_baseline_path (str): Baseline period status raster.
-        status_baseline_band_index (int): Band index (default 1).
-        status_reporting_path (str | None): Reporting period status raster.
-        status_reporting_band_index (int): Band index (default 1).
-        year_initial (int), year_final (int), target_year (int).
-        targets (list[dict]): wkt_geometry, intervention, effectiveness.
-        land_type_path (str | None), land_type_band_index (int),
-        land_type_labels (dict | None).
-        jurisdictions_path (str | None): Optional vector layer for per-jurisdiction breakdown.
-        task_name (str): User label.
-    """
     params = job.params
-    out_path = str(job_output_path.with_suffix("")) + "_scenario.tif"
     input_keys = (
         "arr_layer_path",
         "status_baseline_path",
         "status_reporting_path",
         "land_type_path",
+        "scope_land_cover_path",
         "jurisdictions_path",
+        "admin_jurisdictions_path",
+        "priority_score_path",
+        "priority_coverage_path",
+        "risk_raster_path",
+        "cost_raster_path",
+    )
+    input_paths = {key: params[key] for key in input_keys if params.get(key)}
+    input_paths.update(
+        {
+            f"region_source_{index}": path
+            for index, path in enumerate(params.get("region_source_paths") or [])
+        }
     )
     input_checksums = {
-        key: dataset_checksums(params[key]) for key in input_keys if params.get(key)
+        key: dataset_checksums(path) for key, path in input_paths.items()
     }
-    priority_selection = params.get("priority_selection")
-    priority_input_checksums = {}
-    if priority_selection:
-        for key in ("score_path", "coverage_path"):
-            path = priority_selection.get(key)
-            if path:
-                priority_input_checksums[key] = dataset_checksums(path)
-    if (
-        params.get("arr_status_input_checksums")
-        and dataset_checksums(params["arr_status_input_path"])
-        != params["arr_status_input_checksums"]
-    ):
-        raise ValueError("The ARR status input changed since classification.")
     if params.get("input_checksums") and params["input_checksums"] != input_checksums:
-        raise ValueError("Scenario inputs changed since this job was saved.")
-    params["input_checksums"] = input_checksums
-    aoi_checksum = area_checksum(aoi.get_geojson() if aoi is not None else None)
-    if "aoi_checksum" in params and params["aoi_checksum"] != aoi_checksum:
-        raise ValueError("Scenario AOI changed since this job was saved.")
-    params["aoi_checksum"] = aoi_checksum
+        raise ValueError("Plan inputs changed before optimization started.")
+    arr_path = params["arr_layer_path"]
+    arr_band_index = params.get("arr_band_index", 1)
+    arr_ds = gdal.Open(arr_path)
+    if arr_ds is None:
+        raise RuntimeError(f"Cannot open ARR raster: {arr_path}")
+    arr_band = arr_ds.GetRasterBand(arr_band_index)
+    if arr_band is None:
+        raise RuntimeError(f"ARR band {arr_band_index} is missing.")
+    arr = arr_band.ReadAsArray().astype(np.int16)
+    rows, cols = arr.shape
+    geotransform = arr_ds.GetGeoTransform()
+    projection = arr_ds.GetProjection()
+    pixel_areas = _compute_pixel_areas_km2(geotransform, 0, rows, cols, projection)
+    land_type_labels = {
+        int(key): value for key, value in (params.get("land_type_labels") or {}).items()
+    }
 
-    year_initial = params["year_initial"]
-    year_final = params["year_final"]
-    target_year = params["target_year"]
+    if params.get("land_type_path"):
+        from te_algorithms.gdal.land_deg import zones
 
-    if priority_selection:
-        from te_algorithms.gdal.land_deg.ldn_priority import select_priority_areas
+        land_types = zones.align_raster_to_ref(
+            params["land_type_path"],
+            params.get("land_type_band_index", 1),
+            geotransform,
+            projection,
+            cols,
+            rows,
+        )
+        _land_ds, land_band = _aligned_band(
+            params["land_type_path"], params.get("land_type_band_index", 1), arr_ds
+        )
+        land_type_nodata = land_band.GetNoDataValue()
+    else:
+        land_types = np.ones(arr.shape, dtype=np.int16)
+        land_type_nodata = None
 
-        spatial_targets = params["targets"]
-        if not spatial_targets:
-            raise ValueError("Priority selection requires at least one spatial target.")
-        expected_score_checksum = priority_selection.get("score_sha256")
+    scope_land_cover = None
+    if params.get("scope_land_cover_path"):
+        scope_cover_index = int(params.get("scope_land_cover_band_index", 1))
+        _scope_cover_ds, scope_cover_band = _aligned_band(
+            params["scope_land_cover_path"], scope_cover_index, arr_ds
+        )
+        scope_land_cover = scope_cover_band.ReadAsArray()
+
+    score_path = params.get("priority_score_path")
+    coverage_path = params.get("priority_coverage_path")
+    priority_scores = None
+    priority_coverage = None
+    score_nodata = None
+    if score_path:
+        score_ds = gdal.Open(score_path)
+        if score_ds is None or score_ds.RasterCount < 3:
+            raise ValueError("Priority score raster must have three class bands.")
+        priority_scores = np.stack(
+            [
+                _aligned_band(score_path, index, arr_ds)[1].ReadAsArray()
+                for index in (1, 2, 3)
+            ]
+        ).astype(np.float64)
+        score_nodata = score_ds.GetRasterBand(1).GetNoDataValue()
+        if coverage_path:
+            priority_coverage = np.stack(
+                [
+                    _aligned_band(coverage_path, index, arr_ds)[1].ReadAsArray()
+                    for index in (1, 2, 3)
+                ]
+            ).astype(np.uint8)
+    elif coverage_path:
+        raise ValueError("Priority coverage was supplied without priority scores.")
+
+    region_masks = {}
+    regions = params.get("regions") or {}
+    requested_region_ids = {
+        str(region_id)
+        for row in [*params.get("interventions", []), *params.get("goals", [])]
+        for region_id in row.get("region_ids") or []
+    }
+    for region_id in requested_region_ids:
+        region = regions.get(region_id)
+        if not isinstance(region, dict):
+            raise ValueError(f"Planning region {region_id!r} is unavailable.")
+        boundary_path = (
+            params.get("admin_jurisdictions_path")
+            if region.get("source") == "admin"
+            else params.get("jurisdictions_path")
+        )
+        region_masks[region_id] = _planning_region_mask(
+            region_id,
+            region,
+            boundary_path,
+            geotransform,
+            projection,
+            cols,
+            rows,
+        )
+
+    risk_path = params.get("risk_raster_path")
+    risk_values = None
+    if risk_path:
+        _risk_ds, risk_band = _aligned_band(risk_path, 1, arr_ds)
+        risk_values = risk_band.ReadAsArray().astype(np.float64)
+        risk_nodata = risk_band.GetNoDataValue()
+        if risk_nodata is not None:
+            risk_values[risk_values == risk_nodata] = np.nan
+    settings = params.get("optimization_settings") or {}
+    cost_path = settings.get("cost_raster_path")
+    cost_multipliers = None
+    if cost_path:
+        _cost_ds, cost_band = _aligned_band(cost_path, 1, arr_ds)
+        cost_multipliers = cost_band.ReadAsArray().astype(np.float64)
+        cost_nodata = cost_band.GetNoDataValue()
+        if cost_nodata is not None:
+            cost_multipliers[cost_multipliers == cost_nodata] = np.nan
+
+    if aoi is not None:
+        computed_aoi_checksum = area_checksum(aoi.get_geojson())
         if (
-            expected_score_checksum
-            and file_checksum(priority_selection["score_path"])
-            != expected_score_checksum
+            params.get("aoi_checksum")
+            and params["aoi_checksum"] != computed_aoi_checksum
         ):
-            raise ValueError("The priority layer changed since it was selected.")
-        selection_path = (
-            job_output_path.parent / f"{job_output_path.stem}_priority_selection.tif"
-        )
-        selection_summary, selection_path = select_priority_areas(
-            score_path=priority_selection["score_path"],
-            output_path=str(selection_path),
-            selections=priority_selection["selections"],
-            coverage_path=priority_selection.get("coverage_path"),
-            spatial_targets=spatial_targets,
-            progress_callback=(
-                lambda p: progress_callback(p * 0.15) if progress_callback else None
-            ),
-            killed_callback=killed_callback,
-        )
-        for target in spatial_targets:
-            target["priority_selection_mask_path"] = selection_path
-        priority_selection["selection_summary"] = selection_summary
-
-    # JSON serialises dict keys as strings; restore int keys where needed.
-    raw_labels = params.get("land_type_labels")
-    land_type_labels = (
-        {int(k): v for k, v in raw_labels.items()} if raw_labels else None
+            raise ValueError("Plan area changed before optimization started.")
+        params["aoi_checksum"] = computed_aoi_checksum
+    allocation_path = str(job_output_path.with_suffix("")) + "_allocation.tif"
+    optimization_report, written_allocation = ldn_optimization.optimize_allocation(
+        arr=arr,
+        pixel_areas_km2=pixel_areas,
+        land_types=land_types,
+        land_cover_scope=scope_land_cover,
+        priority_scores=priority_scores,
+        priority_coverage=priority_coverage,
+        region_masks=region_masks,
+        risk_values=risk_values,
+        cost_multipliers=cost_multipliers,
+        interventions=params.get("interventions", []),
+        goals=params.get("goals", []),
+        settings=settings,
+        geotransform=geotransform,
+        projection=projection,
+        output_path=allocation_path,
+        arr_nodata=int(arr_band.GetNoDataValue() or -32768),
+        land_type_nodata=land_type_nodata,
+        score_nodata=score_nodata,
+        killed_callback=killed_callback,
+        progress_callback=lambda pct: (
+            progress_callback(pct * 0.6) if progress_callback else None
+        ),
     )
-    jurisdictions_path = params.get("jurisdictions_path")
+    if written_allocation is None:
+        raise RuntimeError(
+            "The optimization did not find an optimal allocation: "
+            f"{optimization_report['status']}: {optimization_report['message']}"
+        )
+    regions = params.get("regions") or {}
+    land_cover_labels = {
+        int(code): str(label)
+        for code, label in (params.get("scope_land_cover_labels") or {}).items()
+    }
 
-    # 1. BAU projection (15–40% with priority selection, otherwise 0–40%).
+    def describe_scope(row):
+        region_names = [
+            regions.get(region_id, {}).get("name", region_id)
+            for region_id in row.get("region_ids") or []
+        ]
+        land_names = [
+            land_type_labels.get(int(code), str(code))
+            for code in row.get("land_types") or []
+        ]
+        cover_names = [
+            land_cover_labels.get(int(code), str(code))
+            for code in row.get("land_cover_classes") or []
+        ]
+        summary_parts = region_names or ["Whole area"]
+        summary_parts.extend(land_names)
+        summary_parts.extend(cover_names)
+        return {
+            "regions": region_names,
+            "land_types": land_names,
+            "land_cover_classes": cover_names,
+            "summary": " · ".join(summary_parts),
+        }
+
+    optimization_report["scope_labels"] = {
+        "interventions": {
+            row["id"]: {
+                "name": row["name"],
+                "applies_to": describe_scope(row),
+            }
+            for row in params.get("interventions", [])
+        },
+        "goals": {
+            row["id"]: {
+                "name": row["name"],
+                "applies_to": describe_scope(row),
+            }
+            for row in params.get("goals", [])
+        },
+    }
+    if optimization_report["status"] == "whole_pixel_gap":
+        gaps = [
+            row
+            for row in optimization_report["allocation"]["goals"]
+            if not row["satisfied"]
+        ]
+        logger.warning(
+            "Whole-pixel allocation does not meet all goals: %s",
+            ", ".join(row["id"] for row in gaps),
+        )
+
+    if progress_callback:
+        progress_callback(62.0)
+    land_type_labels_json = land_type_labels or None
     bau_summary = compute_bau_rate(
         status_baseline_path=params["status_baseline_path"],
         status_baseline_band_index=params.get("status_baseline_band_index", 1),
         status_reporting_path=params.get("status_reporting_path"),
         status_reporting_band_index=params.get("status_reporting_band_index", 1),
-        year_initial=year_initial,
-        year_final=year_final,
-        target_year=target_year,
-        zones_path=jurisdictions_path,
-        zones_raster_path=None,
-        zones_raster_labels=None,
+        year_initial=params["year_initial"],
+        year_final=params["year_final"],
+        target_year=params["target_year"],
+        zones_path=params.get("jurisdictions_path"),
         land_type_path=params.get("land_type_path"),
         land_type_band_index=params.get("land_type_band_index", 1),
-        land_type_labels=land_type_labels,
+        land_type_labels=land_type_labels_json,
         status_baseline_type=params.get("status_baseline_type", "auto"),
         status_reporting_type=params.get("status_reporting_type", "auto"),
         aoi=aoi,
-        progress_callback=lambda p: (
-            progress_callback((15 + p * 0.25) if priority_selection else p * 0.4)
-            if progress_callback
-            else None
+        progress_callback=lambda pct: (
+            progress_callback(62.0 + pct * 0.15) if progress_callback else None
         ),
         killed_callback=killed_callback,
     )
-
-    # 2. Scenario / target setting (40–90%)
-    scenario_summary, scenario_raster = apply_scenario(
-        arr_path=params["arr_layer_path"],
-        arr_band_index=params.get("arr_band_index", 1),
-        targets=params.get("targets", []),
-        output_path=out_path,
+    scenario_path = str(job_output_path.with_suffix("")) + "_scenario.tif"
+    scenario_summary, scenario_raster = apply_allocation_scenario(
+        arr_path=arr_path,
+        arr_band_index=arr_band_index,
+        allocation_path=written_allocation,
+        interventions=params.get("interventions", []),
+        output_path=scenario_path,
         land_type_path=params.get("land_type_path"),
         land_type_band_index=params.get("land_type_band_index", 1),
         land_type_labels=land_type_labels,
-        zones_path=jurisdictions_path,
-        zones_raster_path=None,
-        zones_raster_labels=None,
+        zones_path=params.get("jurisdictions_path"),
+        risk_path=risk_path,
         aoi=aoi,
-        progress_callback=lambda p: (
-            progress_callback(40 + p * 0.5) if progress_callback else None
+        optimization_report=optimization_report,
+        progress_callback=lambda pct: (
+            progress_callback(77.0 + pct * 0.15) if progress_callback else None
         ),
         killed_callback=killed_callback,
     )
-
-    # 3. Compare scenario against BAU over the horizon
-    projection = project_scenario_against_bau(
-        bau_summary, scenario_summary, target_year
+    projection_summary = project_scenario_against_bau(
+        bau_summary, scenario_summary, params["target_year"]
     )
-    if any(
-        dataset_checksums(params[key]) != value
-        for key, value in input_checksums.items()
-    ):
-        raise ValueError("Scenario inputs changed during execution.")
-    if priority_selection and any(
-        dataset_checksums(priority_selection[key]) != value
-        for key, value in priority_input_checksums.items()
-    ):
-        raise ValueError("Priority inputs changed during scenario execution.")
-    comparison = compare_scenarios(params, projection)
-
-    excel_path = job_output_path.parent / f"{job_output_path.stem}_scenario.xlsx"
-    json_path = job_output_path.parent / f"{job_output_path.stem}_scenario.json"
+    optimization_report["scenario_projection"] = projection_summary
+    comparison = compare_plans(params, projection_summary)
+    if comparison:
+        optimization_report["saved_plan_comparison"] = comparison
+    excel_path = job_output_path.parent / f"{job_output_path.stem}_plan.xlsx"
+    json_path = job_output_path.parent / f"{job_output_path.stem}_plan.json"
     save_ldn_planning_excel(
         excel_path,
         bau_summary=bau_summary,
         scenario_summary=scenario_summary,
-        projection_summary=projection,
-        scenario_comparison=comparison,
+        projection_summary=projection_summary,
+        saved_plan_comparison=comparison,
+        optimization_summary=optimization_report,
     )
-    extra_data = {
-        "target_provenance": params.get("targets", []),
-        "priority_selection": params.get("priority_selection"),
-        "input_checksums": input_checksums,
-        "aoi_checksum": aoi_checksum,
-    }
+    if any(
+        dataset_checksums(path) != input_checksums[key]
+        for key, path in input_paths.items()
+    ):
+        raise ValueError("Plan inputs changed during optimization.")
+    extra_data = {"input_checksums": input_checksums}
     if comparison:
-        extra_data["scenario_comparison"] = comparison
+        extra_data["saved_plan_comparison"] = comparison
     report_data = save_ldn_planning_json(
         json_path,
-        task_name=params.get("task_name", "LDN Planning — Scenario"),
+        task_name=params.get("task_name", "LDN Plan"),
         bau_summary=bau_summary,
         scenario_summary=scenario_summary,
-        projection_summary=projection,
+        projection_summary=projection_summary,
+        optimization_summary=optimization_report,
         extra_data=extra_data,
     )
-
-    if progress_callback:
-        progress_callback(100.0)
-
-    def _band(name, key):
-        return Band(
-            name=name,
-            metadata={
-                key: True,
-                "year_initial": year_initial,
-                "year_final": year_final,
-            },
-        )
+    params["input_checksums"] = input_checksums
 
     job.results = RasterResults(
-        name="ldn-planning-projection",
-        uri=URI(uri=Path(scenario_raster)),
+        name="ldn-planning-plan",
+        uri=URI(uri=Path(written_allocation)),
         rasters={
+            DataType.INT32.value: Raster(
+                uri=URI(uri=Path(written_allocation)),
+                bands=[
+                    Band(
+                        name="LDN Plan - Allocated ARR class",
+                        no_data_value=-32768,
+                        metadata={"allocation_arr_class": True},
+                    ),
+                    Band(
+                        name="LDN Plan - Intervention ID",
+                        no_data_value=-32768,
+                        metadata={
+                            "interventions": optimization_report["allocation"][
+                                "intervention_codes"
+                            ]
+                        },
+                    ),
+                    Band(
+                        name="LDN Plan - Planning unit treated share (%)",
+                        no_data_value=-32768,
+                        metadata={"planning_unit_share": True},
+                    ),
+                ],
+                datatype=DataType.INT32,
+                filetype=RasterFileType.GEOTIFF,
+            ),
             DataType.INT16.value: Raster(
                 uri=URI(uri=Path(scenario_raster)),
                 bands=[
-                    _band(
-                        "LDN Planning - Scenario P(restoration)",
-                        "scenario_p_reverse",
+                    Band(
+                        name="LDN Plan - Scenario P(restoration)",
+                        metadata={"scenario_p_reverse": True},
                     ),
-                    _band(
-                        "LDN Planning - Scenario P(reduction)",
-                        "scenario_p_reduce",
+                    Band(
+                        name="LDN Plan - Scenario P(reduction)",
+                        metadata={"scenario_p_reduce": True},
                     ),
-                    _band(
-                        "LDN Planning - Scenario P(avoidance)",
-                        "scenario_p_avoid",
+                    Band(
+                        name="LDN Plan - Scenario P(avoidance)",
+                        metadata={"scenario_p_avoid": True},
                     ),
                 ],
                 datatype=DataType.INT16,
@@ -585,10 +746,13 @@ def compute_planning_local(
         },
         data={
             "report": report_data,
+            "optimization": optimization_report,
             "bau_summary": bau_summary,
-            "projection": projection,
+            "projection": projection_summary,
         },
     )
+    if progress_callback:
+        progress_callback(100.0)
     return job.results
 
 
@@ -635,18 +799,29 @@ def compute_create_land_types_local(
         killed_callback=killed_callback,
     )
 
+    zones_key = _zones.read_zones_key(land_types_raster)
+    if zones_key is None:
+        raise RuntimeError(
+            f"The land types key for {land_types_raster} could not be read."
+        )
     land_types_key = {
         "description": (
-            "Maps each land type id to the combination of source-raster class values."
+            "Maps each land type id to the combination of source-raster class "
+            "values and, where a class key file was found, class names."
         ),
         "layer_names": layer_names,
-        "units": {
-            str(zid): {"label": label, "values": label.split("_")}
-            for zid, label in sorted(labels.items())
-        },
+        "class_keys": zones_key.get("class_keys", []),
+        "units": zones_key["units"],
     }
 
-    summary = summarize_land_types(land_types_raster, labels, layer_names)
+    summary = summarize_land_types(
+        land_types_raster,
+        labels,
+        layer_names,
+        class_values={
+            int(zid): unit["values"] for zid, unit in zones_key["units"].items()
+        },
+    )
     report_base = job_output_path.parent / f"{job_output_path.stem}_land_types"
     save_ldn_planning_excel(
         report_base.parent / f"{report_base.name}.xlsx", land_types_summary=summary
@@ -674,6 +849,9 @@ def compute_create_land_types_local(
                             "land_types": True,
                             "n_land_types": len(labels),
                             "layer_names": layer_names,
+                            "land_type_labels": {
+                                str(zid): label for zid, label in sorted(labels.items())
+                            },
                         },
                     ),
                 ],

@@ -2,8 +2,8 @@
 
 Every planning step is run from the panel through the real calculation dialogs,
 the job manager's local task path, the on-disk job store and the panel's signal
-handlers. Only network lookups and modal ``exec()`` loops are replaced: dialogs
-are shown and submitted with their OK button; scenarios run from the tab.
+handlers. Only network lookups and modal ``exec()``/``open()`` calls are replaced:
+dialogs are shown and submitted with their OK/Save button; scenarios run from the tab.
 """
 
 import contextlib
@@ -14,14 +14,12 @@ import unittest
 import uuid
 from pathlib import Path
 from traceback import format_exception
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
 from e2e.harness import MainDockStub, isolated_plugin_state
 from osgeo import gdal, osr
 from qgis.PyQt import QtCore, QtWidgets
-from te_algorithms.common.checksum import file_checksum
 from te_algorithms.gdal.land_deg import config as ld_config
 from te_algorithms.gdal.land_deg.ldn_planning_inputs import area_checksum
 from te_schemas import jobs as te_jobs
@@ -36,12 +34,9 @@ from te_schemas.results import Band as JobBand
 
 from LDMP import conf, data_io
 from LDMP.calculate import DlgCalculateBase
-from LDMP.calculate_ldn_planning import DlgCalculateLDNPlanningHotspots
-from LDMP.calculate_ldn_priority import job_raster_path
 from LDMP.jobs.manager import job_manager
 from LDMP.jobs.models import Job
 from LDMP.ldn_planning_actions import (
-    report_files,
     select_job_band,
 )
 from LDMP.ldn_planning_panel import PlanningPanel
@@ -50,7 +45,7 @@ SIZE = 10
 PIXEL = 0.01
 ORIGIN = (0.0, 1.0)
 CLASSES = ("avoid", "reduce", "reverse")
-PANEL_KEYS = ("arr", "land_types", "priority", "candidate", "scenario")
+PANEL_KEYS = ("arr", "land_types", "priority", "scenario")
 ALL_MATCH = dict.fromkeys(PANEL_KEYS, "match")
 AOI_SETTINGS = (
     conf.Setting.AREA_FROM_OPTION,
@@ -60,6 +55,21 @@ AOI_SETTINGS = (
     conf.Setting.COUNTRY_ID,
     conf.Setting.VECTOR_FILE_PATH,
 )
+
+
+def submit_plan_row(editor, kind, configure, identifier=None):
+    from LDMP.ldn_plan_editor import PlanRowDialog
+
+    def execute(dialog):
+        dialog.show()
+        configure(dialog)
+        dialog.buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Save).click()
+        if dialog.result() != QtWidgets.QDialog.DialogCode.Accepted:
+            raise AssertionError(dialog.error.text())
+        return dialog.result()
+
+    with patch.object(PlanRowDialog, "open", new=execute):
+        editor._edit_row(kind, identifier)
 
 
 def write_raster(path, bands, gdal_type=gdal.GDT_Float32, nodata=-32768):
@@ -428,1733 +438,826 @@ def class_areas(arr_report):
     return arr_report["arr_summary"]["class_areas_km2"]
 
 
-class LDNPlanningIntegrationTests(unittest.TestCase):
-    """End-to-end planning chain through the panel, dialogs and job store."""
-
-    maxDiff = None
-
+class LDNPlanWorkflowTests(unittest.TestCase):
     def workflow(self):
         workflow = PlanningWorkflow()
         workflow.assertion = self
         return workflow
 
-    # Dialog actions ----------------------------------------------------
+    def test_setup_controls_are_prominent_and_grouped(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            body_layout = panel.scroll.widget().layout()
+            self.assertLess(
+                body_layout.indexOf(panel.setup_group),
+                body_layout.indexOf(panel.section_groups["prepare"]),
+            )
+            self.assertIs(
+                panel.setup_combo.parentWidget(),
+                panel.setup_menu_button.parentWidget(),
+            )
+            self.assertIsInstance(panel.setup_menu_button, QtWidgets.QToolButton)
+            self.assertIsNotNone(panel.setup_menu_button.menu())
 
-    def define_land_types(self, workflow, *paths):
-        def action(dialog):
-            for path in paths:
-                dialog.raster_list.addItem(str(path))
-            dialog._update_info()
+    def test_scope_preview_mask_intersects_area_and_land_filters(self):
+        from qgis.gui import QgsMapCanvas
 
-        return workflow.run_step("land_types", action)
+        from LDMP.planning_regions import ScopeMaskTask, ScopePreview
 
-    def create_arr(self, workflow, baseline="baseline", threshold=0.5):
-        def action(dialog):
-            band_jobs = {str(band.job.id) for band in dialog.combo_status.layer_list}
-            self.assertEqual(
-                band_jobs, {str(job.id) for job in workflow.baselines.values()}
+        with self.workflow() as workflow:
+            arr = np.ones((SIZE, SIZE), dtype=np.int16)
+            arr[4:, :] = 2
+            arr_path = write_raster(
+                workflow.inputs / "preview_arr.tif",
+                [arr],
+                gdal.GDT_Int16,
+                nodata=-32768,
             )
-            select_job_band(
-                dialog.combo_status, workflow.baselines[baseline].id, dialog, "status"
+            land_path = write_raster(
+                workflow.inputs / "preview_land_types.tif",
+                [np.where(np.indices((SIZE, SIZE))[1] < 4, 1, 2)],
+                gdal.GDT_Int16,
+                nodata=0,
             )
-            dialog.chk_use_risk.setChecked(True)
-            dialog._risk_path = str(workflow.risk)
-            dialog.spin_risk_threshold.setValue(threshold)
-
-        return workflow.run_step("arr", action)
-
-    def prioritize(self, workflow, arr, land_types, add_criteria=True):
-        def action(dialog):
-            self.assertEqual(
-                str(dialog.setup_inputs["panel"]._selected("arr").id), str(arr.id)
+            cover_path = write_raster(
+                workflow.inputs / "preview_land_cover.tif",
+                [np.where(np.indices((SIZE, SIZE))[0] < 5, 2, 1)],
+                gdal.GDT_Int16,
+                nodata=0,
             )
-            self.assertFalse(hasattr(dialog, "combo_arr"))
-            self.assertEqual(
-                dialog._settings()["land_type_job_id"],
-                str(land_types.id) if land_types else None,
-            )
-            self.assertEqual(
-                [dialog.tabs.tabText(index) for index in range(dialog.tabs.count())],
-                ["Avoid", "Reduce", "Reverse"],
-            )
-            self.assertTrue(dialog.splitter_collapsed)
-            dialog._focus_validation_issue(ValueError("Reduce criterion is invalid"))
-            self.assertEqual(dialog.tabs.currentIndex(), 1)
-            dialog.tabs.setCurrentIndex(0)
-            if not add_criteria:
-                self.assertEqual(len(dialog.entries), 3)
-                return
-            label = self.profile_name
-            for arr_class in CLASSES:
-                with patch.object(
-                    QtWidgets.QInputDialog, "getItem", return_value=(label, True)
-                ):
-                    dialog._configure_entry_for_job(
-                        workflow.capital_input, arr_class=arr_class
-                    )
-            for arr_class in CLASSES:
-                self.assertEqual(
-                    sum(
-                        dialog._entry_class(entry) == arr_class
-                        for entry in dialog.entries
-                    ),
-                    1,
-                )
-                index = next(
-                    index
-                    for index, entry in enumerate(dialog.entries)
-                    if dialog._entry_class(entry) == arr_class
-                )
-                self.assertIn(
-                    "100% of this class score",
-                    dialog._criterion_controls[index]["share"].text(),
-                )
-            dialog.resize(900, 600)
-            dialog.tabs.setCurrentIndex(0)
-            QtWidgets.QApplication.processEvents()
-            self.assertTrue(dialog.execution_name_le.isVisible())
-            self.assertTrue(dialog.button_box.isVisible())
-            self.assertLessEqual(dialog.button_box.geometry().bottom(), dialog.height())
-
-            dialog.resize(768, 700)
-            dialog.tabs.setCurrentIndex(0)
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(dialog.width(), 768)
-            self.assertEqual(
-                dialog.criteria_scroll_areas["avoid"].verticalScrollBar().maximum(),
-                0,
-            )
-            self.assertTrue(dialog.button_box.isVisible())
-            original_entries = dialog.entries
-            dialog.entries = [copy.deepcopy(original_entries[0]) for _ in range(10)]
-            dialog._refresh()
-            QtWidgets.QApplication.processEvents()
-            scroll = dialog.criteria_scroll_areas["avoid"]
-            content = dialog.criteria_contents["avoid"]
-            self.assertGreater(
-                scroll.verticalScrollBar().maximum(),
-                0,
-                "Ten criterion cards should overflow the class list viewport; "
-                f"viewport={scroll.viewport().height()}, content={content.height()}, "
-                f"minimum={content.minimumHeight()}, cards={len(dialog._criterion_controls)}",
-            )
-            dialog.entries = original_entries
-            dialog._refresh()
-            avoid_index = next(
-                index
-                for index, entry in enumerate(dialog.entries)
-                if dialog._entry_class(entry) == "avoid"
-            )
-            avoid_controls = dialog._criterion_controls[avoid_index]
-            avoid_controls["weight"].setValue(0)
-            self.assertIn(
-                "No positive importance",
-                dialog.class_status_labels["avoid"].text(),
-            )
-            avoid_controls["weight"].setValue(1)
-            avoid_controls["enabled"].setChecked(False)
-            self.assertFalse(avoid_controls["weight"].isEnabled())
-            self.assertIn(
-                "No criteria used", dialog.class_status_labels["avoid"].text()
-            )
-            avoid_controls["enabled"].setChecked(True)
-            self.assertTrue(avoid_controls["weight"].isEnabled())
-            with (
-                patch.object(
-                    QtWidgets.QInputDialog, "getItem", return_value=(label, True)
-                ),
-                patch.object(
-                    QtWidgets.QMessageBox,
-                    "question",
-                    return_value=QtWidgets.QMessageBox.StandardButton.Yes,
-                ),
-            ):
-                dialog._configure_entry_for_job(
-                    workflow.capital_input, arr_class="avoid"
-                )
-            dialog._entry_changed(len(dialog.entries) - 1, weight=2)
-            shares = [
-                dialog._criterion_controls[index]["share"].text()
-                for index, entry in enumerate(dialog.entries)
-                if dialog._entry_class(entry) == "avoid"
-            ]
-            self.assertEqual(
-                shares,
-                ["33% of this class score", "67% of this class score"],
-            )
-            dialog._remove_entry(len(dialog.entries) - 1)
-
-        return workflow.run_step("priority", action)
-
-    profile_name = "Higher capital"
-
-    def select_candidates(self, workflow, priority, selections=None):
-        def action(dialog):
-            self.assertEqual(dialog.combo_priority.currentData(), str(priority.id))
-            self.assertFalse(dialog.combo_priority.isVisible())
-            self.assertFalse(dialog.source_group.isVisible())
-            self.assertFalse(hasattr(dialog, "project_context_label"))
-            self.assertFalse(hasattr(dialog, "change_project_button"))
-            if selections is None:
-                return
-            for key, (mode, threshold, area) in dialog.rows.items():
-                selected = selections.get(key)
-                if selected:
-                    mode.setCurrentIndex(mode.findData(selected["mode"]))
-                    threshold.setValue(selected.get("threshold", 0.8))
-                    area.setValue(selected.get("area_km2", 100))
-
-        selection = workflow.run_step("candidate", action)
-        self.assertEqual(
-            set(selection.params["selections"]), {"avoid", "reduce", "reverse"}
-        )
-        return selection
-
-    def build_scenario(self, workflow, arr, land_types, candidate, baseline):
-        panel = workflow.panel
-        workflow.select_baseline(baseline)
-        self.assertEqual(
-            (panel.years["year_initial"].value(), panel.years["year_final"].value()),
-            (2000, 2015),
-        )
-        panel.years["target_year"].setValue(2030)
-        panel.breakdown_combo.setCurrentIndex(panel.breakdown_combo.findData("saved"))
-
-        def action(dialog):
-            self.assertEqual(
-                [
-                    item.text()
-                    for item in panel.setup_menu_button.menu().actions()
-                    if not item.isSeparator()
-                ],
-                [
-                    "New setup",
-                    "Save setup to file...",
-                    "Load setup from file...",
-                ],
-            )
-            self.assertEqual(
-                panel.step_buttons["scenario"].toolTip(),
-                "Run this scenario as a new saved result.",
-            )
-            self.assertEqual(panel.combos["arr"].currentData(), str(arr.id))
-            self.assertEqual(
-                panel.combos["land_types"].currentData(), str(land_types.id)
-            )
-            self.assertEqual(panel.combos["candidate"].currentData(), str(candidate.id))
-            self.assertFalse(hasattr(dialog, "combo_arr"))
-            self.assertFalse(hasattr(dialog, "combo_baseline"))
-            self.assertFalse(hasattr(dialog, "combo_candidates"))
-            self.assertFalse(hasattr(dialog, "btn_configure_candidates"))
-            self.assertFalse(
-                panel.scenario_group.isAncestorOf(panel.combos["scenario"])
-            )
-            self.assertFalse(panel.scenario_group.isAncestorOf(panel.compare_button))
-            self.assertTrue(panel.results_group.isAncestorOf(panel.combos["scenario"]))
-            targets_path = write_aoi(
-                workflow.inputs / f"targets-{uuid.uuid4()}.geojson", 0, 0.9, 0.1, 1
-            )
-            target_data = json.loads(targets_path.read_text())
-            target_data["features"][0]["properties"] = {
-                "intervention": "reverse",
-                "effectiveness": 0.5,
+            output_path = workflow.inputs / "scope_preview.tif"
+            region = {
+                "id": "test-west",
+                "kind": "polygon",
+                "source": "drawn",
+                "wkt_geometry": ("POLYGON ((0 0.9, 0.05 0.9, 0.05 1, 0 1, 0 0.9))"),
+                "geometry_crs": "EPSG:4326",
             }
-            targets_path.write_text(json.dumps(target_data))
-            target_job = job_manager.create_ldn_targets_layer_from_file(
-                str(targets_path),
+            task = ScopeMaskTask(
                 {
-                    "intervention_field": "intervention",
-                    "effectiveness_field": "effectiveness",
-                    "effectiveness_units": "fraction",
+                    "arr_path": str(arr_path),
+                    "arr_classes": [1],
+                    "regions": {"test-west": region},
+                    "region_ids": ["test-west"],
+                    "land_type_path": str(land_path),
+                    "land_types": [1],
+                    "scope_land_cover_path": str(cover_path),
+                    "land_cover_classes": [2],
                 },
-                "Scenario restoration",
+                str(output_path),
+                lambda *_args: None,
             )
-            dialog._targets.clear()
-            dialog.targets_list.clear()
-            dialog._refresh_targets_combo()
-            dialog.combo_targets_layer.setCurrentIndex(
-                dialog.combo_targets_layer.findData(str(target_job.id))
-            )
-            dialog.combo_targets_layer.activated.emit(
-                dialog.combo_targets_layer.currentIndex()
-            )
-            self.assertEqual(dialog.targets_list.count(), 1, workflow.errors)
 
-        return workflow.run_step("scenario", action)
-
-    def expect_states(self, workflow, **expected):
-        states = workflow.states()
-        texts = {key: workflow.panel.status_labels[key].text() for key in PANEL_KEYS}
-        for key in PANEL_KEYS:
+            self.assertTrue(task.run(), task.error)
+            preview = gdal.Open(str(output_path))
             self.assertEqual(
-                states[key], expected.get(key, "empty"), f"{key}: {texts[key]}"
+                int(np.count_nonzero(preview.GetRasterBand(1).ReadAsArray())),
+                16,
             )
-        return texts
-
-    def build_chain(self, workflow):
-        self.expect_states(workflow)
-        land_types = self.define_land_types(
-            workflow, workflow.land_cover, workflow.soil
-        )
-        workflow.select("land_types", land_types)
-        self.expect_states(workflow, land_types="match")
-        arr = self.create_arr(workflow)
-        workflow.select("arr", arr)
-        self.expect_states(workflow, land_types="match", arr="match")
-        workflow.select_baseline("baseline")
-        priority = self.prioritize(workflow, arr, land_types)
-        workflow.select("priority", priority)
-        self.expect_states(workflow, **dict.fromkeys(PANEL_KEYS[:3], "match"))
-        candidate = self.select_candidates(
-            workflow,
-            priority,
-            {
-                "avoid": {"mode": "threshold", "threshold": 0.5},
-                "reverse": {"mode": "area", "area_km2": 5},
-            },
-        )
-        workflow.select("candidate", candidate)
-        self.expect_states(workflow, **dict.fromkeys(PANEL_KEYS[:4], "match"))
-        scenario = self.build_scenario(workflow, arr, land_types, candidate, "baseline")
-        workflow.select("scenario", scenario)
-        self.expect_states(workflow, **ALL_MATCH)
-        return {
-            "land_types": land_types,
-            "arr": arr,
-            "priority": priority,
-            "candidate": candidate,
-            "scenario": scenario,
-        }
-
-    def combo_jobs(self, workflow, key):
-        combo = workflow.panel.combos[key]
-        return [combo.itemData(index) for index in range(1, combo.count())]
-
-    # Tests ---------------------------------------------------------------
-
-    def test_small_tab_can_reach_scenario_and_restore_collapsed_controls(self):
-        from LDMP.ldn_planning_panel import open_panel
-
-        with self.workflow() as workflow:
-            self.build_chain(workflow)
-            panel = open_panel(workflow.main_dock)
-            panel.combos["arr"].setItemText(
-                panel.combos["arr"].currentIndex(),
-                "ARR classification for a planning area with a very long descriptive name",
+            self.assertGreater(task.area_km2, 0)
+            map_canvas = QgsMapCanvas()
+            scope_preview = ScopePreview(map_canvas)
+            scope_preview._mask_task = task
+            scope_preview._generation = 1
+            result = []
+            scope_preview._mask_finished(
+                task, True, 1, lambda error, area: result.append((error, area))
             )
-            self.assertTrue(panel.results_group.isCollapsed())
-            for group in panel.section_groups.values():
-                group.setCollapsed(False)
-            for width in (480, 360):
-                workflow.main_dock.resize(width, 720)
-                workflow.main_dock.tabWidget.setGeometry(0, 0, width, 720)
+            self.assertIsNone(result[0][0])
+            self.assertIsNotNone(scope_preview._mask_layer)
+            renderer = scope_preview._mask_layer.renderer()
+            self.assertEqual(renderer.type(), "paletted")
+            self.assertEqual(
+                [(item.value, item.label) for item in renderer.classes()],
+                [(1, "Eligible area")],
+            )
+            self.assertEqual(
+                [label for label, _color in renderer.legendSymbologyItems()],
+                ["Eligible area"],
+            )
+            scope_preview.clear()
+            self.assertFalse(output_path.exists())
+            map_canvas.deleteLater()
+
+    def test_file_jurisdictions_use_stable_feature_keys(self):
+        from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsVectorLayer
+        from qgis.gui import QgsMapCanvas
+        from qgis.PyQt.QtCore import QVariant
+
+        from LDMP.ldn_plan_editor import ScopeDialog
+        from LDMP.planning_regions import (
+            PolygonCaptureTool,
+            ScopePreview,
+            jurisdiction_regions_from_layer,
+        )
+
+        with self.workflow():
+            layer = QgsVectorLayer("Polygon?crs=EPSG:4326", "jurisdictions", "memory")
+            provider = layer.dataProvider()
+            provider.addAttributes(
+                [
+                    QgsField("code", QVariant.String),
+                    QgsField("name", QVariant.String),
+                ]
+            )
+            layer.updateFields()
+            feature = QgsFeature(layer.fields())
+            feature.setAttributes(["north", "Northern area"])
+            feature.setGeometry(
+                QgsGeometry.fromWkt("POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))")
+            )
+            provider.addFeature(feature)
+            first = jurisdiction_regions_from_layer(
+                layer, "/tmp/planning-jurisdictions.geojson", "code", "name"
+            )
+            second = jurisdiction_regions_from_layer(
+                layer, "/tmp/planning-jurisdictions.geojson", "code", "name"
+            )
+            self.assertEqual(list(first), list(second))
+            region = next(iter(first.values()))
+            self.assertEqual(region["key_field"], "code")
+            self.assertEqual(region["key"], "north")
+            self.assertEqual(region["source"], "file")
+            self.assertNotIn("wkt_geometry", region)
+
+            scope_dialog = ScopeDialog(
+                None,
+                {
+                    "north": {"name": "Northern district"},
+                    "south": {"name": "Southern district"},
+                },
+                {1: "Forest", 2: "Grassland"},
+                {10: "Cropland", 11: "Tree cover"},
+                {},
+                None,
+                None,
+                referenced_region_ids={"north"},
+            )
+            scope_dialog._region_search.setText("north")
+            self.assertFalse(scope_dialog._region_table.isRowHidden(0))
+            self.assertTrue(scope_dialog._region_table.isRowHidden(1))
+            self.assertFalse(scope_dialog._remove_region_button.isEnabled())
+            scope_dialog._manage_region_combo.setCurrentIndex(
+                scope_dialog._manage_region_combo.findData("south")
+            )
+            self.assertTrue(scope_dialog._remove_region_button.isEnabled())
+            scope_dialog._land_type_search.setText("grass")
+            self.assertTrue(scope_dialog._land_type_table.isRowHidden(0))
+            self.assertFalse(scope_dialog._land_type_table.isRowHidden(1))
+            scope_dialog._land_cover_search.setText("tree")
+            self.assertTrue(scope_dialog._land_cover_table.isRowHidden(0))
+            self.assertFalse(scope_dialog._land_cover_table.isRowHidden(1))
+            scope_dialog.deleteLater()
+
+            canvas = QgsMapCanvas()
+            preview = ScopePreview(canvas)
+            self.assertTrue(
+                preview.show(
+                    [
+                        {
+                            "wkt_geometry": feature.geometry().asWkt(),
+                            "geometry_crs": "EPSG:4326",
+                        }
+                    ]
+                )
+            )
+            self.assertEqual(len(preview._bands), 1)
+            preview.clear()
+            self.assertEqual(preview._bands, [])
+
+            capture_tool = PolygonCaptureTool(
+                canvas, None, lambda *_args: None, lambda: None
+            )
+            self.assertIsNotNone(capture_tool)
+            canvas.deleteLater()
+
+    def test_scope_tables_scroll_filter_and_preserve_hidden_selections(self):
+        from LDMP.ldn_plan_editor import ScopeDialog
+
+        with self.workflow():
+            regions = {str(i): {"name": f"District {i:03d}"} for i in range(500)}
+            choices = {i: f"Class {i:03d}" for i in range(500)}
+            dialog = ScopeDialog(None, regions, choices, choices, {}, None, None)
+            self.addCleanup(dialog.deleteLater)
+            dialog.resize(540, 480)
+            dialog.show()
+            tabs = dialog.findChild(QtWidgets.QTabWidget)
+            for index, table in enumerate(
+                (
+                    dialog._region_table,
+                    dialog._land_type_table,
+                    dialog._land_cover_table,
+                )
+            ):
+                tabs.setCurrentIndex(index)
                 QtWidgets.QApplication.processEvents()
-                viewport_width = panel.scroll.viewport().width()
-                self.assertLessEqual(panel.width(), width)
-                self.assertLessEqual(panel.scroll.widget().width(), viewport_width)
-                self.assertEqual(panel.scroll.horizontalScrollBar().maximum(), 0)
-                self.assertEqual(
-                    panel.scenario_editor.targets_list.horizontalScrollBar().maximum(),
-                    0,
-                )
-                target_item = panel.scenario_editor.targets_list.item(0)
-                self.assertLessEqual(
-                    panel.scenario_editor.targets_list.visualItemRect(
-                        target_item
-                    ).height(),
-                    panel.scenario_editor.targets_list.viewport().height(),
-                )
-                controls = panel.scroll.widget().findChildren(
-                    QtWidgets.QPushButton
-                ) + panel.scroll.widget().findChildren(QtWidgets.QComboBox)
-                for control in controls:
-                    if control.isVisible():
-                        right_edge = (
-                            control.mapTo(
-                                panel.scroll.widget(), QtCore.QPoint(0, 0)
-                            ).x()
-                            + control.width()
-                        )
-                        self.assertLessEqual(
-                            control.width(),
-                            viewport_width,
-                            f"{type(control).__name__} exceeds {width}px panel",
-                        )
-                        self.assertLessEqual(right_edge, panel.scroll.widget().width())
-            panel.scroll.ensureWidgetVisible(panel.scenario_editor)
-            before_collapse = copy.deepcopy(panel._setup())
-            title = panel.section_groups["targets"].title()
-            panel.section_groups["targets"].setCollapsed(True)
-            QtWidgets.QApplication.processEvents()
-            self.assertFalse(panel.scenario_editor.isVisible())
-            self.assertEqual(panel.section_groups["targets"].title(), title)
-            panel.section_groups["targets"].setCollapsed(False)
-            QtWidgets.QApplication.processEvents()
-            self.assertTrue(panel.scenario_editor.isVisible())
-            self.assertEqual(panel._setup(), before_collapse)
-            panel.scroll.ensureWidgetVisible(panel.map_buttons["candidate"])
-            panel.section_groups["candidates"].setCollapsed(False)
-            panel.map_buttons["candidate"].setFocus()
-            self.assertTrue(panel.map_buttons["candidate"].hasFocus())
-            self.assertNotIn(
-                "Summary...",
-                [button.text() for button in panel.findChildren(QtWidgets.QPushButton)],
-            )
-            setup_id = panel._setup()["id"]
-            panel.section_groups["ranking"].setCollapsed(False)
-            title = panel.section_groups["candidates"].title()
-            panel.section_groups["candidates"].setCollapsed(True)
-            self.assertEqual(panel.section_groups["candidates"].title(), title)
-            self.assertNotIn("LDN Planning", title)
-            panel.section_groups["prepare"].setCollapsed(True)
-            panel.results_group.setCollapsed(True)
-            panel.refresh()
-            self.assertFalse(panel.section_groups["ranking"].isCollapsed())
-            self.assertTrue(panel.section_groups["candidates"].isCollapsed())
-            self.assertTrue(panel.section_groups["prepare"].isCollapsed())
-            self.assertTrue(panel.results_group.isCollapsed())
-            self.assertTrue(
-                all(not group.isCheckable() for group in panel.section_groups.values())
-            )
-            self.assertTrue(
-                panel._settings.value(f"trends_earth/ldn_planning_view/{setup_id}")
-            )
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
+                self.assertEqual(table.rowCount(), 500)
+                self.assertLessEqual(table.height(), 220)
+                self.assertGreater(table.verticalScrollBar().maximum(), 0)
+                table.item(0, 0).setCheckState(QtCore.Qt.CheckState.Checked)
+                table.filter("499")
+                self.assertTrue(table.isRowHidden(0))
+                self.assertFalse(table.isRowHidden(499))
+                self.assertEqual(len(table.checked_data()), 1)
+            self.assertLessEqual(dialog.height(), 480)
+            self.assertLessEqual(dialog.minimumSizeHint().height(), 480)
+            dialog._polygon_added("drawn", {"name": "Drawn area"})
+            self.assertEqual(set(dialog.scope()["region_ids"]), {"0", "drawn"})
+            self.assertEqual(dialog.scope()["land_types"], [0])
+            self.assertEqual(dialog.scope()["land_cover_classes"], [0])
+            self.assertNotIn("drawn", regions)
 
-    def test_setup_footer_restores_incomplete_inputs_without_running(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            prepare = panel.section_groups["prepare"]
-            targets = panel.section_groups["targets"]
-            self.assertTrue(prepare.isAncestorOf(panel.baseline_combo))
-            self.assertTrue(prepare.isAncestorOf(panel.breakdown_combo))
-            self.assertTrue(prepare.isAncestorOf(panel.jurisdictions_combo))
-            self.assertTrue(targets.isAncestorOf(panel.scenario_editor))
-            for control in (
-                panel.context_group,
-                panel.setup_name_edit,
-                panel.setup_combo,
-                panel.setup_menu_button,
-                panel.step_buttons["scenario"],
-            ):
-                self.assertTrue(panel.scenario_group.isAncestorOf(control))
-                self.assertFalse(targets.isAncestorOf(control))
-            layout = panel.scroll.widget().layout()
-            ordered_sections = [
-                layout.indexOf(panel.section_groups[key])
-                for key in (
-                    "prepare",
-                    "ranking",
-                    "candidates",
-                    "targets",
-                    "scenario",
-                    "results",
-                )
+    def test_scope_areas_sorted_and_land_cover_uses_legend_colors(self):
+        from LDMP.ldn_plan_editor import ScopeDialog
+
+        with self.workflow():
+            dialog = ScopeDialog(
+                None,
+                {
+                    "b": {"name": "turkana"},
+                    "a": {"name": "Baringo"},
+                    "c": {"name": "Meru"},
+                },
+                {},
+                {1: "Tree-covered", 2: "Grassland"},
+                {},
+                None,
+                None,
+                land_cover_colors={1: "#787F1B", 2: "#FFAC42"},
+            )
+            self.addCleanup(dialog.deleteLater)
+            names = [
+                dialog._region_table.item(row, 0).text()
+                for row in range(dialog._region_table.rowCount())
             ]
-            self.assertEqual(ordered_sections, sorted(ordered_sections))
-            for key in ("ranking", "candidates"):
-                self.assertIn("Optional", panel.section_groups[key].title())
-            panel.setup_name_edit.setText("Incomplete planning setup")
-            original = copy.deepcopy(panel._setup())
-            path = workflow.inputs / "incomplete.json"
-            with patch.object(
-                QtWidgets.QFileDialog, "getSaveFileName", return_value=(str(path), "")
-            ):
-                panel._export_setup()
-            panel._new_setup()
-            with patch.object(
-                QtWidgets.QFileDialog, "getOpenFileName", return_value=(str(path), "")
-            ):
-                panel._import_setup()
-            self.assertEqual(panel._setup()["inputs"], original["inputs"])
-            self.assertEqual(panel._setup()["task_name"], original["task_name"])
-            self.assertEqual(panel.setup_name_edit.text(), original["task_name"])
-            self.assertEqual(panel.setup_combo.currentText(), original["task_name"])
-            self.assertNotEqual(panel._setup()["id"], original["id"])
-            self.assertEqual(workflow.submitted, [])
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
+            self.assertEqual(names, ["Baringo", "Meru", "turkana"])
+            swatch = dialog._land_cover_table.item(1, 0).icon().pixmap(14, 14).toImage()
+            self.assertEqual(swatch.pixelColor(7, 7).name().upper(), "#FFAC42")
 
-    def test_embedded_navigation_preserves_draft_for_alternatives(self):
-        from LDMP.ldn_planning_panel import open_panel
-
+    def test_land_type_choices_follow_panel_selection(self):
         with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            original_params = json.dumps(chain["scenario"].params, sort_keys=True)
-            self.assertEqual(
-                [workflow.main_dock.tabWidget.tabText(i) for i in range(4)],
-                ["Algorithms", "Datasets", "LDN Planning", "News"],
-            )
-            panel.setup_name_edit.setText("Alternative assumptions")
-            targets = panel._setup()["targets"]
-            for index in (1, 3, 0, 2):
-                workflow.main_dock.tabWidget.setCurrentIndex(index)
-            self.assertIs(open_panel(workflow.main_dock), panel)
-            self.assertEqual(panel._setup()["targets"], targets)
-            scenario = workflow.run_step("scenario", lambda editor: None)
-            self.assertEqual(scenario.params["planning_setup_id"], panel._setup()["id"])
-            self.assertEqual(
-                json.dumps(chain["scenario"].params, sort_keys=True), original_params
-            )
-            self.assertEqual(panel.combos["scenario"].currentData(), str(scenario.id))
-            self.assertEqual(panel.combos["scenario"].itemData(1), str(scenario.id))
-            setup = copy.deepcopy(panel._setup())
-            inputs = panel.operation_context()
-            workflow.select("scenario", chain["scenario"])
-            self.assertEqual(panel._setup(), setup)
-            self.assertEqual(panel.operation_context(), inputs)
-            workflow.select("scenario", scenario)
-            panel._alternative()
-            self.assertEqual(panel._setup()["targets"], targets)
-            self.assertNotEqual(
-                panel._setup()["id"], scenario.params["planning_setup_id"]
-            )
-            reopened = workflow.open_panel()
-            self.assertEqual(reopened._setup()["targets"], targets)
-            self.assertEqual(
-                reopened.setup_name_edit.text(),
-                "Alternative assumptions - alternative",
-            )
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_spatial_target_effectiveness_is_authoritative_with_priority_selection(
-        self,
-    ):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
             panel = workflow.panel
             editor = panel.scenario_editor
-            editor._targets[0]["effectiveness"] = 0.9
-            editor.changed.emit()
-            scenario = workflow.run_step("scenario", lambda _widget: None)
-            self.assertEqual(scenario.params["targets"][0]["effectiveness"], 0.9)
-            self.assertEqual(
-                scenario.params["priority_selection"]["selection_job_id"],
-                str(chain["candidate"].id),
+            land_job = Mock()
+            land_job.get_first_result_by_type.return_value = Mock(
+                data={
+                    "land_types_key": {
+                        "units": {"5": {"label": "Dry"}, "7": {"label": "Wet"}}
+                    }
+                }
             )
+            selected = panel._selected
+            combo = panel.combos["land_types"]
+            blocked = combo.blockSignals(True)
+            combo.addItem("Saved land types", "saved-land-types")
+            combo.setCurrentIndex(combo.count() - 1)
+            combo.blockSignals(blocked)
+            self.assertEqual(editor._land_types, {})
+            with (
+                patch.object(
+                    panel,
+                    "_selected",
+                    side_effect=lambda key: (
+                        land_job if key == "land_types" else selected(key)
+                    ),
+                ),
+                patch.object(job_manager, "ensure_results_loaded"),
+                patch.object(panel, "_update_status"),
+            ):
+                panel._selection_changed("land_types")
+            self.assertEqual(panel._inputs()["context"]["breakdown"], "saved")
+            self.assertEqual(editor._land_types, {5: "Dry", 7: "Wet"})
 
-    def test_optional_inputs_are_explicit_and_zero_target_run_never_picks_defaults(
-        self,
-    ):
+    def test_land_types_tool_reads_class_keys_and_names_reach_scopes(self):
+        from LDMP import layers
+        from LDMP.ldn_plan_editor import ScopeDialog
+
         with self.workflow() as workflow:
-            self.build_chain(workflow)
+            workflow.land_cover.with_suffix(".csv").write_text(
+                '"Value","Class name"\n1,"Tree, covered"\n2,Cropland\n'
+            )
+            workflow.soil.with_suffix(".txt").write_text("1\tSandy loam\n2\tClay\n")
+
+            def configure(dialog):
+                dialog._add_raster_paths([str(workflow.land_cover), str(workflow.soil)])
+                self.assertIn("land_cover.csv", dialog.raster_list.item(0).text())
+                self.assertIn("soil.txt", dialog.raster_list.item(1).text())
+
+            job = workflow.run_step("land_types", configure)
+            editor = workflow.panel.scenario_editor
+            self.assertTrue(editor._land_types, "Scope land types are empty")
+            expected = {
+                "Tree, covered / Sandy loam",
+                "Tree, covered / Clay",
+                "Cropland / Sandy loam",
+                "Cropland / Clay",
+            }
+            self.assertEqual(set(editor._land_types.values()), expected)
+
+            job_manager.ensure_results_loaded(job)
+            units = job.results.data["land_types_key"]["units"]
+            self.assertEqual({unit["label"] for unit in units.values()}, expected)
+            self.assertTrue(
+                all(len(unit["values"]) == 2 for unit in units.values()),
+                units,
+            )
+            report_labels = {
+                row["label"]
+                for row in job.results.data["report"]["land_types"]["land_types"]
+            }
+            self.assertEqual(report_labels, expected)
+            band = job.results.rasters["Int32"].bands[0]
+            ramp = layers.create_land_types_color_ramp({"metadata": band.metadata})
+            self.assertEqual({item.label for item in ramp[1:]}, expected)
+
+            dialog = ScopeDialog(None, {}, editor._land_types, {}, {}, None, None)
+            self.addCleanup(dialog.deleteLater)
+            self.assertEqual(dialog._land_type_table.rowCount(), 4)
+
             panel = workflow.panel
-            panel._new_setup()
-            panel.combos["candidate"].setCurrentIndex(-1)
+            panel._inputs()["context"]["breakdown"] = "none"
+            panel.refresh()
+            self.assertEqual(panel._inputs()["context"]["breakdown"], "saved")
+            self.assertEqual(set(editor._land_types.values()), expected)
+
             panel.breakdown_combo.setCurrentIndex(
                 panel.breakdown_combo.findData("none")
             )
-            submitted = len(workflow.submitted)
-            with patch.object(
-                QtWidgets.QMessageBox,
-                "question",
-                return_value=QtWidgets.QMessageBox.StandardButton.No,
-            ):
-                panel.step_buttons["scenario"].click()
-            self.assertEqual(len(workflow.submitted), submitted)
+            self.assertNotIn("land_types", panel._inputs()["selections"])
+            self.assertIsNone(panel.combos["land_types"].currentData())
+            self.assertEqual(editor._land_types, {})
 
-            def change_region(*_args, **_kwargs):
-                workflow.set_area(workflow.other_aoi_path)
-                return QtWidgets.QMessageBox.StandardButton.Yes
+    def test_file_import_copies_polygons_with_optional_stable_ids(self):
+        from qgis.core import QgsVectorLayer
 
-            with patch.object(
-                QtWidgets.QMessageBox, "question", side_effect=change_region
-            ):
-                panel.step_buttons["scenario"].click()
-            self.assertEqual(len(workflow.submitted), submitted)
-            self.assertIn("changed while preparing", workflow.errors.pop())
-            workflow.set_area(workflow.aoi_path)
-            panel.refresh()
-            scenario = workflow.run_step("scenario", lambda editor: None)
-            self.assertIsNone(scenario.params["status_reporting_path"])
-            self.assertIsNone(scenario.params["land_type_path"])
-            self.assertIsNone(scenario.params["jurisdictions_path"])
-            self.assertEqual(scenario.params["targets"], [])
-            projection = scenario.results.data["projection"]
-            self.assertEqual(
-                (projection["year_initial"], projection["year_final"]), (2000, 2015)
-            )
-            self.assertIsNone(projection["degraded_area_reporting_km2"])
-            self.assertIsNotNone(projection["bau_projection_km2"])
-            self.assertEqual(panel.combos["scenario"].currentData(), str(scenario.id))
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
+        from LDMP.ldn_plan_editor import ScopeDialog
 
-    def test_missing_polygon_effectiveness_does_not_create_an_intervention(self):
-        from qgis.core import QgsProject
-
-        with self.workflow() as workflow:
-            self.build_chain(workflow)
-            editor = workflow.panel.scenario_editor
-            target_id = editor.combo_targets_layer.currentData()
-            layer = next(
-                layer
-                for layer in QgsProject.instance().mapLayers().values()
-                if layer.customProperty("job_id") == target_id
-            )
-            feature = next(layer.getFeatures())
-            self.assertTrue(layer.startEditing())
-            self.assertTrue(
-                layer.changeAttributeValue(
-                    feature.id(), layer.fields().indexOf("effectiveness"), None
+        def write_areas(path, north_east):
+            path.write_text(
+                json.dumps(
+                    {
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "type": "Feature",
+                                "properties": {"code": code, "label": label},
+                                "geometry": {
+                                    "type": "Polygon",
+                                    "coordinates": [
+                                        [[0, y], [east, y], [east, y + 1], [0, y]]
+                                    ],
+                                },
+                            }
+                            for code, label, y, east in (
+                                ("n", "North", 1, north_east),
+                                ("s", "South", 0, 1),
+                            )
+                        ],
+                    }
                 )
             )
-            editor._clear_polygon_targets()
-            editor.combo_targets_layer.setCurrentIndex(
-                editor.combo_targets_layer.findData(target_id)
-            )
-            editor._load_targets_from_job()
-            self.assertEqual(editor._targets, [])
-            self.assertTrue(
-                any(
-                    "effectiveness" in warning and "skipped" in warning
-                    for warning in workflow.warnings
-                )
-            )
-            layer.rollBack()
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
 
-    def test_scenario_settings_save_and_restore_all_panel_inputs(self):
         with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            expected_draft = copy.deepcopy(panel._setup())
-            expected_inputs = copy.deepcopy(expected_draft["inputs"])
-            settings_path = workflow.inputs / "scenario.json"
+            path = workflow.inputs / "areas.geojson"
+            write_areas(path, 1)
+            dialog = ScopeDialog(None, {}, {}, {}, {}, None, None)
+            self.addCleanup(dialog.deleteLater)
+            actions = [
+                action.text()
+                for menu in dialog.findChildren(QtWidgets.QMenu)
+                for action in menu.actions()
+            ]
+            self.assertIn("Import areas from file...", actions)
+            self.assertFalse(any("jurisdiction" in text.lower() for text in actions))
+
             with patch.object(
-                QtWidgets.QFileDialog,
-                "getSaveFileName",
-                return_value=(str(settings_path), "JSON files (*.json)"),
+                QtWidgets.QDialog,
+                "exec",
+                return_value=QtWidgets.QDialog.DialogCode.Accepted,
             ):
-                panel._export_setup()
-            self.assertTrue(settings_path.is_file())
-
-            panel.combos["candidate"].setCurrentIndex(-1)
-            panel.years["target_year"].setValue(2040)
-            panel.setup_name_edit.setText("Changed after export")
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(str(settings_path), "JSON files (*.json)"),
-            ):
-                panel._import_setup()
-
-            restored = panel._setup()
-            self.assertNotEqual(restored["id"], expected_draft["id"])
-            self.assertEqual(restored["targets"], expected_draft["targets"])
-            self.assertEqual(restored["task_name"], expected_draft["task_name"])
-            self.assertEqual(restored["inputs"], expected_inputs)
-            self.assertEqual(
-                panel.combos["candidate"].currentData(), str(chain["candidate"].id)
-            )
-            self.assertEqual(panel.years["target_year"].value(), 2030)
-
-            original_id = restored["id"]
-            corrupted = workflow.inputs / "invalid-scenario.json"
-            corrupted.write_text('{"format": "unknown"}')
-            with (
-                patch.object(
-                    QtWidgets.QFileDialog,
-                    "getOpenFileName",
-                    return_value=(str(corrupted), "JSON files (*.json)"),
-                ),
-                patch.object(QtWidgets.QMessageBox, "critical") as error,
-            ):
-                panel._import_setup()
-            self.assertEqual(panel._setup()["id"], original_id)
-            error.assert_called_once()
-
-            settings_data = json.loads(settings_path.read_text())
-            missing_id = str(uuid.uuid4())
-            settings_data["setup"]["inputs"]["selections"]["candidate"]["job_id"] = (
-                missing_id
-            )
-            settings_path.write_text(json.dumps(settings_data))
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(str(settings_path), "JSON files (*.json)"),
-            ):
-                panel._import_setup()
-            self.assertEqual(panel.combos["candidate"].currentData(), missing_id)
-            self.assertIn("Unavailable:", panel.combos["candidate"].currentText())
-            with self.assertRaisesRegex(ValueError, "available priority selection"):
-                panel._scenario_params()
-            reopened = workflow.open_panel()
-            self.assertEqual(reopened.combos["candidate"].currentData(), missing_id)
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_switching_scenarios_restores_their_panel_inputs(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            first = panel._setup()
-            first_id = first["id"]
-            target_layer_id = panel.scenario_editor.combo_targets_layer.currentData()
-            self.assertIsNotNone(target_layer_id)
-            panel._new_setup()
-            second = panel._setup()
-            second_id = second["id"]
-            panel.combos["candidate"].setCurrentIndex(-1)
-            panel.years["target_year"].setValue(2040)
-
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
-            self.assertEqual(
-                panel.combos["candidate"].currentData(), str(chain["candidate"].id)
-            )
-            self.assertEqual(panel.years["target_year"].value(), 2030)
-            self.assertTrue(panel.scenario_editor.targets_list.count())
-            self.assertEqual(
-                panel.scenario_editor.combo_targets_layer.currentData(),
-                target_layer_id,
-            )
-
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
-            self.assertIsNone(panel.combos["candidate"].currentData())
-            self.assertEqual(panel.years["target_year"].value(), 2040)
-            self.assertEqual(panel.scenario_editor.targets_list.count(), 0)
-            self.assertIsNone(panel.scenario_editor.combo_targets_layer.currentData())
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_scenario_switch_restores_manual_period_for_its_arr(self):
-        with self.workflow() as workflow:
-            self.create_arr(workflow)
-            panel = workflow.panel
-            panel._arr_source().band_info.metadata.pop("year_initial")
-            panel.refresh()
-            panel.years["year_initial"].setValue(2001)
-            panel.years["year_final"].setValue(2014)
-            first = panel._setup()["id"]
-
-            panel._new_setup()
-            self.create_arr(workflow, baseline="reporting")
-            self.assertEqual(panel.years["year_initial"].value(), 2004)
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first))
-            self.assertEqual(panel.years["year_initial"].value(), 2001)
-            self.assertEqual(panel.years["year_final"].value(), 2014)
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_scenario_switch_and_export_preserve_project_area(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            first_id = panel._setup()["id"]
-            original_area = copy.deepcopy(panel._inputs()["area"])
-            panel._new_setup()
-            second_id = panel._setup()["id"]
-            workflow.set_area(workflow.other_aoi_path)
-            with patch.object(
-                QtWidgets.QMessageBox,
-                "question",
-                return_value=QtWidgets.QMessageBox.StandardButton.Yes,
-            ):
-                panel._adopt_area()
-            other_area = copy.deepcopy(panel._inputs()["area"])
-            self.assertNotEqual(original_area["sha256"], other_area["sha256"])
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
-            self.assertEqual(panel._inputs()["area"], original_area)
-            self.assertIn("differs", panel.area_label.text().lower())
-
-            path = workflow.inputs / "area-scenario.json"
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getSaveFileName",
-                return_value=(str(path), ""),
-            ):
-                panel._export_setup()
-            panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
-            self.assertEqual(panel._inputs()["area"], other_area)
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(str(path), ""),
-            ):
-                panel._import_setup()
-            self.assertEqual(panel._inputs()["area"], original_area)
-            self.assertIn("differs", panel.area_label.text().lower())
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_completion_updates_originating_setup_not_visible_setup(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            draft = panel._setup()
-            draft.pop("latest_result_id", None)
-            panel._new_setup()
-            panel.combos["scenario"].setCurrentIndex(0)
-            self.assertNotEqual(panel._setup()["id"], draft["id"])
-            job_manager.processed_local_job.emit(chain["scenario"])
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(draft["latest_result_id"], str(chain["scenario"].id))
-            self.assertNotIn("latest_result_id", panel._setup())
-            self.assertIsNone(panel.combos["scenario"].currentData())
-            self.assertFalse(hasattr(panel, "completion_label"))
-
-    def test_comparison_preflight_rejects_changed_reference_period(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            before = len(workflow.submitted)
-            panel._compare()
-            self.assertEqual(len(workflow.submitted), before)
-            panel.step_buttons["scenario"].click()
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(len(workflow.submitted), before + 1, workflow.errors)
-            comparison = workflow.submitted[-1]
-            self.assertEqual(
-                comparison.params["comparison"]["job_id"], str(chain["scenario"].id)
-            )
-            self.assertIn("scenario_comparison", comparison.results.data["report"])
-            before = len(workflow.submitted)
-            panel.years["target_year"].setValue(2040)
-            self.assertEqual(workflow.states()["scenario"], "match")
-            panel.step_buttons["scenario"].click()
-            self.assertEqual(len(workflow.submitted), before)
-            self.assertIn("target_year", workflow.errors.pop())
-            panel._clear_comparison()
-            self.assertIsNone(panel._setup()["comparison_job_id"])
-
-    def test_comparison_uses_downloaded_boundary_checksums(self):
-        from LDMP import calculate_ldn_planning
-
-        with self.workflow() as workflow:
-            arr = self.create_arr(workflow)
-            workflow.select("arr", arr)
-            workflow.select_baseline("baseline")
-            panel = workflow.panel
-            conf.settings_manager.write_value(conf.Setting.COUNTRY_ID, "TST")
-            index = panel.jurisdictions_combo.findData("admin")
-            panel.jurisdictions_combo.setCurrentIndex(index)
-            panel.jurisdictions_combo.activated.emit(index)
-            boundary = json.loads(workflow.aoi_path.read_text())
-            boundary["features"][0]["properties"]["shapeName"] = "District"
-            resolve_admin = calculate_ldn_planning._resolve_admin_zones
-
-            def tracked_admin(parent):
-                path = resolve_admin(parent)
-                self.assertIsNotNone(path)
-                workflow.callback(Path(path).unlink, missing_ok=True)
-                return path
-
-            with (
-                patch.object(
-                    calculate_ldn_planning, "_resolve_admin_zones", tracked_admin
-                ),
-                patch("LDMP.download.download_boundary_geojson", return_value=boundary),
-                patch(
-                    "LDMP.download.get_admin_bounds",
-                    return_value={
-                        "Test country": SimpleNamespace(code="TST", level1_regions={})
-                    },
-                ),
-            ):
-                first = workflow.run_step("scenario", lambda editor: None)
-                first_path = Path(first.params["jurisdictions_path"])
-                first_path.unlink()
-                workflow.select("scenario", first)
-                before = len(workflow.submitted)
-                panel._compare()
-                self.assertEqual(len(workflow.submitted), before)
-                panel.step_buttons["scenario"].click()
-                QtWidgets.QApplication.processEvents()
-                self.assertEqual(len(workflow.submitted), before + 1, workflow.errors)
-                comparison = workflow.submitted[-1]
-                self.assertEqual(comparison.status, te_jobs.JobStatus.GENERATED_LOCALLY)
-                second_path = comparison.params["jurisdictions_path"]
-                self.assertNotEqual(second_path, str(first_path))
                 self.assertEqual(
-                    first.params["input_checksums"]["jurisdictions_path"][
-                        str(first_path)
-                    ],
-                    comparison.params["input_checksums"]["jurisdictions_path"][
-                        second_path
-                    ],
+                    dialog._choose_import_fields(
+                        QgsVectorLayer(str(path), "areas", "ogr")
+                    ),
+                    (None, None),
                 )
-                self.assertEqual(
-                    comparison.params["comparison"]["parameters"]["jurisdictions_path"],
-                    str(first_path),
-                )
-                self.assertEqual(
-                    comparison.results.data["report"]["scenario_comparison"][
-                        "previous_job_id"
-                    ],
-                    str(first.id),
-                )
-
-                boundary["features"][0]["properties"]["shapeName"] = "Changed"
-                before = len(workflow.submitted)
-                panel.step_buttons["scenario"].click()
-                self.assertEqual(len(workflow.submitted), before)
-                self.assertIn("jurisdiction boundary checksums", workflow.errors.pop())
-                self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_spatial_targets_work_alone_and_with_priority_layers(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            path = write_aoi(workflow.inputs / "targets.geojson", 0, 0.9, 0.03, 1)
-            data = json.loads(path.read_text())
-            data["features"][0]["properties"] = {
-                "intervention": "reverse",
-                "effectiveness": 0.25,
-            }
-            path.write_text(json.dumps(data))
-            editor = panel.scenario_editor
-            previous = copy.deepcopy(editor.draft_values())
             with (
                 patch.object(
                     QtWidgets.QFileDialog,
                     "getOpenFileName",
                     return_value=(str(path), ""),
                 ),
-                patch("LDMP.calculate_ldn_planning.DlgImportTargetsFile") as importer,
                 patch.object(
-                    QtWidgets.QMessageBox,
-                    "question",
-                    side_effect=[
-                        QtWidgets.QMessageBox.StandardButton.No,
-                        QtWidgets.QMessageBox.StandardButton.Yes,
-                    ],
+                    ScopeDialog, "_choose_import_fields", return_value=("label", "code")
                 ),
             ):
-                importer.return_value.exec.return_value = QtWidgets.QDialog.Accepted
-                importer.return_value.field_config = {
-                    "intervention_field": "intervention",
-                    "effectiveness_field": "effectiveness",
-                    "effectiveness_units": "fraction",
-                }
-                editor._import_targets_from_file()
-                self.assertEqual(editor.draft_values(), previous)
-                self.assertEqual(
-                    editor.combo_targets_layer.currentData(),
-                    previous["targets_layer_job_id"],
-                )
-                editor._import_targets_from_file()
-                self.assertEqual(len(editor._targets), 1)
-                self.assertEqual(editor._targets[0]["effectiveness"], 0.25)
-                self.assertNotEqual(
-                    editor.draft_values()["targets_layer_job_id"],
-                    previous["targets_layer_job_id"],
-                )
-            target_job = next(
-                job for job in editor._targets_jobs if job.task_name == path.stem
-            )
-            editor.combo_targets_layer.setCurrentIndex(
-                editor.combo_targets_layer.findData(str(target_job.id))
-            )
-            editor.combo_targets_layer.activated.emit(
-                editor.combo_targets_layer.currentIndex()
-            )
-            self.assertFalse(hasattr(editor, "use_polygons"))
-            self.assertFalse(hasattr(editor, "use_candidates"))
-            self.assertEqual(len(editor._targets), 1)
-            self.assertEqual(editor._targets[0]["effectiveness"], 0.25)
-            combined = workflow.run_step("scenario", lambda widget: None)
-            self.assertEqual(len(combined.params["targets"]), 1)
+                dialog._import_regions()
+                first = copy.deepcopy(dialog._regions)
+                write_areas(path, 2)
+                dialog._import_regions()
+            self.assertEqual(workflow.warnings, [])
+            self.assertEqual(set(dialog._regions), set(first))
             self.assertEqual(
-                combined.params["priority_selection"]["selection_job_id"],
-                str(chain["candidate"].id),
+                sorted(region["name"] for region in dialog._regions.values()),
+                ["North", "South"],
             )
-            self.assertTrue(
-                combined.params["targets"][0].get("priority_selection_mask_path")
+            for region in dialog._regions.values():
+                self.assertNotIn("path", region)
+                self.assertEqual(region["geometry_crs"], "EPSG:4326")
+            north_id = next(
+                key for key, region in first.items() if region["name"] == "North"
             )
-            selection_mask = gdal.Open(
-                combined.params["targets"][0]["priority_selection_mask_path"]
+            self.assertNotEqual(
+                dialog._regions[north_id]["wkt_geometry"],
+                first[north_id]["wkt_geometry"],
             )
-            mask_values = selection_mask.GetRasterBand(1).ReadAsArray()
-            self.assertFalse(np.isin(mask_values[:, 3:], (1, 2, 3)).any())
-            selection_mask = None
-            self.assertEqual(combined.params["targets"][0]["effectiveness"], 0.25)
-            self.assertFalse(hasattr(editor, "btn_configure_candidates"))
 
-            panel.combos["candidate"].setCurrentIndex(-1)
-            self.assertIn("Optional", panel.section_groups["candidates"].title())
-            self.assertIn("Ready to run", panel.scenario_group.title())
-            polygon_only = workflow.run_step("scenario", lambda widget: None)
-            self.assertEqual(len(polygon_only.params["targets"]), 1)
-            self.assertNotIn("priority_selection", polygon_only.params)
-            snapshot = polygon_only.params["targets"][0]
-            self.assertEqual(snapshot["effectiveness"], 0.25)
-            self.assertIn("geometry_crs", snapshot)
-            self.assertIn("wkt_geometry", snapshot)
-
-            panel.combos["candidate"].setCurrentIndex(
-                panel.combos["candidate"].findData(str(chain["candidate"].id))
-            )
-            editor._clear_polygon_targets()
-            self.assertEqual(panel.readiness_label.text(), "No spatial targets")
-            priority_only = workflow.run_step("scenario", lambda _widget: None)
-            self.assertEqual(priority_only.params["targets"], [])
-            self.assertNotIn("priority_selection", priority_only.params)
-            self.assertEqual(report(priority_only)["scenario"]["total_gains_km2"], 0)
-
-            panel.combos["candidate"].setCurrentIndex(-1)
-            self.assertEqual(panel.readiness_label.text(), "No spatial targets")
-            neither = workflow.run_step("scenario", lambda _widget: None)
-            self.assertEqual(neither.params["targets"], [])
-            self.assertNotIn("priority_selection", neither.params)
-            self.assertEqual(report(neither)["scenario"]["total_gains_km2"], 0)
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_unused_stale_priority_selection_does_not_block_run(self):
-        with self.workflow() as workflow:
-            self.build_chain(workflow)
-            panel = workflow.panel
-            self.create_arr(workflow, threshold=0.3)
-            self.assertIn("Needs update", panel.section_groups["candidates"].title())
-            self.assertIn("Needs attention", panel.scenario_group.title())
-            with self.assertRaisesRegex(ValueError, "update the priority selection"):
-                panel._scenario_params()
-            panel.scenario_editor._clear_polygon_targets()
-            self.assertIn("Not used", panel.section_groups["candidates"].title())
-            self.assertIn("Ready to run", panel.scenario_group.title())
-            self.assertEqual(panel.readiness_label.text(), "No spatial targets")
-            result = workflow.run_step("scenario", lambda editor: None)
-            self.assertNotIn("priority_selection", result.params)
-            self.assertEqual(result.params["targets"], [])
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-
-    def test_dataset_shortcut_updates_only_active_setup_with_confirmation(self):
-        from LDMP.ldn_planning_actions import attach_planning_actions
-
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            origin_id = panel._setup()["id"]
-            panel._new_setup()
-            panel.combos["candidate"].setCurrentIndex(0)
-            other_id = panel._setup()["id"]
-            button = QtWidgets.QPushButton(workflow.main_dock)
-            self.assertTrue(
-                attach_planning_actions(button, chain["candidate"], workflow.main_dock)
-            )
-            action = next(
-                a for a in button.menu().actions() if a.text() == "Use in scenario..."
-            )
-            with patch.object(
-                QtWidgets.QMessageBox,
-                "question",
-                return_value=QtWidgets.QMessageBox.StandardButton.No,
+            with (
+                patch.object(
+                    QtWidgets.QFileDialog,
+                    "getOpenFileName",
+                    return_value=(str(path), ""),
+                ),
+                patch.object(
+                    ScopeDialog, "_choose_import_fields", return_value=(None, None)
+                ),
             ):
-                action.trigger()
-            self.assertEqual(panel._setup()["id"], other_id)
-            self.assertIsNone(panel.combos["candidate"].currentData())
-            with patch.object(QtWidgets.QInputDialog, "getItem") as choose_project:
-                action.trigger()
-                choose_project.assert_not_called()
-            self.assertEqual(panel._setup()["id"], other_id)
-            self.assertNotEqual(panel._setup()["id"], origin_id)
-            self.assertEqual(
-                panel.combos["candidate"].currentData(), str(chain["candidate"].id)
-            )
-            panel.refresh()
-            self.assertEqual(
-                panel._setup()["inputs"]["selections"]["candidate"]["job_id"],
-                str(chain["candidate"].id),
-            )
-            self.assertIs(workflow.main_dock.tabWidget.currentWidget(), panel)
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-            scripts = set()
-            groups = [conf.ALGORITHM_TREE]
-            while groups:
-                group = groups.pop()
-                groups.extend(group.groups)
-                scripts.update(
-                    entry.script.name
-                    for algorithm in group.algorithms
-                    for entry in algorithm.scripts
-                )
-            self.assertTrue(
-                {"ldn-planning-hotspots", "ldn-counterbalancing"} <= scripts
-            )
-            self.assertFalse(
+                dialog._import_regions()
+            self.assertEqual(len(dialog._regions), 4)
+
+    def test_scope_previews_show_admin_units_and_whole_area(self):
+        from qgis.gui import QgsMapCanvas
+
+        from LDMP.planning_regions import ScopePreview
+
+        geojson = {
+            "features": [
                 {
-                    "ldn-planning-arr",
-                    "ldn-planning-land-types",
-                    "ldn-planning-priority",
-                    "ldn-planning-selection",
-                    "ldn-planning-projection",
-                }
-                & scripts
-            )
-
-    def test_period_is_locked_to_band_metadata(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            self.create_arr(workflow)
-
-            self.assertEqual(panel.years["year_initial"].value(), 2000)
-            self.assertEqual(panel.years["year_final"].value(), 2015)
-            self.assertEqual(panel.years["year_initial"].text(), "2000")
-            self.assertEqual(panel.years["year_final"].text(), "2015")
-            self.assertEqual(panel.years["target_year"].text(), "2030")
-            self.assertEqual(panel.years["target_year"].value(), 2030)
-            self.assertFalse(panel.years["year_initial"].isEnabled())
-            self.assertFalse(panel.years["year_final"].isEnabled())
-            self.assertTrue(
-                panel.years["target_year"].isEnabled(),
-                (
-                    panel.scenario_group.isEnabled(),
-                    panel.input_context_group.isEnabled(),
-                    panel.context_group.isEnabled(),
-                ),
-            )
-            self.assertEqual(panel.years["target_year"].minimum(), 2016)
-
-            panel._inputs()["context"].update(year_initial=2005, year_final=2010)
-            panel.refresh()
-            context = panel._inputs()["context"]
-            self.assertEqual(
-                (context["year_initial"], context["year_final"]), (2000, 2015)
-            )
-            self.assertEqual(panel.years["target_year"].value(), 2030)
-
-            panel.years["target_year"].setValue(2040)
-            reporting_arr = self.create_arr(workflow, baseline="reporting")
-            self.assertEqual(
-                (
-                    panel.years["year_initial"].value(),
-                    panel.years["year_final"].value(),
-                ),
-                (2004, 2019),
-            )
-            self.assertEqual(panel.years["target_year"].value(), 2040)
-            workflow.select_baseline("baseline")
-            self.assertEqual(panel.years["year_initial"].value(), 2004)
-            self.assertEqual(panel.years["year_final"].value(), 2019)
-            self.assertIn("2000", panel.baseline_status.text())
-            self.assertFalse(hasattr(panel, "baseline_confirmation"))
-            params = panel._scenario_params()
-            self.assertEqual(
-                params["status_reporting_job_id"],
-                str(workflow.baselines["reporting"].id),
-            )
-            self.assertEqual(
-                params["status_baseline_job_id"], str(workflow.baselines["baseline"].id)
-            )
-            baseline_arr = self.create_arr(workflow)
-            workflow.select("arr", reporting_arr)
-            self.assertNotEqual(str(baseline_arr.id), str(reporting_arr.id))
-
-            reporting_id = str(workflow.baselines["reporting"].id)
-            reporting_band = panel._baseline_bands[f"{reporting_id}:1"]
-            reporting_band.band_info.metadata["year_final"] = 2045
-            panel.refresh()
-            self.assertEqual(panel.years["year_final"].value(), 2045)
-            self.assertEqual(panel.years["target_year"].value(), 2046)
-            self.assertEqual(panel.years["target_year"].minimum(), 2046)
-
-    def test_period_reads_status_metadata_and_spans_baseline_to_reporting(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            arr = self.create_arr(workflow, baseline="reporting")
-            bands = {
-                name: panel._baseline_bands[f"{workflow.baselines[name].id}:1"]
-                for name in ("baseline", "reporting")
-            }
-            bands["baseline"].band_info.metadata = {
-                "year_initial": 2001,
-                "year_final": 2015,
-            }
-            bands["reporting"].band_info.name = ld_config.SDG_STATUS_BAND_NAME
-            bands["reporting"].band_info.metadata = {
-                "baseline_year_initial": 2001,
-                "baseline_year_final": 2015,
-                "reporting_year_initial": 2008,
-                "reporting_year_final": 2023,
-            }
-            arr.params["status_type"] = "7class"
-            panel.refresh()
-            self.assertIsNone(panel._selected_baseline())
-            with self.assertRaisesRegex(ValueError, "baseline indicator"):
-                panel._scenario_params()
-            workflow.select_baseline("baseline")
-            context = panel._inputs()["context"]
-            self.assertEqual(
-                (context["year_initial"], context["year_final"]), (2001, 2023)
-            )
-            self.assertEqual(panel.years["year_final"].maximum(), 2023)
-            self.assertEqual(panel.years["year_final"].text(), "2023")
-            self.assertEqual(panel.years["target_year"].value(), 2030)
-            self.assertEqual(
-                panel._scenario_params()["status_reporting_type"], "7class"
-            )
-            bands["baseline"].band_info.metadata["year_final"] = 2014
-            with self.assertRaisesRegex(ValueError, "baseline period does not match"):
-                panel._scenario_params()
-
-    def test_recorded_recoded_baseline_is_selected_from_same_job(self):
-        with self.workflow() as workflow:
-            arr = self.create_arr(workflow, baseline="reporting")
-            panel = workflow.panel
-            source = panel._arr_source()
-            source.band_info.name = ld_config.SDG_STATUS_BAND_NAME
-            source.band_info.metadata = {
-                "baseline_year_initial": 2000,
-                "baseline_year_final": 2015,
-                "reporting_year_final": 2019,
-            }
-            arr.params["status_type"] = "7class"
-            baseline = SimpleNamespace(
-                job=source.job,
-                path=source.path,
-                band_index=2,
-                band_info=SimpleNamespace(
-                    name=ld_config.SDG_BAND_NAME,
-                    metadata={
-                        "period": "Baseline",
-                        "year_initial": 2000,
-                        "year_final": 2015,
+                    "properties": {"shapeID": "north"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]],
                     },
-                ),
-                get_name_info=lambda: "Recoded baseline",
-            )
-            bands = list(panel._baseline_bands.values()) + [baseline]
-            with patch("LDMP.ldn_planning_panel.baseline_bands", return_value=bands):
-                panel.refresh()
-                self.assertEqual(panel._selected_baseline().band_index, 2)
-                self.assertFalse(hasattr(panel, "baseline_confirmation"))
-                params = panel._scenario_params()
-                self.assertEqual(params["status_baseline_band_index"], 2)
-                self.assertEqual(params["status_reporting_type"], "7class")
-
-    def test_scenario_runs_with_status_input_and_matching_baseline(self):
+                }
+            ]
+        }
         with self.workflow() as workflow:
-            cols = np.ones((SIZE, 1)) * np.arange(SIZE)[None, :]
-            status_path = write_raster(
-                workflow.inputs / "status.tif",
-                [np.where(cols < 3, 1, np.where(cols < 4, 2, 4))],
-                gdal.GDT_Int16,
-            )
-            status = sdg_job(status_path, "SDG status", 2000, 2019)
-            band = status.results.get_bands()[0]
-            band.name = ld_config.SDG_STATUS_BAND_NAME
-            band.metadata = {
-                "baseline_year_initial": 2000,
-                "baseline_year_final": 2015,
-                "reporting_year_initial": 2004,
-                "reporting_year_final": 2019,
-            }
-            job_manager.write_job_metadata_file(status)
-            job_manager.import_job(status, job_manager.get_job_file_path(status))
-            workflow.baselines["status"] = status
-            arr = self.create_arr(workflow, baseline="status")
-            workflow.select_baseline("baseline")
-            scenario = workflow.run_step("scenario", lambda editor: None)
-            self.assertEqual(scenario.params["arr_job_id"], str(arr.id))
-            self.assertEqual(scenario.params["status_reporting_job_id"], str(status.id))
-            self.assertEqual(
-                scenario.params["status_baseline_job_id"],
-                str(workflow.baselines["baseline"].id),
-            )
-            self.assertEqual(scenario.params["status_reporting_type"], "7class")
-            bau = report(scenario)["bau"]
-            self.assertGreater(
-                bau["degraded_area_reporting_km2"], bau["degraded_area_baseline_km2"]
-            )
-            self.assertEqual((bau["year_initial"], bau["year_final"]), (2000, 2019))
-
-    def test_classification_baseline_does_not_request_an_earlier_period(self):
-        with self.workflow() as workflow:
-            arr = self.create_arr(workflow)
-            panel = workflow.panel
-            self.assertIsNone(panel.baseline_combo.currentData())
-            self.assertEqual(panel.baseline_status.text(), "Baseline period: 2000–2015")
-            params = panel._scenario_params()
-            self.assertEqual(params["arr_job_id"], str(arr.id))
-            self.assertIsNone(params["status_reporting_path"])
-            reopened = workflow.open_panel()
-            self.assertEqual(
-                reopened.baseline_status.text(), panel.baseline_status.text()
-            )
-
-    def test_missing_period_clears_old_years_and_manual_years_persist(self):
-        with self.workflow() as workflow:
-            self.create_arr(workflow)
-            panel = workflow.panel
-            panel.years["target_year"].setValue(2040)
-            source = panel._arr_source()
-            source.band_info.metadata.pop("year_initial")
-            panel.refresh()
-            self.assertIsNone(panel._inputs()["context"]["year_initial"])
-            self.assertIsNone(panel._inputs()["context"]["year_final"])
-            self.assertEqual(panel.years["target_year"].value(), 2040)
-            with self.assertRaisesRegex(
-                ValueError, "Configure all three planning years"
-            ):
-                panel._scenario_params()
-            panel.years["year_initial"].setValue(2001)
-            panel.years["year_final"].setValue(2015)
-            panel.refresh()
-            self.assertEqual(panel.years["year_initial"].value(), 2001)
-            self.assertEqual(panel.years["year_final"].value(), 2015)
-
-    def test_changed_arr_source_is_rejected(self):
-        with self.workflow() as workflow:
-            arr = self.create_arr(workflow)
-            panel = workflow.panel
-            self.assertTrue(arr.params["status_input_checksums"])
-            panel._scenario_params(check_files=True)
-            dataset = gdal.Open(str(panel._arr_source().path), gdal.GA_Update)
-            dataset.GetRasterBand(1).Fill(0)
-            dataset = None
-            with self.assertRaisesRegex(ValueError, "changed since classification"):
-                panel._scenario_params(check_files=True)
-
-    def test_jurisdiction_picker_supports_builtin_and_custom_boundaries(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            combo = panel.jurisdictions_combo
-
-            def choose(source):
-                index = combo.findData(source)
-                combo.setCurrentIndex(index)
-                combo.activated.emit(index)
-
-            with patch.object(QtWidgets.QFileDialog, "getOpenFileName") as browse:
-                choose("admin")
-                browse.assert_not_called()
-            self.assertEqual(panel._inputs()["context"]["jurisdictions"], "admin")
-
-            with patch.object(
-                QtWidgets.QFileDialog, "getOpenFileName", return_value=("", "")
-            ):
-                choose("file")
-            self.assertEqual(combo.currentData(), "admin")
-            self.assertEqual(panel._inputs()["context"]["jurisdictions"], "admin")
-
-            custom_path = workflow.inputs / "jurisdictions.geojson"
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(str(custom_path), ""),
-            ) as browse:
-                choose("file")
-                browse.assert_called_once()
-            context = panel._inputs()["context"]
-            self.assertEqual(context["jurisdictions"], "file")
-            self.assertEqual(context["jurisdictions_path"], str(custom_path))
-            self.assertIn(custom_path.name, combo.currentText())
-            self.assertEqual(combo.toolTip(), str(custom_path))
-
-            with patch.object(
-                QtWidgets.QFileDialog, "getOpenFileName", return_value=("", "")
-            ):
-                choose("file")
-            self.assertEqual(context["jurisdictions_path"], str(custom_path))
-            self.assertEqual(combo.currentData(), "file")
-
-            replacement = workflow.inputs / "replacement.geojson"
-            with patch.object(
-                QtWidgets.QFileDialog,
-                "getOpenFileName",
-                return_value=(str(replacement), ""),
-            ):
-                choose("file")
-            self.assertEqual(context["jurisdictions_path"], str(replacement))
-            self.assertIn(replacement.name, combo.currentText())
-
-            with patch.object(QtWidgets.QFileDialog, "getOpenFileName") as browse:
-                panel = workflow.open_panel()
-                browse.assert_not_called()
-            combo = panel.jurisdictions_combo
-            self.assertEqual(combo.currentData(), "file")
-            self.assertIn(replacement.name, combo.currentText())
-            self.assertEqual(combo.toolTip(), str(replacement))
-            choose("none")
-            self.assertEqual(panel._inputs()["context"]["jurisdictions"], "none")
-
-    def test_full_chain_populates_dropdowns_and_consistent_reports(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            for key in PANEL_KEYS:
-                self.assertEqual(self.combo_jobs(workflow, key), [])
-                self.assertEqual(panel.status_labels[key].text(), "No result selected.")
-            self.assertEqual(
-                {
-                    panel.baseline_combo.itemData(index)
-                    for index in range(1, panel.baseline_combo.count())
-                },
-                {f"{job.id}:1" for job in workflow.baselines.values()},
-            )
-
-            chain = self.build_chain(workflow)
-            for key, job in chain.items():
-                self.assertEqual(self.combo_jobs(workflow, key), [str(job.id)])
+            canvas = QgsMapCanvas()
+            self.addCleanup(canvas.deleteLater)
+            preview = ScopePreview(canvas)
+            with patch("LDMP.download.download_boundary_geojson", return_value=geojson):
                 self.assertTrue(
-                    panel.step_buttons[key]
-                    .text()
-                    .startswith("Run" if key == "scenario" else "Revise"),
-                    key,
+                    preview.show(
+                        [
+                            {
+                                "source": "admin",
+                                "country": "KEN",
+                                "key_field": "shapeID",
+                                "key": "north",
+                            }
+                        ]
+                    )
                 )
-                for suffix in (".xlsx", ".json"):
-                    self.assertTrue(report_files(job, suffix), f"{key}{suffix}")
-                details = workflow.summary(key)
-                self.assertTrue(details, key)
-                self.assertNotIn("details are not available", details, key)
-            incomplete = SimpleNamespace(
-                results=SimpleNamespace(
-                    data={
-                        "report": {
-                            "arr": {},
-                            "land_types": {},
-                            "projection": {"year_final": 2015},
-                        }
+            self.assertEqual(len(preview._bands), 1)
+            preview.clear()
+
+            iface = Mock()
+            iface.mapCanvas.return_value = canvas
+            with patch("qgis.utils.iface", iface):
+                workflow.panel._preview_scope(
+                    {
+                        "scope": {
+                            "region_ids": [],
+                            "land_types": None,
+                            "land_cover_classes": None,
+                            "land_cover_layer_id": None,
+                        },
+                        "arr_classes": [1],
                     }
                 )
-            )
-            with patch(
-                "LDMP.ldn_planning_panel.job_manager.ensure_results_loaded",
-                return_value=True,
-            ):
-                arr_details = panel._result_metrics("arr", incomplete)
-                land_type_details = panel._result_metrics("land_types", incomplete)
-                scenario_details = panel._result_metrics("scenario", incomplete)
-            self.assertIn("Avoid: Not available", arr_details)
-            self.assertIn("Land types: Not available", land_type_details)
-            self.assertIn("Projection year: Not available", scenario_details)
-            self.assertNotIn("Avoid: 0.00", arr_details)
-            self.assertNotIn(
-                "Summary...",
-                [button.text() for button in panel.findChildren(QtWidgets.QPushButton)],
-            )
+                workflow.panel._scope_preview_finished(None, 1234.5)
+            info = iface.messageBar.return_value.pushInfo.call_args.args[1]
+            self.assertIn(QtCore.QLocale().toString(1234.5, "f", 2), info)
+            self.assertEqual(len(workflow.panel._scope_preview._bands), 1)
+            warnings = [
+                str(call.args[1])
+                for call in iface.messageBar.return_value.pushWarning.call_args_list
+            ]
+            self.assertFalse(any("could not be displayed" in text for text in warnings))
+            workflow.panel._scope_preview.clear()
 
-            arr = report(chain["arr"])["arr"]
-            land_types = report(chain["land_types"])["land_types"]
-            priority = report(chain["priority"])
-            candidate = report(chain["candidate"])
-            scenario = report(chain["scenario"])
-            total = arr["total_km2"]
-            self.assertAlmostEqual(
-                arr["avoid_km2"] + arr["reduce_km2"] + arr["reverse_km2"], total
-            )
-            self.assertEqual(
-                {int(code): count for code, count in arr["reason_counts"].items()},
-                {1: 30, 4: 35, 32: 35},
-            )
-            self.assertEqual(
-                [row["label"] for row in land_types["land_types"]],
-                ["1_1", "1_2", "2_1", "2_2"],
-            )
-            self.assertEqual(
-                [row["pixels"] for row in land_types["land_types"]], [25] * 4
-            )
-            self.assertAlmostEqual(land_types["total_area_km2"], total)
+    def test_country_scope_loads_setup_admin_units_and_stages_changes(self):
+        from LDMP.ldn_plan_editor import PlanRowDialog, ScopeDialog
 
-            classes = priority["summary"]["classes"]
-            for name in CLASSES:
-                self.assertAlmostEqual(
-                    classes[name]["scored_area_km2"], arr[f"{name}_km2"]
-                )
-                self.assertEqual(classes[name]["coverage_fraction"], 1.0)
-            self.assertEqual(
-                {row["name"] for row in priority["summary"]["by_land_type"]},
-                {"1_1", "1_2", "2_1", "2_2"},
-            )
-            self.assertEqual(
-                priority["parameters"]["land_type_job_id"], str(chain["land_types"].id)
-            )
-            self.assertEqual(
-                priority["summary"]["provenance"]["arr_sha256"],
-                file_checksum(job_raster_path(chain["arr"])[0]),
-            )
-
-            selections = candidate["summary"]["selections"]
-            self.assertAlmostEqual(
-                selections["avoid"]["selected_area_km2"], arr["avoid_km2"]
-            )
-            self.assertLessEqual(selections["reverse"]["selected_area_km2"], 5)
-            self.assertAlmostEqual(
-                selections["reverse"]["selected_area_km2"]
-                + selections["reverse"]["unspent_area_km2"],
-                5,
-            )
-            self.assertEqual(
-                candidate["summary"]["mask_sha256"],
-                file_checksum(job_raster_path(chain["candidate"])[0]),
-            )
-            self.assertEqual(
-                candidate["summary"]["score_sha256"],
-                file_checksum(job_raster_path(chain["priority"])[0]),
-            )
-
-            bau = scenario["bau"]
-            self.assertAlmostEqual(bau["total_area_km2"], total)
-            self.assertAlmostEqual(
-                bau["degraded_area_baseline_km2"], arr["reverse_km2"]
-            )
-            self.assertAlmostEqual(
-                sum(row["total_area_km2"] for row in bau["land_types_bau"]), total
-            )
-            targets = chain["scenario"].params["targets"]
-            self.assertEqual(len(targets), 1)
-            self.assertEqual(targets[0]["intervention"], "reverse")
-            self.assertTrue(targets[0].get("priority_selection_mask_path"))
-            per_target = {
-                row["intervention"]: row for row in scenario["scenario"]["per_target"]
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            editor = panel.scenario_editor
+            panel._setup()["inputs"]["area"]["admin_country"] = "KEN"
+            panel._restore_editor(panel._inputs())
+            geojson = {
+                "features": [
+                    {"properties": {"shapeID": "north", "shapeName": "North"}},
+                    {"properties": {"shapeID": "south", "shapeName": "South"}},
+                ]
             }
-            self.assertEqual(set(per_target), {"reverse"})
-            self.assertAlmostEqual(
-                per_target["reverse"]["area_treated_km2"],
-                selections["reverse"]["selected_area_km2"],
-            )
-            self.assertAlmostEqual(
-                per_target["reverse"]["gains_km2"],
-                0.5 * selections["reverse"]["selected_area_km2"],
-            )
-            self.assertAlmostEqual(
-                scenario["scenario"]["total_avoided_losses_km2"],
-                0,
-            )
-            projection = scenario["projection"]
-            self.assertIn("Projection year: 2030", workflow.summary("scenario"))
-            self.assertAlmostEqual(
-                projection["scenario_contribution_km2"],
-                projection["scenario_gains_km2"]
-                + projection["scenario_avoided_losses_km2"],
-            )
-            self.assertEqual(workflow.warnings, [])
+            before = editor.draft_values()
+            saved = workflow.settings.value("trends_earth/ldn_planning_setups")
 
-    def test_rerunning_an_input_flags_and_clears_downstream_results(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            arr = self.create_arr(workflow, threshold=0.3)
-            self.assertEqual(
-                self.combo_jobs(workflow, "arr"), [str(chain["arr"].id), str(arr.id)]
-            )
-            self.assertEqual(workflow.panel.combos["arr"].currentData(), str(arr.id))
-            self.expect_states(
-                workflow,
-                arr="match",
-                land_types="match",
-                priority="stale",
-                candidate="stale",
-                scenario="match",
-            )
-
-            workflow.select("arr", arr)
-            texts = self.expect_states(
-                workflow,
-                arr="match",
-                land_types="match",
-                priority="stale",
-                candidate="stale",
-                scenario="match",
-            )
-            self.assertIn("different arr dataset", texts["priority"])
-            self.assertIn("priority layers need updating", texts["candidate"])
-            self.assertIn("Needs attention", workflow.panel.scenario_group.title())
-            self.assertIn(
-                "update the priority selection", workflow.panel.readiness_label.text()
-            )
-
-            priority = self.prioritize(workflow, arr, chain["land_types"], False)
-            self.assertEqual(priority.params["arr_job_id"], str(arr.id))
-            workflow.select("priority", priority)
-            texts = self.expect_states(
-                workflow,
-                **dict.fromkeys(PANEL_KEYS[:3], "match"),
-                candidate="stale",
-                scenario="match",
-            )
-            self.assertIn("different priority layers", texts["candidate"])
-
-            candidate = self.select_candidates(workflow, priority)
-            self.assertEqual(
-                candidate.params["selections"], chain["candidate"].params["selections"]
-            )
-            self.assertEqual(candidate.params["priority_job_id"], str(priority.id))
-            workflow.select("candidate", candidate)
-            self.expect_states(workflow, **ALL_MATCH)
-
-            scenario = self.build_scenario(
-                workflow, arr, chain["land_types"], candidate, "baseline"
-            )
-            workflow.select("scenario", scenario)
-            self.expect_states(workflow, **ALL_MATCH)
-            self.assertEqual(
-                report(scenario)["scenario"]["per_target"][0]["area_treated_km2"],
-                report(chain["scenario"])["scenario"]["per_target"][0][
-                    "area_treated_km2"
-                ],
-            )
-
-            # Updating land types affects every result that recorded them.
-            land_types = self.define_land_types(workflow, workflow.land_cover)
-            workflow.select("land_types", land_types)
-            self.expect_states(
-                workflow,
-                arr="match",
-                land_types="match",
-                priority="stale",
-                candidate="stale",
-                scenario="match",
-            )
-
-    def test_selection_changes_are_verified_dynamically(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-
-            workflow.select_baseline("alternate")
-            self.expect_states(workflow, **ALL_MATCH)
-            self.assertEqual(panel.status_labels["scenario"].text(), "Completed run")
-            workflow.select_baseline("baseline")
-            self.expect_states(workflow, **ALL_MATCH)
-
-            panel.combos["land_types"].setCurrentIndex(0)
-            texts = self.expect_states(
-                workflow,
-                arr="match",
-                priority="unknown",
-                candidate="unknown",
-                scenario="match",
-            )
-            self.assertIn("Select land_types", texts["priority"])
-            self.assertIn("not verified", texts["candidate"])
-            workflow.select("land_types", chain["land_types"])
-            self.expect_states(workflow, **ALL_MATCH)
-
-            # Selecting an older result upstream marks the later ones as stale.
-            other = self.create_arr(workflow, baseline="alternate")
-            workflow.select("arr", other)
-            self.assertEqual(workflow.states()["priority"], "stale")
-            workflow.select("arr", chain["arr"])
-            self.expect_states(workflow, **ALL_MATCH)
-
-            # The selections persist with the project when the panel is reopened.
-            reopened = workflow.open_panel()
-            self.assertEqual(
-                {
-                    key: reopened.status_icons[key].property("lineage_state")
-                    for key in PANEL_KEYS
-                },
-                ALL_MATCH,
-            )
-            panel = reopened
-
-            job_manager.delete_job(chain["candidate"])
-            QtWidgets.QApplication.processEvents()
-            combo = panel.combos["candidate"]
-            self.assertTrue(combo.currentText().startswith("Unavailable"))
-            texts = self.expect_states(
-                workflow,
-                **dict.fromkeys(PANEL_KEYS[:3], "match"),
-                candidate="unknown",
-                scenario="match",
-            )
-            self.assertIn("restore it or choose another", texts["candidate"])
-            self.assertIn("available priority selection", panel.readiness_label.text())
-            panel.step_buttons["scenario"].click()
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(workflow.exceptions, [])
-            self.assertIn("available priority selection", workflow.errors[-1])
-
-    def test_area_change_blocks_runs_until_adopted_then_flags_results(self):
-        with self.workflow() as workflow:
-            chain = self.build_chain(workflow)
-            panel = workflow.panel
-            self.assertEqual(panel.status_labels["arr"].text(), "Analysis area matches")
-            submitted = len(workflow.submitted)
-
-            workflow.set_area(workflow.other_aoi_path)
-            panel.refresh()
-            self.assertIn("differs from setup area", panel.area_label.text())
-            for key in PANEL_KEYS:
-                panel.step_buttons[key].click()
-                QtWidgets.QApplication.processEvents()
-                self.assertIn("Different setup area", workflow.warnings.pop())
-            self.assertEqual(workflow.exceptions, [])
-            self.assertEqual(len(workflow.submitted), submitted)
-
-            panel._adopt_area()
-            texts = self.expect_states(
-                workflow, **dict.fromkeys(PANEL_KEYS[:4], "stale"), scenario="match"
-            )
-            self.assertIn("setup area changed", texts["arr"])
-            self.assertIn("setup area changed", panel.baseline_status.text())
-
-            # Reselecting a result made for the old area keeps it flagged.
-            panel.combos["arr"].setCurrentIndex(0)
-            workflow.select("arr", chain["arr"])
-            self.assertIn("different setup area", panel.status_labels["arr"].text())
-            self.assertEqual(workflow.states()["arr"], "stale")
-
-            arr = self.create_arr(workflow)
-            workflow.select("arr", arr)
-            self.assertEqual(workflow.states()["arr"], "match")
-            self.assertLess(
-                report(arr)["arr"]["total_km2"],
-                report(chain["arr"])["arr"]["total_km2"],
-            )
-
-    def test_dropdowns_reload_for_datasets_created_elsewhere(self):
-        with self.workflow() as workflow:
-            panel = workflow.panel
-            path = write_raster(
-                workflow.inputs / "imported.tif",
-                [np.full((SIZE, SIZE), -1)],
-                gdal.GDT_Int16,
-            )
-            job = sdg_job(path, "SDG imported", 2001, 2016)
-            job_manager.write_job_metadata_file(job)
-            job_manager.import_job(job, job_manager.get_job_file_path(job))
-            QtWidgets.QApplication.processEvents()
-            self.assertGreaterEqual(panel.baseline_combo.findData(f"{job.id}:1"), 0)
-            workflow.baselines["imported"] = job
-
-            # An external import/run still refreshes the embedded tab.
-            from LDMP.ldn_planning_actions import arr_factory, launch_calculate_dialog
-
-            def action(dialog):
-                select_job_band(dialog.combo_status, job.id, dialog, "status")
-
-            workflow.dialog_actions.append(action)
-            launch_calculate_dialog(workflow.main_dock, arr_factory)
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(workflow.exceptions, [])
-            arr = workflow.submitted[-1]
-            self.assertEqual(self.combo_jobs(workflow, "arr"), [str(arr.id)])
-            workflow.select("arr", arr)
-            self.assertEqual(workflow.states()["arr"], "match")
-            self.assertAlmostEqual(
-                report(arr)["arr"]["reverse_km2"], report(arr)["arr"]["total_km2"]
-            )
-
-    def test_hotspots_report_matches_baseline(self):
-        with self.workflow() as workflow:
-            from LDMP.ldn_planning_actions import launch_calculate_dialog
-
-            def action(dialog):
-                select_job_band(
-                    dialog.combo_status,
-                    workflow.baselines["baseline"].id,
-                    dialog,
-                    "status",
+            def choose_scope(dialog):
+                self.assertEqual(dialog._region_table.rowCount(), 2)
+                dialog._region_table.item(0, 0).setCheckState(
+                    QtCore.Qt.CheckState.Checked
                 )
-                dialog.rb_zones_grid.setChecked(True)
-                dialog.spin_grid_km.setValue(5)
+                dialog.accept()
+                return dialog.result()
 
-            workflow.dialog_actions.append(action)
-            launch_calculate_dialog(
-                workflow.main_dock,
-                lambda: (DlgCalculateLDNPlanningHotspots, "ldn-planning-hotspots"),
+            with (
+                patch(
+                    "LDMP.download.download_boundary_geojson", return_value=geojson
+                ) as fetch,
+                patch.object(ScopeDialog, "open", new=choose_scope),
+            ):
+                row_dialog = PlanRowDialog(
+                    editor, "intervention", editor._intervention_rows[0]
+                )
+                row_dialog._edit_scope()
+                self.assertEqual(len(row_dialog._regions), 2)
+                self.assertEqual(len(row_dialog._scope["region_ids"]), 1)
+                row_dialog._edit_scope()
+                fetch.assert_called_once_with("KEN", admin_level=1, shape_id=None)
+                row_dialog.reject()
+                row_dialog.deleteLater()
+                self.assertEqual(editor.draft_values(), before)
+                self.assertEqual(
+                    workflow.settings.value("trends_earth/ldn_planning_setups"), saved
+                )
+
+                submit_plan_row(
+                    editor, "intervention", lambda dialog: dialog._edit_scope(), "avoid"
+                )
+                self.assertEqual(len(editor.draft_values()["regions"]), 2)
+                self.assertEqual(
+                    len(editor.draft_values()["interventions"][0]["region_ids"]), 1
+                )
+
+            restored = workflow.open_panel()
+            self.assertEqual(
+                restored.scenario_editor.draft_values()["interventions"],
+                editor.draft_values()["interventions"],
             )
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-            job = workflow.submitted[-1]
-            self.assertEqual(job.status, te_jobs.JobStatus.GENERATED_LOCALLY)
-            hotspots = report(job)["hotspots"]
-            self.assertEqual(hotspots["n_zones"], 9)
-            self.assertEqual(hotspots["status_type"], "3class")
-            # Only the western column of the 3 x 3 grid contains degraded land.
-            self.assertEqual(set(hotspots["top10_zone_fids"][:3]), {1, 4, 7})
-            self.assertGreater(hotspots["mean_degraded_fraction"], 0)
-            self.assertLess(hotspots["mean_degraded_fraction"], 0.3)
-            for suffix in (".xlsx", ".json", ".gpkg"):
-                self.assertTrue(report_files(job, suffix), suffix)
+            failing = ScopeDialog(
+                None,
+                {},
+                {},
+                {},
+                {},
+                None,
+                Mock(side_effect=OSError("Network unavailable")),
+            )
+            self.assertIn("Network unavailable", failing._region_status.text())
+            failing.deleteLater()
 
-    def test_arr_completion_selects_its_originating_setup(self):
+    def test_row_add_edit_cancel_validation_and_delete_actions(self):
+        from LDMP.ldn_plan_editor import PlanRowDialog
+
         with self.workflow() as workflow:
-            tasks = []
+            editor = workflow.panel.scenario_editor
+            before = editor.draft_values()
+            changed = Mock()
+            editor.changed.connect(changed)
+
+            def cancel(dialog):
+                dialog.name_edit.setText("Not saved")
+                dialog._regions["discard"] = {"name": "Not saved"}
+                dialog.reject()
+                return dialog.result()
+
+            with patch.object(PlanRowDialog, "open", new=cancel):
+                editor.interventions.cellWidget(3, 0).click()
+                editor.interventions.cellWidget(0, 2).findChild(
+                    QtWidgets.QToolButton, "editRowButton"
+                ).click()
+            self.assertEqual(editor.draft_values(), before)
+            changed.assert_not_called()
+
+            def configure_goal(dialog):
+                dialog.name_edit.setText("Restoration")
+                dialog.unit.setCurrentIndex(dialog.unit.findData("custom"))
+                self.assertFalse(dialog.conversion.isHidden())
+                dialog.accept()
+                self.assertEqual(dialog.result(), QtWidgets.QDialog.DialogCode.Rejected)
+                self.assertIn("positive", dialog.error.text())
+                dialog.conversion.setValue(50)
+
+            submit_plan_row(editor, "goal", configure_goal)
+            self.assertEqual(changed.call_count, 1)
+            identifier = editor.draft_values()["goals"][0]["id"]
+            submit_plan_row(
+                editor,
+                "goal",
+                lambda dialog: dialog.name_edit.setText("Renamed"),
+                identifier,
+            )
+            self.assertEqual(editor.draft_values()["goals"][0]["id"], identifier)
+            editor.interventions.cellWidget(2, 2).findChild(
+                QtWidgets.QToolButton, "deleteRowButton"
+            ).click()
+            self.assertIn("Renamed", workflow.warnings[-1])
+            self.assertEqual(len(editor.draft_values()["interventions"]), 3)
+
+            editor.interventions.cellWidget(0, 2).findChild(
+                QtWidgets.QToolButton, "deleteRowButton"
+            ).click()
+            self.assertEqual(
+                [row["id"] for row in editor.draft_values()["interventions"]],
+                ["reduce", "reverse"],
+            )
+            workflow.panel.scenario_editor.preview_requested.disconnect(
+                workflow.panel._preview_scope
+            )
+            previews = []
+            editor.preview_requested.connect(previews.append)
+            editor.interventions.cellWidget(1, 2).findChild(
+                QtWidgets.QToolButton, "scopePreviewButton"
+            ).click()
+            self.assertEqual(previews[-1]["arr_classes"], [3])
+            self.assertEqual(previews[-1]["row"], 1)
+            submit_plan_row(
+                editor,
+                "intervention",
+                lambda dialog: dialog.name_edit.setText("Restoration intervention"),
+                "reverse",
+            )
+            self.assertIn("Restoration intervention", editor.goals.item(0, 0).toolTip())
+            draft = editor.draft_values()
+            editor.restore(draft)
+            self.assertEqual(editor.draft_values(), draft)
+
+            editor.goals.cellWidget(0, 2).findChild(
+                QtWidgets.QToolButton, "deleteRowButton"
+            ).click()
+            self.assertEqual(editor.draft_values()["goals"], [])
+            self.assertEqual(editor.goals.rowCount(), 1)
+            self.assertIsNotNone(editor.goals.cellWidget(0, 0))
+
+    def test_modal_drawing_does_not_cancel_the_row_edit(self):
+        from LDMP.ldn_plan_editor import PlanRowDialog, ScopeDialog
+
+        with self.workflow() as workflow:
+            editor = workflow.panel.scenario_editor
+            before = editor.draft_values()
+            pending = []
+
+            def capture(dialog, finished):
+                dialog.hide()
+                pending.append(
+                    lambda: (
+                        dialog.show(),
+                        finished("drawn", {"name": "Drawn area"}),
+                    )
+                )
+
+            with patch.object(editor, "_capture_polygon", side_effect=capture):
+                editor._edit_row("intervention", "reverse")
+                row_dialog = editor.findChild(PlanRowDialog)
+                row_dialog.name_edit.setText("Drawn intervention")
+                row_dialog._edit_scope()
+                scope_dialog = row_dialog.findChild(ScopeDialog)
+                scope_dialog._start_drawing()
+                QtWidgets.QApplication.processEvents()
+                self.assertFalse(row_dialog.isVisible())
+                self.assertFalse(scope_dialog.isVisible())
+                self.assertEqual(editor.draft_values(), before)
+                pending.pop()()
+                self.assertTrue(scope_dialog.isVisible())
+                scope_dialog.accept()
+                self.assertTrue(row_dialog.isVisible())
+                self.assertEqual(editor.draft_values(), before)
+                row_dialog.buttons.button(
+                    QtWidgets.QDialogButtonBox.StandardButton.Save
+                ).click()
+                updated = editor.draft_values()
+                self.assertEqual(
+                    updated["interventions"][2]["name"], "Drawn intervention"
+                )
+                self.assertEqual(updated["interventions"][2]["region_ids"], ["drawn"])
+                self.assertIn("drawn", updated["regions"])
+
+    def test_summary_tables_fit_480_pixel_editor(self):
+        from qgis.PyQt import QtGui
+
+        from LDMP.ldn_plan_editor import LDNPlanEditor, PlanRowDialog
+
+        with self.workflow():
+            editor = LDNPlanEditor()
+            self.addCleanup(editor.deleteLater)
+            editor._regions = {
+                str(index): {"name": f"Long administrative district name {index}"}
+                for index in range(20)
+            }
+
+            def configure_goal(dialog):
+                dialog.name_edit.setText("A long restoration goal name " * 4)
+                dialog.amount.setValue(25)
+                dialog._scope["region_ids"] = list(editor._regions)
+
+            submit_plan_row(editor, "goal", configure_goal)
+            editor.resize(480, 900)
+            editor.show()
+            for background, text in (("#ffffff", "#000000"), ("#252525", "#ffffff")):
+                palette = editor.palette()
+                palette.setColor(
+                    QtGui.QPalette.ColorRole.Base, QtGui.QColor(background)
+                )
+                palette.setColor(QtGui.QPalette.ColorRole.Text, QtGui.QColor(text))
+                editor.setPalette(palette)
+                QtWidgets.QApplication.processEvents()
+                self.assertLessEqual(editor.width(), 480)
+                for table in (editor.interventions, editor.goals):
+                    self.assertEqual(table.horizontalScrollBar().maximum(), 0)
+                    for row in range(table.rowCount() - 1):
+                        actions = table.cellWidget(row, 2)
+                        for button in actions.findChildren(QtWidgets.QToolButton):
+                            self.assertTrue(actions.rect().contains(button.geometry()))
+                            self.assertFalse(button.icon().isNull())
+                            self.assertTrue(button.accessibleName())
+                        action_rect = table.visualRect(table.model().index(row, 2))
+                        self.assertLessEqual(
+                            action_rect.right(), table.viewport().width()
+                        )
+            self.assertIn("(+18 more)", editor.goals.item(0, 1).text())
+            self.assertIn("district name 19", editor.goals.item(0, 1).toolTip())
+            dialog = PlanRowDialog(editor, "intervention", editor._intervention_rows[0])
+            dialog.resize(540, 480)
+            dialog.show()
+            QtWidgets.QApplication.processEvents()
+            self.assertLessEqual(dialog.height(), 480)
+            self.assertLessEqual(dialog.minimumSizeHint().height(), 480)
+            dialog.deleteLater()
+
+    def test_panel_replaces_pixel_selection_and_spatial_targets_with_goals(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            self.assertEqual(
+                set(panel.section_groups) - {"results"},
+                {"prepare", "ranking", "goals", "scenario"},
+            )
+            self.assertNotIn("candidate", panel.combos)
+            self.assertEqual(panel.scenario_editor.interventions.rowCount(), 4)
+            self.assertEqual(panel.scenario_editor.goals.rowCount(), 1)
+            self.assertEqual(panel.scenario_editor.draft_values()["goals"], [])
+
+            def configure_goal(dialog):
+                dialog.name_edit.setText("Restoration")
+                dialog.amount.setValue(2)
+                dialog.unit.setCurrentIndex(dialog.unit.findData("custom"))
+                dialog.conversion.setValue(50)
+
+            submit_plan_row(panel.scenario_editor, "goal", configure_goal)
+            draft = panel.scenario_editor.draft_values()
+            self.assertEqual(draft["goals"][0]["hectares_per_unit"], 50)
+            self.assertEqual(draft["optimization_settings"]["objective"], "min_cost")
+            self.assertEqual(draft["optimization_settings"]["compactness"], "standard")
+            self.assertAlmostEqual(
+                draft["optimization_settings"]["compactness_mip_gap"], 0.02
+            )
+
+            draft["optimization_settings"].update(
+                compactness="strong",
+                compactness_time_limit_seconds=90,
+                compactness_mip_gap=0.05,
+                compactness_max_candidates=1000,
+            )
+            panel.scenario_editor.restore(draft)
+            self.assertTrue(panel.scenario_editor.compactness_weight.isEnabled())
+            settings = panel.scenario_editor.draft_values()["optimization_settings"]
+            self.assertEqual(settings["compactness"], "strong")
+            self.assertEqual(settings["compactness_time_limit_seconds"], 90)
+            self.assertAlmostEqual(settings["compactness_mip_gap"], 0.05)
+            # Settings without a widget survive editing.
+            self.assertEqual(settings["compactness_max_candidates"], 1000)
+
+            panel.scenario_editor.set_scope_choices(
+                selected="missing-job:1",
+                selected_legend={"2": "Forest"},
+            )
+            self.assertEqual(
+                panel.scenario_editor._land_cover_classes["missing-job:1"],
+                {2: "Forest"},
+            )
+            self.assertEqual(
+                panel.scenario_editor._scope_land_cover_value()["class_legend"],
+                {"2": "Forest"},
+            )
+
+    def test_panel_runs_optimized_allocation_and_bau_evaluation(self):
+        from importlib.util import find_spec
+
+        if find_spec("te_algorithms.gdal.land_deg.ldn_optimization") is None:
+            self.skipTest(
+                "The installed te_algorithms package does not include LDN optimization yet."
+            )
+        with self.workflow() as workflow:
 
             def configure_arr(dialog):
                 select_job_band(
@@ -2163,35 +1266,94 @@ class LDNPlanningIntegrationTests(unittest.TestCase):
                     dialog,
                     "status",
                 )
-                dialog.chk_use_risk.setChecked(True)
-                dialog._risk_path = str(workflow.risk)
-                dialog.spin_risk_threshold.setValue(0.5)
 
-            with patch.object(job_manager.tm, "addTask", side_effect=tasks.append):
-                workflow.dialog_actions.append(configure_arr)
-                workflow.panel.step_buttons["arr"].click()
-                QtWidgets.QApplication.processEvents()
-                job = workflow.submitted[-1]
-                self.assertEqual(
-                    workflow.panel.status_labels["arr"].text(),
-                    f"Result processing: {job.task_name}",
+            workflow.dialog_actions.append(configure_arr)
+            workflow.panel.step_buttons["arr"].click()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(workflow.exceptions + workflow.errors, [])
+            arr_job = workflow.submitted[-1]
+            self.assertEqual(arr_job.status, te_jobs.JobStatus.GENERATED_LOCALLY)
+            workflow.select_baseline("baseline")
+            workflow.panel.years["target_year"].setValue(2030)
+
+            editor = workflow.panel.scenario_editor
+            jurisdiction_path = workflow.inputs / "planning_jurisdictions.geojson"
+            jurisdiction_path.write_text(
+                json.dumps(
+                    {
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "type": "Feature",
+                                "properties": {"code": "west", "name": "West"},
+                                "geometry": {
+                                    "type": "Polygon",
+                                    "coordinates": [
+                                        [
+                                            [0, 0.9],
+                                            [0.05, 0.9],
+                                            [0.05, 1],
+                                            [0, 1],
+                                            [0, 0.9],
+                                        ]
+                                    ],
+                                },
+                            }
+                        ],
+                    }
                 )
-                self.assertEqual(len(tasks), 1)
-                originating_setup = workflow.panel._setup()["id"]
-                workflow.panel._new_setup()
-                self.assertTrue(workflow.panel.step_buttons["arr"].isEnabled())
-                self.assertNotIn(
-                    "processing", workflow.panel.status_labels["arr"].text()
-                )
-
-                tasks[0].finished(tasks[0].run())
-                QtWidgets.QApplication.processEvents()
-
-            self.assertIsNone(workflow.panel.combos["arr"].currentData())
-            workflow.panel.setup_combo.setCurrentIndex(
-                workflow.panel.setup_combo.findData(originating_setup)
             )
-            self.assertEqual(workflow.panel.combos["arr"].currentData(), str(job.id))
+            from qgis.core import QgsVectorLayer
+
+            from LDMP.planning_regions import jurisdiction_regions_from_layer
+
+            jurisdiction_layer = QgsVectorLayer(
+                str(jurisdiction_path), "Test jurisdictions", "ogr"
+            )
+            regions = jurisdiction_regions_from_layer(
+                jurisdiction_layer, jurisdiction_path, "code", "name"
+            )
+            editor._add_regions(regions)
+            region_id = next(iter(regions))
+            scope = {
+                "region_ids": [region_id],
+                "land_types": None,
+                "land_cover_classes": None,
+                "land_cover_layer_id": None,
+            }
+
+            def configure_scope(dialog):
+                dialog._scope = copy.deepcopy(scope)
+
+            submit_plan_row(editor, "intervention", configure_scope, "reverse")
+
+            def configure_goal(dialog):
+                dialog.name_edit.setText("Restore degraded land")
+                dialog.amount.setValue(0.1)
+                dialog._scope = copy.deepcopy(scope)
+
+            submit_plan_row(editor, "goal", configure_goal)
+            workflow.panel.setup_name_edit.setText("Optimized test plan")
+            run_params = workflow.panel._scenario_params(check_files=True)
+            self.assertEqual(len(run_params["region_source_paths"]), 1)
+            self.assertIn("region_source_0", run_params["input_checksums"])
+            workflow.panel.step_buttons["scenario"].click()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(workflow.exceptions + workflow.errors, [])
+
+            plan = workflow.submitted[-1]
+            self.assertEqual(plan.status, te_jobs.JobStatus.GENERATED_LOCALLY)
+            self.assertEqual(plan.results.name, "ldn-planning-plan")
+            report_data = plan.results.data["report"]
+            self.assertIn("optimization", report_data)
+            self.assertIn("projection", report_data)
             self.assertEqual(
-                workflow.panel.status_labels["arr"].text(), "Analysis area matches"
+                report_data["optimization"]["scope_labels"]["goals"][
+                    run_params["goals"][0]["id"]
+                ]["applies_to"]["summary"],
+                "West",
             )
+            self.assertTrue(Path(plan.results.uri.uri).is_file())
+            workflow.panel._setup()["comparison_job_id"] = str(plan.id)
+            comparison_params = workflow.panel._scenario_params(check_files=False)
+            self.assertEqual(comparison_params["comparison"]["job_id"], str(plan.id))

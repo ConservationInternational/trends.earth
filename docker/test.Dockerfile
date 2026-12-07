@@ -8,7 +8,7 @@ ENV PIP_BREAK_SYSTEM_PACKAGES=1 \
     PIP_NO_CACHE_DIR=1
 
 RUN set -eux; \
-    missing=""; \
+    missing="python3-scipy"; \
     command -v git >/dev/null 2>&1 || missing="$missing git"; \
     command -v unbuffer >/dev/null 2>&1 || missing="$missing expect"; \
     command -v pip3 >/dev/null 2>&1 || missing="$missing python3-pip"; \
@@ -25,5 +25,5 @@ RUN python3 -m pip install --ignore-installed --upgrade pip setuptools packaging
 
 COPY requirements-testing.txt /tmp/requirements-testing.txt
 RUN python3 -m pip install --ignore-installed blinker \
-        -r /tmp/requirements-testing.txt pytest python-dotenv coverage \
+    && python3 -m pip install -r /tmp/requirements-testing.txt pytest python-dotenv coverage \
     && rm /tmp/requirements-testing.txt

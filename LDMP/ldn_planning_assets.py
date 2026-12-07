@@ -341,10 +341,11 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
         self.resize(620, 420)
 
     def _browse(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        from .ldn_planning_actions import choose_input_files
+
+        path = choose_input_files(
             self,
             self.tr("Prioritization input"),
-            "",
             self.tr("Spatial files (*.tif *.tiff *.vrt *.gpkg *.geojson *.shp)"),
         )
         if not path:

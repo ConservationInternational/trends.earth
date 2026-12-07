@@ -24,18 +24,15 @@ import numpy as np
 from osgeo import gdal
 from qgis.core import (
     Qgis,
-    QgsCategorizedSymbolRenderer,
     QgsColorRampShader,
     QgsDefaultValue,
     QgsEditFormConfig,
-    QgsFillSymbol,
     QgsProcessingFeedback,
     QgsProject,
     QgsProviderRegistry,
     QgsProviderSublayerDetails,
     QgsRasterLayer,
     QgsRasterRange,
-    QgsRendererCategory,
     QgsVectorLayer,
 )
 from qgis.PyQt import QtWidgets
@@ -305,8 +302,6 @@ style_text_dict = {
     "ldn_priority_reverse_title": tr_layers.tr(
         "LDN Planning - Reverse relative priority"
     ),
-    "ldn_priority_selection_title": tr_layers.tr("LDN Planning - Priority selection"),
-    "ldn_not_selected": tr_layers.tr("Not selected"),
     "ldn_priority_low": tr_layers.tr("Low relative priority (0-0.333333)"),
     "ldn_priority_medium": tr_layers.tr(
         "Medium relative priority (>0.333333-0.666667)"
@@ -680,7 +675,9 @@ def create_land_types_color_ramp(band_info: dict):
     so ``style_layer`` can strip it and register it as a QGIS user-nodata
     range.
     """
-    n_land_types = band_info.get("metadata", {}).get("n_land_types", 1)
+    metadata = band_info.get("metadata", {})
+    n_land_types = metadata.get("n_land_types", 1)
+    labels = metadata.get("land_type_labels") or {}
     n_anchors = len(_OKABE_ITO_RGB)
 
     result = [QgsColorRampShader.ColorRampItem(0, QColor("#000000"), "nodata")]
@@ -691,7 +688,9 @@ def create_land_types_color_ramp(band_info: dict):
         )
         hex_color = _lerp_okabe(pos)
         result.append(
-            QgsColorRampShader.ColorRampItem(i + 1, QColor(hex_color), str(i + 1))
+            QgsColorRampShader.ColorRampItem(
+                i + 1, QColor(hex_color), labels.get(str(i + 1), str(i + 1))
+            )
         )
     return result
 
@@ -1329,96 +1328,3 @@ def edit(layer):
                 lyr.commitChanges()
             else:
                 lyr.startEditing()
-
-
-def style_ldn_targets_layer(layer: "QgsVectorLayer") -> None:
-    """Apply a categorized renderer to an LDN Planning Targets layer and
-    persist it in the layer's data source so it loads automatically.
-
-    Colours polygons by the ``intervention`` field:
-      avoid   -> green, reduce -> light purple, reverse -> dark purple.
-
-    Styling is intentionally high-contrast for on-map digitizing:
-    a semi-transparent class fill + white crosshatching + brighter class-
-    matched outline.
-    """
-    categories = []
-    spec = [
-        (
-            "avoid",
-            "#1b7837",
-            "#5fe17f",
-            tr_layers.tr("Avoid (protect healthy land)"),
-        ),
-        (
-            "reduce",
-            "#c2a5cf",
-            "#ead6f2",
-            tr_layers.tr("Reduce (SLM on at-risk land)"),
-        ),
-        (
-            "reverse",
-            "#762a83",
-            "#b85ecb",
-            tr_layers.tr("Reverse (restore degraded land)"),
-        ),
-    ]
-    for value, fill_color, outline_color, label in spec:
-        symbol = QgsFillSymbol.createSimple(
-            {
-                "color": fill_color,
-                "outline_color": outline_color,
-                "outline_width": "0.8",
-                "style": "solid",
-            }
-        )
-
-        # Add white crosshatching on top of the tinted fill for visibility.
-        hatch_pos = QgsFillSymbol.createSimple(
-            {
-                "color": "255,255,255,190",
-                "outline_style": "no",
-                "style": "b_diagonal",
-            }
-        )
-        hatch_neg = QgsFillSymbol.createSimple(
-            {
-                "color": "255,255,255,190",
-                "outline_style": "no",
-                "style": "f_diagonal",
-            }
-        )
-        symbol.appendSymbolLayer(hatch_pos.symbolLayer(0).clone())
-        symbol.appendSymbolLayer(hatch_neg.symbolLayer(0).clone())
-
-        symbol.setOpacity(0.65)
-        categories.append(QgsRendererCategory(value, symbol, label))
-
-    renderer = QgsCategorizedSymbolRenderer("intervention", categories)
-    layer.setRenderer(renderer)
-
-    # Save the style into the GPKG data source so QGIS loads it automatically
-    # on the next open (regardless of loadDefaultStyle flag).
-    style_result = layer.saveStyleToDatabase(
-        "ldn_targets_default", "LDN Planning Targets default style", True, ""
-    )
-
-    # QGIS API return signatures vary across versions/bindings.
-    # Handle tuple/bool/empty return values defensively to avoid runtime unpacking errors.
-    msg = ""
-    ok = True
-    if isinstance(style_result, tuple):
-        if len(style_result) >= 2:
-            msg = str(style_result[0])
-            ok = bool(style_result[1])
-        elif len(style_result) == 1:
-            ok = bool(style_result[0])
-    elif isinstance(style_result, bool):
-        ok = style_result
-
-    if not ok:
-        log(f"style_ldn_targets_layer: could not save style to database: {msg}")
-
-    layer.triggerRepaint()
-    if iface is not None:
-        iface.layerTreeView().refreshLayerSymbology(layer.id())

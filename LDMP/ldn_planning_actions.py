@@ -13,16 +13,40 @@ PLANNING_REPORT_SCRIPTS = {
     "ldn-planning-hotspots",
     "ldn-planning-land-types",
     "ldn-planning-priority",
-    "ldn-planning-selection",
-    "ldn-planning-projection",
+    "ldn-planning-plan",
     "ldn-counterbalancing",
 }
+INPUT_DIR_SETTING = "LDMP/input_dir"
+
+
+def choose_input_files(parent, title, file_filter, multiple=False):
+    """Show an open-file dialog that starts in the last-used input folder.
+
+    An empty start folder opens the Windows 11 Explorer "Home" page, whose
+    shell view can crash QGIS inside a modal dialog. Always start in an
+    existing folder and remember the chosen one (shared with other
+    Trends.Earth input dialogs).
+    """
+    start = QtCore.QSettings().value(INPUT_DIR_SETTING, "") or ""
+    if not Path(start).is_dir():
+        start = str(Path.home())
+    method = (
+        QtWidgets.QFileDialog.getOpenFileNames
+        if multiple
+        else QtWidgets.QFileDialog.getOpenFileName
+    )
+    result, _filter = method(parent, title, start, file_filter)
+    paths = result if multiple else [result] if result else []
+    if paths:
+        QtCore.QSettings().setValue(INPUT_DIR_SETTING, str(Path(paths[0]).parent))
+    return paths if multiple else (paths[0] if paths else "")
+
+
 PANEL_REPORT_SCRIPTS = {
     "ldn-planning-arr",
     "ldn-planning-land-types",
     "ldn-planning-priority",
-    "ldn-planning-selection",
-    "ldn-planning-projection",
+    "ldn-planning-plan",
 }
 _AVAILABLE = (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY)
 
@@ -223,12 +247,6 @@ def priority_factory():
     return DlgCalculateLDNPlanningPriority, "ldn-planning-priority"
 
 
-def selection_factory():
-    from .calculate_ldn_priority import DlgCalculateLDNPlanningSelection
-
-    return DlgCalculateLDNPlanningSelection, "ldn-planning-selection"
-
-
 def arr_factory():
     from .calculate_ldn_planning import DlgCalculateLDNPlanningARR
 
@@ -285,16 +303,6 @@ def attach_planning_actions(button, job, main_dock) -> bool:
             menu.addAction(
                 tr("Open Excel report"), lambda: open_excel_report(job, main_dock)
             )
-        if name == "ldn-planning-priority":
-            menu.addAction(
-                tr("Create priority selection..."),
-                lambda: use_in_setup(main_dock, job, "priority"),
-            )
-        elif name == "ldn-planning-selection":
-            menu.addAction(
-                tr("Use in scenario..."),
-                lambda: use_in_setup(main_dock, job, "candidate"),
-            )
     menu.addAction(
         tr("Open LDN Planning tab..."),
         lambda: open_planning_panel(main_dock),
@@ -309,29 +317,3 @@ def open_planning_panel(main_dock):
     from .ldn_planning_panel import open_panel
 
     return open_panel(main_dock)
-
-
-def use_in_setup(main_dock, job, key):
-    panel = open_planning_panel(main_dock)
-    if panel._setup() is None:
-        return
-    if (
-        QtWidgets.QMessageBox.question(
-            panel,
-            panel.tr("Change setup selection"),
-            panel.tr(
-                "Use '%s' in the active setup '%s'? Completed runs will not change."
-            )
-            % (job.task_name or str(job.id), panel._setup()["task_name"]),
-        )
-        != QtWidgets.QMessageBox.StandardButton.Yes
-    ):
-        return
-    inputs = panel._inputs()
-    inputs["selections"][key] = {
-        "job_id": str(job.id),
-        "area_sha256": inputs["area"]["sha256"],
-    }
-    panel._save()
-    panel.refresh()
-    panel._focus_section("targets" if key == "candidate" else "candidate")

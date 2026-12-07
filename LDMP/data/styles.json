@@ -1673,19 +1673,6 @@
       ]
     }
   },
-  "LDN Planning - Priority selection": {
-    "title": "ldn_priority_selection_title",
-    "ramp": {
-      "type": "categorical", "shader": "exact",
-      "items": [
-        { "value": -32768, "color": "#000000", "label": "nodata" },
-        { "value": 0, "color": "#f7f7f7", "label": "ldn_not_selected" },
-        { "value": 1, "color": "#1b7837", "label": "ldn_planning_arr_avoid" },
-        { "value": 2, "color": "#c2a5cf", "label": "ldn_planning_arr_reduce" },
-        { "value": 3, "color": "#762a83", "label": "ldn_planning_arr_reverse" }
-      ]
-    }
-  },
   "LDN Planning - Scenario P(restoration)": {
     "title": "ldn_planning_scenario_reverse_title",
     "ramp": {

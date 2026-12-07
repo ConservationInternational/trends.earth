@@ -3,8 +3,8 @@
 Land Degradation Neutrality Planning
 ====================================
 
-* **Objective**: Explore priority layers and estimate their
-  potential contribution to Land Degradation Neutrality (LDN).
+* **Objective**: Develop and compare LDN plans using open-source
+  optimization.
 * **Internet access**: Required to download administrative boundaries or
   remote datasets; local analyses run on your computer.
 
@@ -15,76 +15,50 @@ Land Degradation Neutrality Planning
 .. only:: html
 
    Use the :ref:`ldn_planning_process` diagrams to see how the tools connect,
-   including the polygon-only route to a scenario.
+   including how goals, planning units, and priority preferences work together.
 
 Prepare for analysis
 --------------------
 
 1. Open the **LDN Planning** tab in Trends.Earth, after **Datasets** and before
-   **News**. An editable setup is created automatically; name it using
-   **Setup name** in **Scenario setup and run**. All planning calculations run
-   locally. The tab shows the
-   current region with the usual **Change region** control. Its five sections
-   organize work into **Prepare inputs**, **Select priority layers**,
-   **Select priority pixels**, **Spatial targets**, and **Scenario setup and run**.
-   The two priority steps are optional. Priority layers rank
-   eligible locations; spatial targets define where actions occur. Sections
-   can be collapsed independently with disclosure arrows; their expanded state
-   and scroll position are remembered per setup. Collapsing does not disable
-   any input or append a task name to the heading. Untouched priority steps
-   show **Optional**. Each run creates a separate result and preserves
-   earlier results; inspect the operation-specific settings before running.
-   Scenario targets and effectiveness are edited directly in this tab. The
-   indicators distinguish matching recorded inputs, mismatches needing an
-   update, and unavailable inputs. Analyses record their area and selected
-   Trends.Earth source dataset IDs.
-   ARR and land-type dropdowns list datasets covering at least 99% of the
-   setup area. Other selected inputs are checked for compatibility and
-   coverage as applicable. Scenario runs also check input and
-   selection-mask checksums. Inline result details show available areas and
-   coverage; use **Map** to inspect spatial outputs.
+   **News**. An editable setup is created automatically. The four sections
+   are **Prepare inputs**, optional **Priority layers**, **Interventions and
+   goals**, and **Run plan**. All calculations run locally.
+   Sections can be collapsed independently; each run creates a separate result
+   and preserves earlier outputs. Interventions and goals replace spatial
+   targets, and the optimizer replaces manual priority-pixel selection.
 2. Set the area of interest with **Change region**. Prepare an SDG 15.3.1
    status dataset for that region using the :ref:`land degradation tutorial
    <tut_land_degradation>`. For a scenario using a reporting-period indicator
    or status input for ARR, also prepare its baseline indicator dataset.
-3. Give each task a descriptive name. Run the calculation,
-   then use the panel to inspect selected outputs and open their maps. Use the
-   **Completed runs > Open report** action to open a scenario workbook. The **Datasets** tab
-   remains available for loading outputs and opening report folders. Keep inputs
-   and the region consistent across related planning steps.
+3. Use the **Completed runs** section to inspect output maps and reports. The
+   **Datasets** tab remains available for loading outputs and opening report
+   folders.
 
 The setup records the current area geometry when it is created. If the
 current area changes, return to the setup area or explicitly adopt the new
 area in the panel. Review affected selections and update or rerun results as
 needed. Setup selections are stored in QGIS settings; the datasets themselves
-remain in the usual Trends.Earth data directory. Each scenario remembers its
-area fingerprint, selected datasets, targets, name, years and
-breakdowns. Switching scenarios restores those selections. The current region
+remain in the usual Trends.Earth data directory. Each plan remembers its
+area fingerprint, selected datasets, interventions, goals, name, years, and
+optimizer settings. Switching setups restores those selections. The current region
 is a global Trends.Earth setting, so switch it back manually if it differs
 from the restored scenario area. Working edits persist when switching tabs or
 reopening QGIS.
 
-Near the end of **Scenario setup and run**, use **Setup actions > New setup**
-to start a setup with the current inputs but no spatial targets. **Active setup**
-switches the selections across all steps. Each setup keeps its edits as you
-switch between them or reopen QGIS. **Setup name**, immediately above
-**Setup actions**, renames the active setup and supplies the name for its runs.
-There is no separate project-management step.
+At the top of the panel, choose an **Active setup** before preparing inputs.
+The settings button beside it opens actions to create a blank setup or save
+and load setup files. Enter its **Setup name** in the field below; changes save
+automatically. The selection, name, and actions are grouped together so you
+can create or switch setups before configuring the analysis. There is no
+separate project-management step.
 
-ARR, land-type and priority-selection results submitted from the panel
-are selected automatically in their originating setup when they finish.
-Select a priority-layer result explicitly. **Completed runs**, after Run,
-lists completed scenarios newest first and is collapsed by default. A run
-completed for the active setup is selected automatically. Choosing a run here
-does not restore its inputs or change the current setup. Use **Open map** or
-**Open report** to inspect it. Use **Create setup from this run...** to create a
-new editable setup with the run's saved inputs and targets.
-Choose a completed run and **Use as comparison reference**. This only selects
-the reference; return to **Scenario setup and run** and choose **Run scenario**
-to calculate the comparison, or **Clear comparison reference** to remove it.
-Compatibility is checked before submission
-and again during execution. Independent hotspot and observed-counterbalancing
-tools remain under Experimental.
+ARR, land-type, and priority-layer results created from the panel are selected
+automatically in their originating setup. **Completed runs** lists completed
+plans newest first and is collapsed by default. Use **Open map** and
+**Open report** to inspect a run without changing the setup. **Create setup
+from this run...** makes a new editable setup. Independent hotspot and
+observed-counterbalancing tools remain under Experimental.
 
 .. note::
    If a selection list has no layers, check the current region and complete
@@ -134,6 +108,39 @@ These analyses can be run independently of intervention ranking.
   the dataset folder lists the area of each land type. Priority reports use
   these land type names when saved land types are selected as the setup
   breakdown.
+
+  To name the classes of an input raster, save a class key next to it with
+  the same file name and a ``.csv`` or ``.txt`` extension (for example
+  ``ecoregions.tif`` and ``ecoregions.csv``). The dialog shows which key was
+  found for each raster and how many classes it names. Format the key as
+  follows:
+
+  * One class per row. The **first column** is the integer class value used
+    in the raster and the **second column** is the class name. Other columns
+    are ignored.
+  * An optional header row is allowed, and column names can be anything. A
+    header row is recognised because its first cell is not a number.
+  * Separate columns with commas, tabs, semicolons, ``|`` or spaces. With
+    spaces, everything after the class value is the name.
+  * Put names that contain the separator in double quotes, for example
+    ``27,"São Tomé, Príncipe, and Annobón forests"``. Spreadsheet programs
+    add these quotes automatically when saving as CSV. In a key with only two
+    columns, unquoted commas in names are also accepted.
+  * Each class value can have only one name. Lines starting with ``#`` are
+    ignored, and QGIS colour-map exports can be used directly.
+
+  For example:
+
+  .. code-block:: text
+
+     value,name,biome
+     1,Albertine Rift montane forests,Tropical moist forests
+     27,"São Tomé, Príncipe, and Annobón forests",Tropical moist forests
+
+  Land type names join the class names of each input with " / ", for example
+  "Albertine Rift montane forests / Sandy loam". Classes without a name keep
+  their numeric value. The names appear in the land-types map legend, the
+  reports, and the **Land types** tab of **Applies to**.
 
 Select priority layers
 ----------------------
@@ -227,125 +234,84 @@ Select priority layers
    scores only within the same class and repeat with different weights to
    explore sensitivity.
 
-Select priority pixels
-----------------------
+Build and run an optimized plan
+-------------------------------
 
-1. Open the **Create priority selection...** tool. It uses the priority layers
-   selected in the setup panel without repeating their selector or summary.
-   **Revise priority selection...** edits only the selection settings. Change
-   the source priority layers in step 2, not in this dialog.
-2. Configure a selection method for each response class. Each class is included;
-   there is no separate per-class enable checkbox. Choose either **Choose all
-   scored locations meeting a minimum priority score** or **Choose
-   highest-priority locations up to an area limit**; only the control for the
-   chosen method is shown. Thresholds apply directly to priority scores. Area
-   caps apply independently to each class. **Estimate selected area** shows a
-   sampled estimate of how much scored area each setting would keep (and, for
-   area caps, roughly where the cap binds on the score scale); the final run
-   uses the exact deterministic algorithm. Threshold selection includes scored
-   pixels at or above the specified value. Area selection ranks pixels by
-   score, resolves ties deterministically, and adds whole pixels that fit
-   within the area limit. Excluded locations are skipped at every threshold,
-   including zero.
-3. Run the task. Inspect the selection map and inline actual selected areas.
-   Without spatial targets, the priority selection does not define an
-   intervention. When spatial targets are loaded, the scenario reapplies these
-   settings within the target polygons rather than using this unrestricted
-   preview mask.
-   To revise the selection settings, change the criteria or selection settings
-   and run the relevant steps again.
+1. In **Prepare inputs**, choose an ARR classification and a compatible
+   baseline indicator. The ARR input supplies the BAU rate. For a later-period
+   indicator, choose a separate earlier baseline; for a status input, choose
+   its matching three-class baseline indicator. The panel checks period
+   metadata and recorded input checksums. Set the years for the BAU rate and
+   target year. Choose saved land types, land cover, or no breakdown, and
+   optional jurisdictions. Jurisdiction polygons define regional goals and
+   reporting boundaries; they are not used as the planning units.
+2. Optionally create or select **Priority layers**. Criteria score locations
+   within each ARR class. The optimizer uses these scores only to choose among
+   allocations with the same optimal cost (or the same minimum shortfall and
+   cost under a budget). Priority never increases the budget, changes a goal,
+   or makes an otherwise more expensive allocation preferable.
+3. In **Interventions and goals**, review the default Avoid, Reduce, and
+   Reverse interventions. The tables show compact summaries, with map, pencil
+   (edit), and delete icons on each row. Click the **Add intervention...** row
+   at the end of the table to open an editor, or click a pencil icon (or
+   double-click a row) to edit an existing intervention. In the resizable
+   editor, select eligible ARR classes, effectiveness (percent), and relative
+   cost per km². **Save** applies and automatically saves the row; **Cancel**
+   discards its edits, including newly imported or drawn areas. Costs can
+   use any consistent relative or monetary unit; an optional cost raster can
+   describe spatial variation.
+4. Choose **Land cover for targeting** if goals or interventions should filter
+   by land-cover class. Its class labels come from the selected dataset's
+   legend. In the row editor, open **Choose areas and filters...** under
+   **Applies to** and select any combination of
+   areas, land types, and land-cover classes. Selected areas are combined
+   together; the land filters narrow that area. Draw a polygon, use
+   **Import areas from file...**, select features from a project layer, or
+   add administrative units. Imported polygons are copied into the setup.
+   When importing, optionally choose a name field and an ID field; with an ID
+   field, importing an updated version of the file later replaces the areas
+   with matching IDs. Areas are listed alphabetically and land-cover classes
+   show their legend colours. For a country-level
+   administrative setup area (ADM0), its ADM1 units are loaded automatically
+   when this dialog opens. The **Areas**, **Land types**, and **Land cover**
+   tabs each contain a searchable, scrollable selection table, so long lists
+   do not enlarge the window. Filtering a table does not discard selections.
+   Use **Add areas...** to import or draw areas or retry loading administrative
+   units if a download fails. Rename saved areas as
+   needed; remove an area only after removing it from every goal and
+   intervention that uses it. **Show on map** highlights the row's eligible
+   pixels and reports their area.
+5. Use the **Add goal...** row to add at least one goal. In its editor,
+   enter a name, choose the
+   interventions that count, set its **Applies to** scope, direction, amount
+   and unit, and counting method. Amount units include hectares, km²,
+   percentages, and a custom unit. Goals can count treated area or
+   effectiveness-weighted area. Use a net-versus-BAU goal only when the
+   relevant bounded-risk assumptions are available; otherwise interpret BAU
+   outcomes as exploratory projections. The hectares-per-unit conversion is
+   displayed only for custom units and must be positive. Delete rows with
+   their delete icon; an intervention cannot be deleted while any goal uses
+   it, so first edit or delete those goals.
+6. In **Run settings**, choose **Meet all goals at lowest cost** or
+   **Best progress within a budget**. The second objective requires a positive
+   budget and minimizes weighted goal shortfall, then cost. The optimizer
+   resolves remaining ties using priority. There is no separate allowance to
+   spend extra for a higher priority score. The automatic planning-unit
+   target is about 500,000 cells. Grid units are split at goal and jurisdiction
+   boundaries and where ARR, land type, priority band, risk, or cost changes.
+   This preserves useful local choices without creating a solver variable for
+   every raster pixel.
+7. Check the setup name in the top **Plan setup** group, then choose
+   **Optimize and run plan**. The job allocates the interventions, evaluates
+   the allocation against BAU, and saves an allocation map and report.
+   **Completed runs** lists immutable results; use **Open map** and
+   **Open report** to inspect them. **Copy completed run to new setup...** makes a
+   new editable setup from the completed run. Setup edits persist in QGIS settings; JSON exports
+   configuration and dataset references, not raster data. Restore or replace
+   any unavailable referenced dataset before running.
 
-Build a scenario and compare it with BAU
-----------------------------------------
-
-1. In **LDN Planning**, select the setup's ARR. Its SDG input supplies the
-   BAU rate. For an indicator input, the same indicator is the default baseline;
-   choose a separate earlier baseline when the input describes a later period.
-   For a status input, choose its matching three-class baseline indicator.
-   The panel checks baseline periods automatically and blocks a run when the
-   periods conflict or the relationship cannot be verified from metadata.
-   ARR results record input checksums; if the SDG input changes or its recorded
-   provenance is missing, recreate the classification.
-   Choose saved land types, land cover, or no breakdown, and optional
-   jurisdictions in **Prepare inputs > Baseline and reporting breakdowns**.
-   New setups start with the
-   land-type breakdown unset; creating land types selects the saved breakdown.
-   Select first-level administrative units for the selected country or choose
-   a polygon file directly from the **Jurisdictions** dropdown. To replace a
-   polygon file, select its entry in the dropdown again.
-2. In **Spatial targets**, polygons define the interventions. A
-   selected priority selection is used automatically only when spatial targets
-   are loaded; there are no separate on/off toggles:
-
-   * **Spatial targets only:** Create a layer to draw polygons in QGIS, or
-     import a polygon file. Set each target's ``intervention`` to ``avoid``,
-     ``reduce``, or ``reverse`` and its
-     ``effectiveness`` to a fraction from 0 to 1. For imports, map fields or
-     provide defaults and explicitly select fraction or percent units. Use
-     the **Saved spatial-target layer** picker to load the selected layer
-     immediately. Importing a polygon file also loads it. For drawn targets,
-     save the edits and choose the layer to load its polygons.
-   * **Priority selection and spatial targets:** Select a priority-selection
-     result and load spatial targets. The tool reapplies saved priority
-     selection settings only to pixels inside the union of the target
-     polygons. Thresholds and area limits are evaluated after filtering to
-     those polygons; area limits apply per ARR class over the polygon union.
-     Each polygon remains authoritative for intervention and effectiveness;
-     only selected pixels of the matching ARR class are treated. Selected
-     pixels outside the polygons are never treated. If applicable
-     target polygons overlap, the highest effectiveness applies, not their sum.
-   * **Priority selection only:** No spatial target defines an intervention,
-     so the scenario has no intervention targets.
-   * **Neither:** The scenario has no intervention targets.
-
-   The last two combinations display **No spatial targets**. Choosing a layer
-   again refreshes its snapshot. Replacing loaded targets requires confirmation;
-   cancelling leaves the previous targets and selection unchanged.
-   Loading snapshots live QGIS edits and leaves the source layer unchanged.
-   **Remove spatial targets** clears the snapshot, not the source layer.
-   Priority selections rank pixels but do not define intervention type or
-   effectiveness.
-3. In **Scenario setup and run > Projection period**, review the start and end
-   years. When usable period metadata is available, these years are read from
-   the ARR input and locked. For an indicator, they are that band's own period.
-   For a status band, they run from the baseline start to the reporting end.
-   If the necessary metadata is unavailable, enter the years for the period
-   measured by the selected rate band. The BAU rate is that band's degraded
-   area divided by the number of years in the period, projected linearly from
-   the end year. Set the projection target year.
-4. In **Scenario setup and run**, enter **Setup name** next to **Setup actions**.
-   This names the complete setup and its scenario runs.
-   **Setup actions > Save setup to file...** exports
-   the complete scenario configuration, including all planning-panel
-   selections and projection context. Choose **Load setup from file...** to
-   restore those settings as a new setup without running a calculation.
-   Incomplete setups can also be saved. Edits persist automatically in QGIS
-   settings; JSON files contain references, not raster data. Any referenced
-   dataset needed for the run must be restored or replaced if unavailable.
-   If the current
-   global region differs from the saved scenario area, switch back to that
-   region before running.
-5. Review readiness, which reflects the current setup rather than a historical
-   run. A stale priority selection must be revised or cleared when used with
-   spatial targets; it does not block a scenario without spatial targets.
-   Select **Run scenario**, then open **Completed runs** to inspect its map
-   and workbook using **Open map** and **Open report**. Reverse
-   contributes expected gains, while Avoid and Reduce contribute expected
-   avoided losses. Compare assumptions and results by land type, along with
-   the simplified national BAU comparison. A new run creates a saved result;
-   the new result is selected when it belongs to the active setup.
-   A scenario with no spatial targets
-   produces a zero-intervention result, whether or not a priority selection
-   has been selected.
-
-For a comparison between saved scenarios, use the same area, ARR and status
-inputs, encodings, time horizon, land types, and jurisdictions. Comparisons
-also require recorded checksums and matching input paths, except that
-single-file GeoJSON jurisdictions, including downloaded administrative
-boundaries, can have different paths when their checksums match. Changed
-boundaries or missing checksums prevent comparison. Explore uncertainty by
-changing effectiveness, criteria, weights, or targets and running additional
-scenarios.
+Effectiveness and cost values are assumptions. The BAU comparison is a
+projection, not observed gains or a claim that neutrality has been achieved.
 
 Assess observed counterbalancing
 --------------------------------

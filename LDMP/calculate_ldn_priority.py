@@ -1,4 +1,4 @@
-"""Priority-layer configuration and pixel selection for LDN Planning."""
+"""Priority-layer configuration for LDN Planning."""
 
 import copy
 import json
@@ -21,9 +21,7 @@ from te_schemas.results import RasterResults
 from .calculate import DlgCalculateBase
 from .calculate_ldn_planning import (
     _add_region_buttons,
-    _add_task_name,
     _build_splitter_with_ok_cancel,
-    _make_group,
 )
 from .jobs.manager import job_manager
 
@@ -110,8 +108,7 @@ def priority_coverage_path(result):
     uri = getattr(getattr(raster, "uri", None), "uri", None)
     if uri is None or not Path(uri).is_file():
         raise ValueError(
-            "The priority coverage raster is missing. Recreate the "
-            "priority layers before creating a priority selection."
+            "The priority coverage raster is missing. Recreate the priority layers."
         )
     return str(uri)
 
@@ -226,10 +223,11 @@ class DlgPriorityCriterion(QtWidgets.QDialog):
         self.criterion = None
 
     def _browse(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        from .ldn_planning_actions import choose_input_files
+
+        path = choose_input_files(
             self,
             self.tr("Criterion dataset"),
-            "",
             self.tr("Spatial files (*.tif *.tiff *.vrt *.gpkg *.geojson *.shp)"),
         )
         if path:
@@ -1242,10 +1240,11 @@ class DlgCalculateLDNPlanningPriority(DlgCalculateBase):
         self._refresh()
 
     def _browse(self, widget):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+        from .ldn_planning_actions import choose_input_files
+
+        path = choose_input_files(
             self,
             self.tr("Optional spatial input"),
-            "",
             self.tr("Spatial files (*.tif *.tiff *.vrt *.gpkg *.shp *.geojson)"),
         )
         if path:
@@ -1426,355 +1425,6 @@ class DlgCalculateLDNPlanningPriority(DlgCalculateBase):
             arr_job_id=str(arr_job.id),
         )
         self._store_draft()
-        self.close()
-        job_manager.submit_local_job_as_qgstask(
-            params, script_name=self.LOCAL_SCRIPT_NAME, area_of_interest=self.aoi
-        )
-
-
-class DlgCalculateLDNPlanningSelection(DlgCalculateBase):
-    LOCAL_SCRIPT_NAME = "ldn-planning-selection"
-
-    def __init__(self, iface, script, parent=None):
-        super().__init__(iface, script, parent)
-        layout = QtWidgets.QVBoxLayout()
-        source = _make_group(self.tr("Priority layers"), layout)
-        self.source_group = source.parentWidget()
-        self.combo_priority = QtWidgets.QComboBox()
-        source.addWidget(self.combo_priority)
-        self.source_note = QtWidgets.QLabel()
-        self.source_note.setText(
-            self.tr(
-                "Scores are relative only within an ARR class. Priority selection "
-                "chooses pixels from these layers; spatial targets supply "
-                "interventions and effectiveness."
-            )
-        )
-        self.source_note.setWordWrap(True)
-        source.addWidget(self.source_note)
-        self.rows = {}
-        self.estimate_labels = {}
-        for key, label in (
-            ("avoid", self.tr("Avoid")),
-            ("reduce", self.tr("Reduce")),
-            ("reverse", self.tr("Reverse")),
-        ):
-            inner = _make_group(label, layout)
-            mode = QtWidgets.QComboBox()
-            mode.addItem(
-                self.tr("Choose all scored locations meeting a minimum priority score"),
-                "threshold",
-            )
-            mode.addItem(
-                self.tr("Choose highest-priority locations up to an area limit"),
-                "area",
-            )
-            threshold_label = QtWidgets.QLabel(
-                self.tr("Minimum priority score (0-1; not a percentile)")
-            )
-            threshold = QtWidgets.QDoubleSpinBox()
-            threshold.setRange(0, 1)
-            threshold.setDecimals(6)
-            threshold.setValue(0.8)
-            area_label = QtWidgets.QLabel(self.tr("Maximum physical area (km²)"))
-            area = QtWidgets.QDoubleSpinBox()
-            area.setRange(0, 1e9)
-            area.setDecimals(6)
-            area.setValue(100)
-            for control in (mode, threshold, area):
-                control.setMinimumSize(control.minimumSizeHint())
-            for widget in (mode, threshold_label, threshold, area_label, area):
-                inner.addWidget(widget)
-
-            def _mode_changed(
-                index=None,
-                mode=mode,
-                threshold_label=threshold_label,
-                threshold=threshold,
-                area_label=area_label,
-                area=area,
-            ):
-                by_area = mode.currentData() == "area"
-                threshold_label.setVisible(not by_area)
-                threshold.setVisible(not by_area)
-                area_label.setVisible(by_area)
-                area.setVisible(by_area)
-
-            mode.currentIndexChanged.connect(_mode_changed)
-            _mode_changed()
-            self.rows[key] = (mode, threshold, area)
-            estimate = QtWidgets.QLabel("")
-            estimate.setWordWrap(True)
-            inner.addWidget(estimate)
-            self.estimate_labels[key] = estimate
-        estimate_button = QtWidgets.QPushButton(self.tr("Estimate selected area"))
-        estimate_button.clicked.connect(self._estimate_selection)
-        layout.addWidget(estimate_button)
-        self.estimate_status = QtWidgets.QLabel()
-        self.estimate_status.setWordWrap(True)
-        layout.addWidget(self.estimate_status)
-        self._estimate_signature = None
-        self.combo_priority.currentIndexChanged.connect(self._invalidate_estimates)
-        for mode, threshold, area in self.rows.values():
-            mode.currentIndexChanged.connect(self._invalidate_estimates)
-            threshold.valueChanged.connect(self._invalidate_estimates)
-            area.valueChanged.connect(self._invalidate_estimates)
-        note = QtWidgets.QLabel(
-            self.tr(
-                "Scores are relative preferences within each ARR class, not "
-                "percentiles or success probabilities. A threshold keeps every "
-                "scored pixel at or above the score; an area limit selects the "
-                "highest-scoring whole pixels up to that per-class limit. Ties "
-                "are deterministic and the actual area can be smaller. Review "
-                "the output map and selected area. Priority layers rank pixels; "
-                "they do not define interventions or effectiveness. "
-                "When spatial targets are loaded, priority selection is "
-                "recalculated only inside their geometry union, and each target "
-                "supplies its intervention and effectiveness. This step never "
-                "changes completed runs."
-            )
-        )
-        note.setWordWrap(True)
-        layout.addWidget(note)
-        self.execution_name_le = _add_task_name(
-            layout, "LDN Planning - Priority selection"
-        )
-        self.region_la, self.region_button = _add_region_buttons(layout)
-        left = QtWidgets.QWidget()
-        left.setLayout(layout)
-        layout.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetMinAndMaxSize)
-        self.form_scroll = QtWidgets.QScrollArea()
-        self.form_scroll.setWidgetResizable(True)
-        self.form_scroll.setWidget(left)
-        self.form_scroll.setHorizontalScrollBarPolicy(
-            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
-        self.form_scroll.setMinimumWidth(
-            left.minimumSizeHint().width()
-            + 2 * self.form_scroll.frameWidth()
-            + self.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_ScrollBarExtent)
-        )
-        self.form_scroll.setMinimumHeight(320)
-        self.splitter, self.button_box = _build_splitter_with_ok_cancel(
-            self,
-            self.form_scroll,
-            self.tr(
-                "<h3>Select priority pixels</h3>"
-                "<p>ARR determines the eligible response class. The selected "
-                "priority map ranks locations only within that class; choose "
-                "a minimum priority score or an area limit for each class.</p>"
-                "<p>This creates a pixel selection from priority layers; it does "
-                "not set intervention effectiveness. When spatial targets are "
-                "loaded in a scenario, the selection is restricted to their "
-                "geometry.</p>"
-                "<p><a href='https://docs.trends.earth/en/latest/for_users/training/ldnplanning.html'>"
-                "LDN planning tutorial</a></p>"
-            ),
-        )
-        self.splitter.setCollapsible(0, False)
-        self._finish_initialization()
-        self.button_box.button(QtWidgets.QDialogButtonBox.Ok).setText(
-            self.tr("Create priority selection")
-        )
-        self.setWindowTitle(self.tr("LDN Planning - Select priority pixels"))
-        self.resize(650, 750)
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        selections = getattr(self, "preselect_selections", None)
-        if selections is not None:
-            self.preselect_selections = None
-            try:
-                for key, (mode, threshold, area) in self.rows.items():
-                    selected = selections.get(key)
-                    if selected is not None:
-                        index = mode.findData(selected["mode"])
-                        if index < 0:
-                            raise ValueError(
-                                self.tr("Unknown priority selection mode.")
-                            )
-                        mode.setCurrentIndex(index)
-                        threshold.setValue(selected["threshold"])
-                        area.setValue(selected["area_km2"])
-            except (KeyError, TypeError, ValueError) as exc:
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Settings unavailable"),
-                    self.tr("Cannot restore priority-selection settings: %s")
-                    % str(exc),
-                )
-        preselect = getattr(self, "preselect_priority_job_id", None)
-        previous = preselect or self.combo_priority.currentData()
-        self.preselect_priority_job_id = None
-        from .areaofinterest import try_prepare_area_of_interest
-
-        aoi = try_prepare_area_of_interest(use_cache=False)
-        self.jobs = planning_raster_jobs("ldn-planning-priority", aoi=aoi)
-        self.combo_priority.clear()
-        for job in self.jobs:
-            self.combo_priority.addItem(job.task_name or str(job.id), str(job.id))
-        if previous is not None:
-            index = self.combo_priority.findData(previous)
-            if index >= 0:
-                self.combo_priority.setCurrentIndex(index)
-            elif preselect:
-                self.combo_priority.setCurrentIndex(-1)
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Dataset unavailable"),
-                    self.tr("The selected priority layers are unavailable."),
-                )
-        if getattr(self, "setup_inputs", None):
-            self.source_group.hide()
-            self.region_button.hide()
-            self.region_la.hide()
-
-    def _invalidate_estimates(self, *_args):
-        had_estimate = bool(
-            self._estimate_signature is not None
-            or any(label.text() for label in self.estimate_labels.values())
-        )
-        self._estimate_signature = None
-        for label in self.estimate_labels.values():
-            label.clear()
-        self.estimate_status.setText(
-            self.tr("Settings changed; estimate again.") if had_estimate else ""
-        )
-
-    def _estimate_selection(self):
-        """Sampled per-class estimate of selection size; the run stays exact."""
-        from te_algorithms.gdal.land_deg.ldn_priority_inputs import estimate_selection
-
-        index = self.combo_priority.currentIndex()
-        if index < 0 or not self.jobs:
-            QtWidgets.QMessageBox.information(
-                self,
-                self.tr("No priority layers"),
-                self.tr("First create and choose priority layers."),
-            )
-            return
-        job = self.jobs[index]
-        try:
-            path, result = job_raster_path(job)
-        except ValueError as exc:
-            QtWidgets.QMessageBox.critical(self, self.tr("Cannot estimate"), str(exc))
-            return
-        class_stats = (
-            (result.data or {}).get("report", {}).get("summary", {}).get("classes", {})
-        )
-        for band_index, key in enumerate(CLASSES, start=1):
-            mode, threshold, area = self.rows[key]
-            label = self.estimate_labels[key]
-            scored = class_stats.get(key, {}).get("scored_area_km2")
-            try:
-                estimate = estimate_selection(
-                    path,
-                    band_index,
-                    mode.currentData(),
-                    threshold.value(),
-                    area.value(),
-                    scored,
-                )
-            except (ValueError, OSError) as exc:
-                label.setText(self.tr("Preview failed: %s") % exc)
-                continue
-            if not estimate["has_scores"]:
-                label.setText(
-                    self.tr("No scored pixels found for this class in the sample.")
-                )
-                continue
-            parts = []
-            if estimate.get("selected_area_km2") is not None:
-                parts.append(
-                    self.tr("≈ %.1f of %.1f scored km² selected")
-                    % (estimate["selected_area_km2"], scored)
-                )
-            elif estimate.get("selected_fraction") is not None:
-                parts.append(
-                    self.tr("≈ %.0f%% of scored pixels selected")
-                    % (100 * estimate["selected_fraction"])
-                )
-            else:
-                parts.append(
-                    self.tr(
-                        "Scored area unknown for this dataset; rerun the "
-                        "ranking to enable area estimates."
-                    )
-                )
-            if estimate.get("binding_score") is not None:
-                parts.append(
-                    self.tr("area cap binds near score %.3f")
-                    % estimate["binding_score"]
-                )
-            label.setText(
-                self.tr("Sampled estimate: %s. The final run is exact.")
-                % "; ".join(parts)
-            )
-        self._estimate_signature = self._current_selection_signature()
-        self.estimate_status.setText(
-            self.tr("Sampled estimate. The final selection uses the exact algorithm.")
-        )
-
-    def _current_selection_signature(self):
-        return (
-            self.combo_priority.currentData(),
-            tuple(
-                (key, mode.currentData(), threshold.value(), area.value())
-                for key, (mode, threshold, area) in self.rows.items()
-            ),
-        )
-
-    def btn_calculate(self):
-        if not super().btn_calculate():
-            return
-        try:
-            from .ldn_planning_actions import validate_setup_dialog
-
-            validate_setup_dialog(self)
-            index = self.combo_priority.currentIndex()
-            if index < 0:
-                raise ValueError(self.tr("First create priority layers."))
-            if getattr(self, "setup_inputs", None):
-                selected_id = self.setup_inputs["state"]["selections"]["priority"][
-                    "job_id"
-                ]
-                job = next(
-                    (job for job in self.jobs if str(job.id) == selected_id), None
-                )
-                if job is None:
-                    raise ValueError(
-                        self.tr("The setup's priority layers are unavailable.")
-                    )
-            else:
-                job = self.jobs[index]
-            path, result = job_raster_path(job)
-            coverage_path = priority_coverage_path(result)
-            if not job_manager.ensure_params_loaded(job):
-                raise ValueError(
-                    self.tr("Priority settings are missing from this dataset.")
-                )
-            selections = {
-                key: {
-                    "mode": mode.currentData(),
-                    "threshold": threshold.value(),
-                    "area_km2": area.value(),
-                }
-                for key, (mode, threshold, area) in self.rows.items()
-            }
-        except ValueError as exc:
-            QtWidgets.QMessageBox.critical(
-                self, self.tr("Cannot create priority selection"), str(exc)
-            )
-            return
-        params = {
-            "task_name": self.execution_name_le.text(),
-            "task_notes": "",
-            "score_path": path,
-            "coverage_path": coverage_path,
-            "selections": selections,
-            "priority_job_id": str(job.id),
-            "priority_params": job.params,
-        }
         self.close()
         job_manager.submit_local_job_as_qgstask(
             params, script_name=self.LOCAL_SCRIPT_NAME, area_of_interest=self.aoi

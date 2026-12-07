@@ -184,7 +184,7 @@ class DlgCalculateUrbanData(calculate.DlgCalculateBase, DlgCalculateUrbanDataUi)
             return False
         else:
             # Should never get here
-            raise RuntimeError("Unknown population definition")
+            raise
 
     def calculate_on_GEE(self):
         self.close()
@@ -206,7 +206,7 @@ class DlgCalculateUrbanData(calculate.DlgCalculateBase, DlgCalculateUrbanDataUi)
             "task_notes": self.options_tab.task_notes.toPlainText(),
         }
 
-        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
+        resp = job_manager.submit_remote_job(payload, self.script.id)
 
         if resp:
             main_msg = "Submitted"

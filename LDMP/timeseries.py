@@ -314,7 +314,7 @@ class DlgTimeseries(DlgCalculateBase, Ui_DlgTimeseries):
             ][self.traj_indic.currentText()]["params"]
         )
 
-        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
+        resp = job_manager.submit_remote_job(payload, self.script.id)
 
         self.reset_widgets()
 

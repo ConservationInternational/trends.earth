@@ -219,7 +219,7 @@ class LDMPPlugin:
             from . import boundaries_management
 
             boundaries_management.validate_and_migrate_boundary_settings()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             log(f"Warning: QSettings migration failed: {e}")
 
         self._warn_if_plotly_missing()
@@ -342,7 +342,7 @@ class LDMPPlugin:
             import plotly.graph_objects  # noqa: F401
 
             return
-        except Exception:  # noqa: BLE001
+        except Exception:
             self.iface.messageBar().pushWarning(
                 "Trends.Earth",
                 self.tr(
@@ -429,20 +429,6 @@ class LDMPPlugin:
 
     def run_about(self):
         self.dlg_about.exec()
-
-    def run_webmap_shares(self):
-        from .webmap_dialog import WebmapSharesDialog
-
-        WebmapSharesDialog(self.iface.mainWindow()).exec()
-
-    def run_create_webmap(self):
-        from .webmap_create_dialog import CreateWebmapDialog
-        from .webmap_dialog import show_link
-
-        parent = self.iface.mainWindow()
-        CreateWebmapDialog(
-            parent, on_published=lambda result: show_link(parent, result)
-        ).exec()
 
     def activate_polygon_tool(self):
         self.iface.mapCanvas().setMapTool(self.polygon_tool)

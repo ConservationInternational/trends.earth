@@ -1,5 +1,4 @@
 import time
-from threading import Thread
 
 import requests
 from flask import request
@@ -7,19 +6,13 @@ from flask import request
 from .trends_api_server_app import app
 
 
-def run_mock_api_server(port):
-    """Construct the server in the child, without pickling Flask or a Thread."""
-    MockApiServer(port=port).run()
-
-
-class MockApiServer(Thread):
+class MockApiServer:
     """Mock a live API server with health check support"""
 
     def __init__(self, port=5000):
-        super().__init__()
         self.port = port
         self.app = app
-        self.url = f"http://localhost:{self.port}"
+        self.url = "http://localhost:%s" % self.port
 
         try:
             self.app.add_url_rule("/shutdown", view_func=self._shutdown_server)
@@ -30,6 +23,9 @@ class MockApiServer(Thread):
             self.app.add_url_rule("/health", view_func=self._health_check)
         except AssertionError:
             pass
+
+    def __reduce__(self):
+        return (self.__class__, (self.port,))
 
     def _health_check(self):
         """Health check endpoint for server readiness"""
@@ -42,8 +38,7 @@ class MockApiServer(Thread):
         return "Shutting down"
 
     def shutdown_server(self):
-        requests.get(f"http://localhost:{self.port}/shutdown")
-        self.join()
+        requests.get("http://localhost:%s/shutdown" % self.port)
 
     def wait_until_ready(self, timeout=10):
         """Wait for the server to be ready to accept connections

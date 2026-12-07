@@ -1,8 +1,7 @@
 import unittest
 from multiprocessing import Process
-from unittest.mock import Mock
 
-from mock.mock_http_server import MockApiServer, run_mock_api_server
+from mock.mock_http_server import MockApiServer
 from qgis.core import QgsApplication, QgsAuthMethodConfig
 from qgis.PyQt import QtCore
 
@@ -17,7 +16,7 @@ class CalculateLandCover(unittest.TestCase):
     def setUp(self):
         self.app_server = MockApiServer()
 
-        self.server = Process(target=run_mock_api_server, args=(self.app_server.port,))
+        self.server = Process(target=self.app_server.run)
         self.server.start()
 
         # Wait for server to be ready before continuing
@@ -30,7 +29,7 @@ class CalculateLandCover(unittest.TestCase):
 
     def set_auth_db(self):
         AUTHDB_MASTERPWD = "password"
-        print(f"Init script: {__file__}")
+        print("Init script: %s" % __file__)
 
         auth_manager = QgsApplication.authManager()
         if not auth_manager.masterPasswordHashInDatabase():
@@ -55,18 +54,16 @@ class CalculateLandCover(unittest.TestCase):
     def test_job_submission(self):
         local_land_cover_script_name = "land-cover"
 
-        script = next(
+        script = [
             s for s in KNOWN_SCRIPTS.values() if s.name == local_land_cover_script_name
-        )
+        ][0]
 
         self.auth_id = self.set_auth_db()
 
         job_manager.api_client = self.api_client
         job_dict = {"task_notes": "Test"}
 
-        aoi = Mock()
-        aoi.get_geojson.return_value = {"type": "FeatureCollection", "features": []}
-        response = job_manager.submit_remote_job(job_dict, script.id, aoi)
+        response = job_manager.submit_remote_job(job_dict, script.id)
 
         self.assertIsNotNone(response)
         if isinstance(response, Job):

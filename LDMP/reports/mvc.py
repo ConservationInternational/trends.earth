@@ -241,13 +241,8 @@ class DatasetReportHandler(QObject):
             and not report_generator_manager.is_task_running(self._rpt_task_ctx)
             and not report_generator_manager.is_task_overrun(self._rpt_task_ctx)
         ):
-            job_manager.ensure_params_loaded(self._job)
-            if not self._job.params.get("report_aoi"):
-                log(
-                    f"Skipping automatic report for job {self._job.id}: area of interest is missing."
-                )
-                return False
-            return report_generator_manager.process_report_task(self._rpt_task_ctx)
+            report_generator_manager.process_report_task(self._rpt_task_ctx)
+            return True
 
         return False
 
@@ -297,7 +292,7 @@ class MultiscopeJobReportModel(QStandardItemModel):
         Returns a mapping of scope name and corresponding job as paired
         by the user.
         """
-        sj_mapping = {}
+        sj_mapping = dict()
 
         for r in range(self.rowCount()):
             scope_name = self.item(r, 0).text()

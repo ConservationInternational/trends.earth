@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import json
 import typing
@@ -136,7 +137,7 @@ def get_admin_poly_geojson():
     except ValueError as e:
         log(f"Invalid boundary data received: {e}")
         return None
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log(f"Unexpected error downloading boundaries from API: {e}")
         # Log full traceback for debugging
         import traceback
@@ -214,7 +215,7 @@ class AOI:
                 f"type: {lyr.wkbType()}"
             )
         self.l = _transform_layer(lyr, self.crs_dst, datatype=self.datatype, wrap=wrap)
-        invalidate_aoi_cache()
+        self.meridian_split.cache_clear()
 
     def update_from_geojson(
         self, geojson, crs_src="epsg:4326", datatype="polygon", wrap=False
@@ -242,7 +243,7 @@ class AOI:
         if not lyr.isValid():
             raise RuntimeError("Failed to add geojson to temporary layer.")
         self.l = _transform_layer(lyr, self.crs_dst, datatype=self.datatype, wrap=wrap)
-        invalidate_aoi_cache()
+        self.meridian_split.cache_clear()
 
     def get_unary_geometry(self):
         "Calculate a single feature that is the union of all the features in layer"
@@ -264,6 +265,7 @@ class AOI:
             n += 1
         return qgis.core.QgsGeometry.unaryUnion(geometries)
 
+    @functools.cache  # not using functools.cache, as it was only introduced in Python 3.9
     def meridian_split(self, out_type="extent", out_format="geojson", warn=True):
         """
         Return list of bounding boxes in WGS84 as geojson for GEE
@@ -479,7 +481,7 @@ class AOI:
 
         if not l_buffered.isValid():
             log("Error buffering layer")
-            raise RuntimeError("Error buffering layer")
+            raise
         else:
             self.l = l_buffered
             self.datatype = "polygon"
@@ -488,6 +490,7 @@ class AOI:
     def isValid(self):
         return self.l.isValid()
 
+    @functools.cache  # not using functools.cache, as it was only introduced in Python 3.9
     def calc_frac_overlap(self, geom):
         """
         Returns fraction of AOI that is overlapped by geom (where geom is a QgsGeometry)
@@ -839,7 +842,7 @@ def try_prepare_area_of_interest(use_cache: bool = True) -> typing.Optional["AOI
     if use_cache:
         try:
             key = _current_aoi_settings_key()
-        except Exception:  # noqa: BLE001
+        except Exception:
             key = None
         if key is not None and key == _aoi_cache_key and _aoi_cache_value is not None:
             return _aoi_cache_value
@@ -853,7 +856,7 @@ def try_prepare_area_of_interest(use_cache: bool = True) -> typing.Optional["AOI
         try:
             _aoi_cache_key = _current_aoi_settings_key()
             _aoi_cache_value = aoi
-        except Exception:  # noqa: BLE001
+        except Exception:
             _aoi_cache_key = None
             _aoi_cache_value = None
 

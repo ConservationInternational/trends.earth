@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 WidgetAlgorithmLeafUi, _ = uic.loadUiType(
     str(Path(__file__).parents[1] / "gui/WidgetAlgorithmLeaf.ui")
 )
-INVALID_MODEL_INDEX = QtCore.QModelIndex()
 
 
 class AlgorithmTreeModel(QtCore.QAbstractItemModel):
@@ -60,7 +59,7 @@ class AlgorithmTreeModel(QtCore.QAbstractItemModel):
         invalid_index = QtCore.QModelIndex()
         if index.isValid():
             current_item = index.internalPointer()
-            current_item: models.AlgorithmGroup | models.Algorithm | None
+            current_item: typing.Optional[models.AlgorithmGroup, models.Algorithm]
             parent_item = current_item.parent
             if parent_item is None:
                 row = 0
@@ -78,12 +77,12 @@ class AlgorithmTreeModel(QtCore.QAbstractItemModel):
             result = invalid_index
         return result
 
-    def rowCount(self, index: QtCore.QModelIndex = INVALID_MODEL_INDEX) -> int:
+    def rowCount(self, index: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
         if index.column() > 0:
             result = 0
         elif index.isValid():
             current_item = index.internalPointer()
-            current_item: models.AlgorithmGroup | models.Algorithm | None
+            current_item: typing.Optional[models.AlgorithmGroup, models.Algorithm]
             if current_item is not None:
                 if current_item.item_type == models.AlgorithmNodeType.Group:
                     result = len(current_item.groups) + len(current_item.algorithms)
@@ -95,12 +94,12 @@ class AlgorithmTreeModel(QtCore.QAbstractItemModel):
             result = len(self.root_item.groups) + len(self.root_item.algorithms)
         return result
 
-    def columnCount(self, index: QtCore.QModelIndex = INVALID_MODEL_INDEX) -> int:
+    def columnCount(self, index: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
         return 1
 
     def data(
         self,
-        index: QtCore.QModelIndex = INVALID_MODEL_INDEX,
+        index: QtCore.QModelIndex = QtCore.QModelIndex(),
         role: QtCore.Qt.ItemDataRole = QtCore.Qt.DisplayRole,
     ) -> models.AlgorithmGroup | models.Algorithm | None:
         if index.isValid():
@@ -127,7 +126,7 @@ class AlgorithmTreeModel(QtCore.QAbstractItemModel):
         return result
 
     def flags(
-        self, index: QtCore.QModelIndex = INVALID_MODEL_INDEX
+        self, index: QtCore.QModelIndex = QtCore.QModelIndex()
     ) -> QtCore.Qt.ItemFlags:
         if index.isValid():
             default_flags = super().flags(index)

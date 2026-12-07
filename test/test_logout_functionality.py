@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Test script to verify logout functionality in Trends.Earth settings
 """

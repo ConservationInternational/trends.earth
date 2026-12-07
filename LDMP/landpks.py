@@ -145,9 +145,7 @@ class DlgLandPKSDownload(calculate.DlgCalculateBase, DlgLandPKSDownloadUi):
     def selection_changed(self):
         if self.data_view.selectedIndexes():
             # Note there can only be one row selected at a time by default
-            row = next(
-                iter({index.row() for index in self.data_view.selectedIndexes()})
-            )
+            row = list({index.row() for index in self.data_view.selectedIndexes()})[0]
             first_year = self.datasets[row]["Start year"]
             last_year = self.datasets[row]["End year"]
             if (first_year == "NA") or (last_year == "NA"):
@@ -273,7 +271,7 @@ class DlgLandPKSDownload(calculate.DlgCalculateBase, DlgLandPKSDownloadUi):
                 "task_notes": self.options_tab.task_notes.toPlainText(),
             }
 
-            resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
+            resp = job_manager.submit_remote_job(payload, self.script.id)
             if resp:
                 main_msg = "Success"
                 description = "Download request submitted to LandPKS."

@@ -527,13 +527,9 @@ class DialogDriver:
 
         original_submit_remote = job_manager.submit_remote_job
 
-        def submit_remote_spy(params, script_id, area_of_interest):
+        def submit_remote_spy(params, script_id):
             job, failure = submit_with_recovery(
-                lambda payload, sid: original_submit_remote(
-                    payload, sid, area_of_interest
-                ),
-                params,
-                script_id,
+                original_submit_remote, params, script_id
             )
             remote.append(RemoteSubmission(params, job, failure))
             return job

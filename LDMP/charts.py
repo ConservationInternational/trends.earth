@@ -36,7 +36,7 @@ def _pct(data, category, metric):
         if math.isnan(v) or math.isinf(v) or v < 0:
             return 0
         return round(v)
-    except (TypeError, ValueError, OverflowError):
+    except Exception:
         return 0
 
 
@@ -49,7 +49,7 @@ def build_chart_html(stats_json):
     if stats_json:
         try:
             data = json.loads(stats_json) if isinstance(stats_json, str) else stats_json
-        except json.JSONDecodeError:
+        except Exception:
             data = {}
     if not isinstance(data, dict):
         data = {}
@@ -219,6 +219,6 @@ def calculate_error_recode_stats(band_datas, feature, parent, context):
             stats[band["out_name"]] = _sanitize_stats(band_stats[band_hash])
 
         return json.dumps(stats)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         log(f"Error calculating error recode stats: {e}")
         return None

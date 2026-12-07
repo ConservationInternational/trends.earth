@@ -175,18 +175,36 @@ class DlgCalculateLC(calculate.DlgCalculateBase, DlgCalculateLcUi):
         )
 
     def calculate_on_GEE(self):
-        self.close()
         trans_matrix = self.lc_define_deg_widget.get_trans_matrix_from_widget()
-        lc_setup.trans_matrix_to_settings(trans_matrix)
         payload = self._gee_payload(trans_matrix)
+        if payload is None:
+            return
+
+        self.close()
+        lc_setup.trans_matrix_to_settings(trans_matrix)
         self.submit_remote_job_with_message(payload, self.tr("Land cover"))
 
-    def _gee_payload(self, trans_matrix) -> dict:
+    def _gee_payload(self, trans_matrix) -> dict | None:
+        """Build the GEE job payload from the dialog; None if it is not valid."""
+        year_initial = self.lc_setup_widget.initial_year_de.date().year()
+        year_final = self.lc_setup_widget.target_year_de.date().year()
+
+        if year_initial >= year_final:
+            QtWidgets.QMessageBox.critical(
+                None,
+                self.tr("Error"),
+                self.tr(
+                    f"The initial year ({year_initial}) must be less than the final "
+                    f"year ({year_final}). Please select a valid time period."
+                ),
+            )
+            return None
+
         crosses_180th, geojsons = self.gee_bounding_box
 
         return {
-            "year_initial": self.lc_setup_widget.initial_year_de.date().year(),
-            "year_final": self.lc_setup_widget.target_year_de.date().year(),
+            "year_initial": year_initial,
+            "year_final": year_final,
             "geojsons": json.dumps(geojsons),
             "crs": self.aoi.get_crs_dst_wkt(),
             "crosses_180th": crosses_180th,

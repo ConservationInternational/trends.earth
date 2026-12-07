@@ -969,7 +969,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
             self.import_population_dataset
         )
         action_import_planning_input = self.import_menu.addAction(
-            self.tr("Import custom prioritization dataset...")
+            self.tr("Import custom LDN planning dataset...")
         )
         action_import_planning_input.triggered.connect(self.import_planning_input)
         self.import_dataset_pb.setMenu(self.import_menu)

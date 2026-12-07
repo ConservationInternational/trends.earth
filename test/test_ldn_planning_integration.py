@@ -45,7 +45,7 @@ SIZE = 10
 PIXEL = 0.01
 ORIGIN = (0.0, 1.0)
 CLASSES = ("avoid", "reduce", "reverse")
-PANEL_KEYS = ("arr", "land_types", "priority", "scenario")
+PANEL_KEYS = ("arr", "land_types", "scenario")
 ALL_MATCH = dict.fromkeys(PANEL_KEYS, "match")
 AOI_SETTINGS = (
     conf.Setting.AREA_FROM_OPTION,
@@ -164,6 +164,55 @@ def run_task_synchronously(task):
     """Run a submitted QgsTask on the calling thread, like the task manager."""
     task.finished(task.run())
     return True
+
+
+def add_west_region(workflow, editor):
+    """Add a 'West' jurisdiction covering the western half of the test area."""
+    from qgis.core import QgsVectorLayer
+
+    from LDMP.planning_regions import jurisdiction_regions_from_layer
+
+    path = workflow.inputs / "planning_jurisdictions.geojson"
+    path.write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"code": "west", "name": "West"},
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [
+                                [[0, 0.9], [0.05, 0.9], [0.05, 1], [0, 1], [0, 0.9]]
+                            ],
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    layer = QgsVectorLayer(str(path), "Test jurisdictions", "ogr")
+    regions = jurisdiction_regions_from_layer(layer, path, "code", "name")
+    editor._add_regions(regions)
+    return regions
+
+
+def run_arr_from_panel(workflow):
+    def configure_arr(dialog):
+        select_job_band(
+            dialog.combo_status, workflow.baselines["baseline"].id, dialog, "status"
+        )
+
+    workflow.dialog_actions.append(configure_arr)
+    workflow.panel.step_buttons["arr"].click()
+    QtWidgets.QApplication.processEvents()
+    workflow.assertion.assertEqual(workflow.exceptions + workflow.errors, [])
+    arr_job = workflow.submitted[-1]
+    workflow.assertion.assertEqual(arr_job.status, te_jobs.JobStatus.GENERATED_LOCALLY)
+    workflow.select_baseline("baseline")
+    workflow.panel.years["target_year"].setValue(2030)
+    return arr_job
 
 
 class PlanningWorkflow(contextlib.ExitStack):
@@ -351,19 +400,6 @@ class PlanningWorkflow(contextlib.ExitStack):
         self.capital_input = job_manager.register_planning_input_job(
             str(self.capital), "Natural capital", "", {"source": "Test inventory"}
         )
-        from LDMP.ldn_planning_assets import save_scoring_profile
-
-        self.profile = save_scoring_profile(
-            self.capital_input,
-            {
-                "name": "Higher capital",
-                "band_index": 1,
-                "minimum": 0,
-                "maximum": 1,
-                "direction": "higher",
-                "resampling": "nearest",
-            },
-        )
         QtWidgets.QApplication.processEvents()
 
     # ------------------------------------------------------------------
@@ -376,7 +412,6 @@ class PlanningWorkflow(contextlib.ExitStack):
         section = {
             "arr": "prepare",
             "land_types": "prepare",
-            "priority": "ranking",
             "candidate": "candidates",
             "scenario": "scenario",
         }[key]
@@ -525,18 +560,18 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             panel._new_setup()
             QtWidgets.QApplication.processEvents()
             second_id = panel._setup()["id"]
-            panel.section_groups["ranking"].setCollapsed(False)
+            panel.section_groups["results"].setCollapsed(False)
             QtWidgets.QApplication.processEvents()
             scrollbar.setValue(500)
 
             panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
             QtWidgets.QApplication.processEvents()
             self.assertEqual(scrollbar.value(), 300)
-            self.assertTrue(panel.section_groups["ranking"].isCollapsed())
+            self.assertTrue(panel.section_groups["results"].isCollapsed())
             panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
             QtWidgets.QApplication.processEvents()
             self.assertEqual(scrollbar.value(), 500)
-            self.assertFalse(panel.section_groups["ranking"].isCollapsed())
+            self.assertFalse(panel.section_groups["results"].isCollapsed())
             self.assertEqual(workflow.exceptions, [])
 
     def test_scope_preview_mask_intersects_area_and_land_filters(self):
@@ -1284,7 +1319,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             panel = workflow.panel
             self.assertEqual(
                 set(panel.section_groups) - {"results"},
-                {"prepare", "ranking", "goals", "scenario"},
+                {"prepare", "goals", "scenario"},
             )
             self.assertNotIn("candidate", panel.combos)
             self.assertEqual(panel.scenario_editor.interventions.rowCount(), 4)
@@ -1302,20 +1337,26 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(draft["goals"][0]["hectares_per_unit"], 50)
             self.assertEqual(draft["optimization_settings"]["objective"], "min_cost")
             self.assertEqual(draft["optimization_settings"]["compactness"], "standard")
+            self.assertEqual(
+                draft["optimization_settings"]["compactness_slack_percent"], 5.0
+            )
+            self.assertFalse(panel.scenario_editor.compactness_slack.isEnabled())
             self.assertAlmostEqual(
                 draft["optimization_settings"]["compactness_mip_gap"], 0.02
             )
 
             draft["optimization_settings"].update(
-                compactness="strong",
+                compactness="slack",
+                compactness_slack_percent=12.5,
                 compactness_time_limit_seconds=90,
                 compactness_mip_gap=0.05,
                 compactness_max_candidates=1000,
             )
             panel.scenario_editor.restore(draft)
-            self.assertTrue(panel.scenario_editor.compactness_weight.isEnabled())
+            self.assertTrue(panel.scenario_editor.compactness_slack.isEnabled())
             settings = panel.scenario_editor.draft_values()["optimization_settings"]
-            self.assertEqual(settings["compactness"], "strong")
+            self.assertEqual(settings["compactness"], "slack")
+            self.assertEqual(settings["compactness_slack_percent"], 12.5)
             self.assertEqual(settings["compactness_time_limit_seconds"], 90)
             self.assertAlmostEqual(settings["compactness_mip_gap"], 0.05)
             # Settings without a widget survive editing.
@@ -1342,62 +1383,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 "The installed te_algorithms package does not include LDN optimization yet."
             )
         with self.workflow() as workflow:
-
-            def configure_arr(dialog):
-                select_job_band(
-                    dialog.combo_status,
-                    workflow.baselines["baseline"].id,
-                    dialog,
-                    "status",
-                )
-
-            workflow.dialog_actions.append(configure_arr)
-            workflow.panel.step_buttons["arr"].click()
-            QtWidgets.QApplication.processEvents()
-            self.assertEqual(workflow.exceptions + workflow.errors, [])
-            arr_job = workflow.submitted[-1]
-            self.assertEqual(arr_job.status, te_jobs.JobStatus.GENERATED_LOCALLY)
-            workflow.select_baseline("baseline")
-            workflow.panel.years["target_year"].setValue(2030)
+            run_arr_from_panel(workflow)
 
             editor = workflow.panel.scenario_editor
-            jurisdiction_path = workflow.inputs / "planning_jurisdictions.geojson"
-            jurisdiction_path.write_text(
-                json.dumps(
-                    {
-                        "type": "FeatureCollection",
-                        "features": [
-                            {
-                                "type": "Feature",
-                                "properties": {"code": "west", "name": "West"},
-                                "geometry": {
-                                    "type": "Polygon",
-                                    "coordinates": [
-                                        [
-                                            [0, 0.9],
-                                            [0.05, 0.9],
-                                            [0.05, 1],
-                                            [0, 1],
-                                            [0, 0.9],
-                                        ]
-                                    ],
-                                },
-                            }
-                        ],
-                    }
-                )
-            )
-            from qgis.core import QgsVectorLayer
-
-            from LDMP.planning_regions import jurisdiction_regions_from_layer
-
-            jurisdiction_layer = QgsVectorLayer(
-                str(jurisdiction_path), "Test jurisdictions", "ogr"
-            )
-            regions = jurisdiction_regions_from_layer(
-                jurisdiction_layer, jurisdiction_path, "code", "name"
-            )
-            editor._add_regions(regions)
+            regions = add_west_region(workflow, editor)
             region_id = next(iter(regions))
             scope = {
                 "region_ids": [region_id],
@@ -1441,3 +1430,113 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             workflow.panel._setup()["comparison_job_id"] = str(plan.id)
             comparison_params = workflow.panel._scenario_params(check_files=False)
             self.assertEqual(comparison_params["comparison"]["job_id"], str(plan.id))
+
+    def test_panel_maximizes_value_layer_on_share_of_land_with_exclusions(self):
+        """'Maximize SOC by treating at most 30 % of land', outside the west."""
+        from importlib.util import find_spec
+
+        from LDMP import ldn_planning_assets
+        from LDMP.ldn_plan_editor import ScopeDialog
+
+        if find_spec("te_algorithms.gdal.land_deg.ldn_value_layers") is None:
+            self.skipTest("The installed te_algorithms has no value layers yet.")
+        with self.workflow() as workflow:
+            run_arr_from_panel(workflow)
+            editor = workflow.panel.scenario_editor
+            regions = add_west_region(workflow, editor)
+
+            def define_value_layer(dialog):
+                dialog.name_edit.setText("Soil organic carbon")
+                dialog.kind_combo.setCurrentIndex(
+                    dialog.kind_combo.findData("density_per_ha")
+                )
+                dialog.unit_edit.setText("t C")
+                dialog._accept()
+                return dialog.result()
+
+            with (
+                patch.object(
+                    ldn_planning_assets,
+                    "choose_value_source",
+                    return_value=(workflow.capital_input, None),
+                ),
+                patch.object(
+                    ldn_planning_assets.DlgValueLayer, "exec", new=define_value_layer
+                ),
+            ):
+                editor.value_layer_table.cellWidget(0, 0).click()
+            layer_id = editor.draft_values()["value_layers"][0]["id"]
+
+            def exclude_west(dialog):
+                dialog._region_table.set_options(
+                    [(region["name"], key) for key, region in regions.items()],
+                    list(regions),
+                )
+                dialog.accept()
+
+            with patch.object(ScopeDialog, "open", new=exclude_west):
+                editor.exclusion_button.click()
+            self.assertIn("West", editor.exclusion_summary.text())
+
+            everywhere = ["avoid", "reduce", "reverse"]
+
+            def limit_area(dialog):
+                dialog.name_edit.setText("Treat at most 30 %")
+                dialog.intervention_choices.set_options(
+                    [(row["name"], row["id"]) for row in editor._intervention_rows],
+                    everywhere,
+                )
+                dialog.direction.setCurrentIndex(dialog.direction.findData("at_most"))
+                dialog.amount.setValue(30)
+                dialog.unit.setCurrentIndex(dialog.unit.findData("percent_eligible"))
+
+            def maximize_soc(dialog):
+                dialog.name_edit.setText("Maximize SOC")
+                dialog.intervention_choices.set_options(
+                    [(row["name"], row["id"]) for row in editor._intervention_rows],
+                    everywhere,
+                )
+                dialog.measure.setCurrentIndex(dialog.measure.findData(layer_id))
+                dialog.direction.setCurrentIndex(dialog.direction.findData("maximize"))
+                self.assertTrue(dialog.amount.isHidden())
+                self.assertFalse(dialog.weight.isHidden())
+
+            submit_plan_row(editor, "goal", limit_area)
+            submit_plan_row(editor, "goal", maximize_soc)
+            editor.objective.setCurrentIndex(editor.objective.findData("max_benefit"))
+            self.assertTrue(editor.combination.isHidden())
+            # The 'at most' target limits the plan, so no budget is needed.
+            self.assertTrue(editor.objective_hint.isHidden())
+            editor.value_layer_table.cellWidget(0, 2).findChild(
+                QtWidgets.QToolButton, "deleteValueLayerButton"
+            ).click()
+            self.assertIn("Maximize SOC", workflow.warnings[-1])
+
+            workflow.panel.setup_name_edit.setText("Forest carbon plan")
+            run_params = workflow.panel._scenario_params(check_files=True)
+            self.assertEqual(
+                run_params["value_layers"][0]["path"],
+                ldn_planning_assets.input_path(workflow.capital_input),
+            )
+            self.assertIn(f"value_layer_{layer_id}", run_params["input_checksums"])
+            self.assertEqual(run_params["exclusions"]["region_ids"], list(regions))
+            workflow.panel.step_buttons["scenario"].click()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(workflow.exceptions + workflow.errors, [])
+
+            plan = workflow.submitted[-1]
+            self.assertEqual(plan.status, te_jobs.JobStatus.GENERATED_LOCALLY)
+            optimization = plan.results.data["report"]["optimization"]
+            units = optimization["planning_units"]
+            self.assertGreater(units["excluded_area_km2"], 0)
+            limit = optimization["allocation"]["goals"][0]
+            self.assertTrue(limit["satisfied"])
+            self.assertAlmostEqual(
+                limit["target"], 0.3 * units["eligible_area_km2"], places=6
+            )
+            soc = optimization["allocation"]["objectives"][0]
+            self.assertEqual(soc["value_layer_id"], layer_id)
+            self.assertGreater(soc["value"], 0)
+            self.assertLessEqual(limit["achieved"], limit["target"])
+            # About 30 pixels fit the limit; the hard cap may cost one of them.
+            self.assertGreater(soc["share_of_best"], 0.9)

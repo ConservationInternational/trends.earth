@@ -3,6 +3,7 @@
 import copy
 import uuid
 
+from qgis.core import QgsApplication
 from qgis.gui import QgsCollapsibleGroupBox
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 
@@ -127,10 +128,13 @@ class ScopeDialog(QtWidgets.QDialog):
         load_jurisdictions,
         referenced_region_ids=(),
         land_cover_colors=None,
+        title=None,
+        note=None,
+        show_land_types=True,
     ):
         super().__init__(parent)
         self.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
-        self.setWindowTitle(self.tr("Applies to"))
+        self.setWindowTitle(title or self.tr("Applies to"))
         self._regions = copy.deepcopy(regions)
         self._referenced_region_ids = set(referenced_region_ids)
         self._draw_polygon = draw_polygon
@@ -138,7 +142,8 @@ class ScopeDialog(QtWidgets.QDialog):
         self._selected = copy.deepcopy(selected or {})
         layout = QtWidgets.QVBoxLayout(self)
         note = QtWidgets.QLabel(
-            self.tr(
+            note
+            or self.tr(
                 "Choose any entries within each tab. Areas, land types and land-cover "
                 "filters are combined. No selection in a tab means no restriction."
             )
@@ -203,8 +208,11 @@ class ScopeDialog(QtWidgets.QDialog):
         areas_layout.addLayout(manage_row)
         self._populate_regions()
 
-        land_group = QtWidgets.QWidget()
-        tabs.addTab(land_group, self.tr("Land types"))
+        land_group = QtWidgets.QWidget(self)
+        if show_land_types:
+            tabs.addTab(land_group, self.tr("Land types"))
+        else:
+            land_group.hide()
         land_group_layout = QtWidgets.QVBoxLayout(land_group)
         self._land_type_search = QtWidgets.QLineEdit()
         self._land_type_search.setPlaceholderText(self.tr("Search land types"))
@@ -542,14 +550,46 @@ class PlanRowDialog(QtWidgets.QDialog):
                 record.get("intervention_ids") or [],
             )
             form.addRow(self.tr("Interventions that count"), self.intervention_choices)
+            self.measure = self._combo(
+                editor._measure_options(), record.get("value_layer_id") or ""
+            )
+            self.measure.setToolTip(
+                self.tr(
+                    "Area counts hectares treated. A value layer counts the value "
+                    "per hectare of the treated pixels, for example tonnes of soil "
+                    "organic carbon."
+                )
+            )
+            form.addRow(self.tr("Measure"), self.measure)
             self.direction = self._combo(
                 editor._direction_options(), record.get("direction", "at_least")
             )
+            self.direction.setToolTip(
+                self.tr(
+                    "At least and At most are targets with an amount. Maximize and "
+                    "Minimize are objectives: the plan does as well as it can on them "
+                    "after meeting every target."
+                )
+            )
             form.addRow(self.tr("Direction"), self.direction)
-            self.amount = self._spin(record.get("amount", 0))
-            form.addRow(self.tr("Amount"), self.amount)
-            self.unit = self._combo(editor._unit_options(), record.get("unit", "km2"))
-            form.addRow(self.tr("Unit"), self.unit)
+            self.amount = self._spin(record.get("amount") or 0)
+            self.amount_label = QtWidgets.QLabel(self.tr("Amount"))
+            form.addRow(self.amount_label, self.amount)
+            self._unit_selected = record.get("unit", "km2")
+            self.unit = QtWidgets.QComboBox()
+            self.unit_label = QtWidgets.QLabel(self.tr("Unit"))
+            form.addRow(self.unit_label, self.unit)
+            self.weight = self._spin(record.get("weight", 1.0))
+            self.weight.setMinimum(0.01)
+            self.weight.setToolTip(
+                self.tr(
+                    "Relative importance when several objectives are combined as a "
+                    "weighted sum. Each objective is first scaled by the best value "
+                    "it could reach on its own."
+                )
+            )
+            self.weight_label = QtWidgets.QLabel(self.tr("Weight"))
+            form.addRow(self.weight_label, self.weight)
             self.counting = self._combo(
                 editor._counting_options(), record.get("counting", "treated_area")
             )
@@ -559,8 +599,10 @@ class PlanRowDialog(QtWidgets.QDialog):
                 self.tr("Hectares per custom unit")
             )
             form.addRow(self.conversion_label, self.conversion)
-            self.unit.currentIndexChanged.connect(self._update_custom_unit)
-            self._update_custom_unit()
+            self.measure.currentIndexChanged.connect(self._update_measure)
+            self.direction.currentIndexChanged.connect(self._update_measure)
+            self.unit.currentIndexChanged.connect(self._update_measure)
+            self._update_measure()
         scope_group = QtWidgets.QGroupBox(self.tr("Applies to"))
         scope_layout = QtWidgets.QVBoxLayout(scope_group)
         self.scope_summary = QtWidgets.QLabel()
@@ -608,8 +650,22 @@ class PlanRowDialog(QtWidgets.QDialog):
             self._editor._scope_summary(self._scope, self._regions)
         )
 
-    def _update_custom_unit(self, *_args):
-        is_custom = self.unit.currentData() == "custom"
+    def _update_measure(self, *_args):
+        if self.unit.count():
+            self._unit_selected = self.unit.currentData()
+        options = self._editor._unit_options(self.measure.currentData() or None)
+        self.unit.blockSignals(True)
+        self.unit.clear()
+        for label, value in options:
+            self.unit.addItem(label, value)
+        self.unit.setCurrentIndex(max(0, self.unit.findData(self._unit_selected)))
+        self.unit.blockSignals(False)
+        is_objective = self.direction.currentData() in ("maximize", "minimize")
+        for widget in (self.amount, self.amount_label, self.unit, self.unit_label):
+            widget.setVisible(not is_objective)
+        self.weight.setVisible(is_objective)
+        self.weight_label.setVisible(is_objective)
+        is_custom = not is_objective and self.unit.currentData() == "custom"
         self.conversion.setVisible(is_custom)
         self.conversion_label.setVisible(is_custom)
 
@@ -652,11 +708,19 @@ class PlanRowDialog(QtWidgets.QDialog):
                 relative_cost_per_km2=self.cost.value(),
             )
         else:
+            value_layer_id = self.measure.currentData() or None
+            is_objective = self.direction.currentData() in ("maximize", "minimize")
             record.update(
                 intervention_ids=self.intervention_choices.checked_data(),
+                value_layer_id=value_layer_id,
                 direction=self.direction.currentData(),
-                amount=self.amount.value(),
-                unit=self.unit.currentData(),
+                amount=None if is_objective else self.amount.value(),
+                unit=(
+                    ("value" if value_layer_id else "km2")
+                    if is_objective
+                    else self.unit.currentData()
+                ),
+                weight=self.weight.value() if is_objective else 1.0,
                 counting=self.counting.currentData(),
             )
             if record["unit"] == "custom":
@@ -690,7 +754,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self._preview_buttons = []
         self._intervention_rows = []
         self._goal_rows = []
+        self._value_layers = []
+        self._exclusions = {}
         self._regions = {}
+        self._settings = {}
         self._jurisdiction_loader = None
         land_cover_layout = QtWidgets.QFormLayout()
         self.scope_land_cover_combo = QtWidgets.QComboBox()
@@ -705,10 +772,11 @@ class LDNPlanEditor(QtWidgets.QWidget):
         layout.addLayout(land_cover_layout)
         note = QtWidgets.QLabel(
             self.tr(
-                "Goals set the required amounts; the optimizer chooses where to "
-                "place interventions. Priority layers only break ties among "
-                "minimum-cost allocations. Scope filters combine: selected areas "
-                "AND selected land types AND selected land-cover classes."
+                "Targets (at least / at most) set required amounts of area or "
+                "value; objectives (maximize / minimize) say what to make as "
+                "large or small as possible. The optimizer chooses where to place "
+                "interventions. Scope filters combine: selected areas AND selected "
+                "land types AND selected land-cover classes."
             )
         )
         note.setWordWrap(True)
@@ -720,31 +788,124 @@ class LDNPlanEditor(QtWidgets.QWidget):
         intervention_layout.addWidget(self.interventions)
         layout.addWidget(intervention_group)
 
+        value_group = QtWidgets.QGroupBox(self.tr("Value layers"))
+        value_layout = QtWidgets.QVBoxLayout(value_group)
+        value_note = QtWidgets.QLabel(
+            self.tr(
+                "A value layer gives a value per hectare for each pixel, such as "
+                "soil organic carbon or biodiversity, so goals can count value "
+                "instead of area. Pixels where a goal's value layer has no data "
+                "cannot receive the interventions that goal counts."
+            )
+        )
+        value_note.setWordWrap(True)
+        value_layout.addWidget(value_note)
+        self.value_layer_table = QtWidgets.QTableWidget(0, 3)
+        self.value_layer_table.setHorizontalHeaderLabels(
+            [self.tr("Name"), self.tr("Values"), self.tr("Actions")]
+        )
+        self.value_layer_table.verticalHeader().hide()
+        self.value_layer_table.setEditTriggers(
+            QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+        self.value_layer_table.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        header = self.value_layer_table.horizontalHeader()
+        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Fixed)
+        self.value_layer_table.cellDoubleClicked.connect(
+            lambda row, _column: (
+                row < len(self._value_layers)
+                and self._edit_value_layer(self._value_layers[row]["id"])
+            )
+        )
+        value_layout.addWidget(self.value_layer_table)
+        layout.addWidget(value_group)
+
         goal_group = QtWidgets.QGroupBox(self.tr("Goals"))
         goal_layout = QtWidgets.QVBoxLayout(goal_group)
         self.goals = self._summary_table("goal")
         goal_layout.addWidget(self.goals)
         layout.addWidget(goal_group)
 
+        exclusion_group = QtWidgets.QGroupBox(self.tr("Exclusions"))
+        exclusion_layout = QtWidgets.QHBoxLayout(exclusion_group)
+        self.exclusion_summary = QtWidgets.QLabel()
+        self.exclusion_summary.setWordWrap(True)
+        self.exclusion_summary.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        exclusion_layout.addWidget(self.exclusion_summary, 1)
+        self.exclusion_button = QtWidgets.QPushButton(self.tr("Edit exclusions..."))
+        self.exclusion_button.clicked.connect(self._edit_exclusions)
+        exclusion_layout.addWidget(self.exclusion_button)
+        layout.addWidget(exclusion_group)
+
         advanced = QtWidgets.QGroupBox(self.tr("Run settings"))
         form = QtWidgets.QFormLayout(advanced)
         form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.objective = QtWidgets.QComboBox()
-        self.objective.addItem(self.tr("Meet all goals at lowest cost"), "min_cost")
+        self.objective.addItem(self.tr("Meet all targets at lowest cost"), "min_cost")
+        self.objective.addItem(self.tr("Most benefit"), "max_benefit")
         self.objective.addItem(
-            self.tr("Best progress within a budget"), "best_progress"
+            self.tr("Best progress toward targets within a budget"), "best_progress"
+        )
+        self.objective.setToolTip(
+            self.tr(
+                "Lowest cost: meet every target as cheaply as possible, then do as "
+                "well as possible on objectives at that cost.\n"
+                "Most benefit: meet every target, then do as well as possible on "
+                "objectives, spending up to the budget if one is given.\n"
+                "Best progress: get as close to the targets as the budget allows, "
+                "then use objectives to choose among equally close plans."
+            )
         )
         self.budget = QtWidgets.QDoubleSpinBox()
         self.budget.setRange(0, 1e15)
         self.budget.setDecimals(2)
-        self.budget.setEnabled(False)
-        self.objective.currentIndexChanged.connect(
-            lambda index: self.budget.setEnabled(
-                self.objective.itemData(index) == "best_progress"
+        self.budget.setToolTip(
+            self.tr(
+                "Total relative cost the plan may spend. Required for Best progress; "
+                "optional for Most benefit (0 = no budget)."
             )
         )
+        self.objective.currentIndexChanged.connect(self._update_objective_widgets)
         form.addRow(self.tr("Objective"), self.objective)
-        form.addRow(self.tr("Budget"), self.budget)
+        self.budget_label = QtWidgets.QLabel(self.tr("Budget"))
+        form.addRow(self.budget_label, self.budget)
+        self.budget.valueChanged.connect(self._update_objective_widgets)
+        self.objective_hint = QtWidgets.QLabel()
+        self.objective_hint.setWordWrap(True)
+        form.addRow(self.objective_hint)
+        self.combination = QtWidgets.QComboBox()
+        self.combination.addItem(self.tr("Weighted sum"), "weighted")
+        self.combination.addItem(self.tr("In goal order"), "ordered")
+        self.combination.setToolTip(
+            self.tr(
+                "Weighted sum: trade objectives off against each other using their "
+                "weights, each scaled by the best value it could reach alone.\n"
+                "In goal order: get as much as possible of the first objective, "
+                "then the second without giving up the first, and so on."
+            )
+        )
+        self.combination.currentIndexChanged.connect(self._update_objective_widgets)
+        self.combination_label = QtWidgets.QLabel(self.tr("Combine objectives"))
+        form.addRow(self.combination_label, self.combination)
+        self.tolerance = QtWidgets.QDoubleSpinBox()
+        self.tolerance.setRange(0, 50)
+        self.tolerance.setDecimals(2)
+        self.tolerance.setSuffix(" %")
+        self.tolerance.setToolTip(
+            self.tr(
+                "How much of an earlier objective may be given up to improve later "
+                "ones. Small values avoid numerical trouble."
+            )
+        )
+        self.tolerance_label = QtWidgets.QLabel(self.tr("Objective tolerance"))
+        form.addRow(self.tolerance_label, self.tolerance)
         self.backend = QtWidgets.QComboBox()
         self.backend.addItem("HiGHS via SciPy", "scipy")
         try:
@@ -758,6 +919,16 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.time_limit.setRange(1, 3600)
         self.time_limit.setValue(600)
         form.addRow(self.tr("Maximum run time (seconds)"), self.time_limit)
+        self.value_bins = QtWidgets.QSpinBox()
+        self.value_bins.setRange(2, 1024)
+        self.value_bins.setToolTip(
+            self.tr(
+                "Number of value classes per value layer when grouping pixels into "
+                "planning units. More classes follow the values more closely but "
+                "make the problem larger."
+            )
+        )
+        form.addRow(self.tr("Value classes per layer"), self.value_bins)
         self.cost_path = QtWidgets.QLineEdit()
         cost_browse = QtWidgets.QPushButton(self.tr("Browse..."))
         cost_browse.clicked.connect(lambda: self._browse_raster(self.cost_path))
@@ -784,22 +955,31 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.compactness = QtWidgets.QComboBox()
         self.compactness.addItem(self.tr("Off"), "off")
         self.compactness.addItem(self.tr("Standard (no trade-off)"), "standard")
-        self.compactness.addItem(self.tr("Strong (may trade priority)"), "strong")
+        self.compactness.addItem(self.tr("Allow bounded trade-off"), "slack")
         self.compactness.setToolTip(
             self.tr(
-                "Prefer contiguous patches. Standard only chooses among equally cheap, "
-                "equally prioritised plans; Strong may give up priority score for "
-                "larger patches. Neither raises cost or goal shortfall."
+                "Prefer compact treated patches. Standard only chooses among plans "
+                "with the same optimization-stage values. Bounded trade-off allows "
+                "each stage to deteriorate by a limited percentage to improve "
+                "compactness. Budgets and other hard constraints remain in force."
             )
         )
         compact_form.addRow(self.tr("Compactness"), self.compactness)
-        self.compactness_weight = QtWidgets.QDoubleSpinBox()
-        self.compactness_weight.setRange(0.01, 100)
-        self.compactness_weight.setDecimals(2)
-        self.compactness_weight.setToolTip(
-            self.tr("Weight of compactness against priority score in Strong mode.")
+        self.compactness_slack = QtWidgets.QDoubleSpinBox()
+        self.compactness_slack.setRange(0, 100)
+        self.compactness_slack.setDecimals(1)
+        self.compactness_slack.setSuffix(" %")
+        self.compactness_slack.setToolTip(
+            self.tr(
+                "Maximum percentage deterioration allowed from each optimization "
+                "stage's attained value. This can mean more target shortfall or "
+                "cost, or less benefit. Hard constraints, including the budget, "
+                "are not relaxed."
+            )
         )
-        compact_form.addRow(self.tr("Strong-mode weight"), self.compactness_weight)
+        compact_form.addRow(
+            self.tr("Maximum stage trade-off"), self.compactness_slack
+        )
         self.compactness_time_limit = QtWidgets.QSpinBox()
         self.compactness_time_limit.setRange(1, 3600)
         self.compactness_time_limit.setToolTip(
@@ -832,12 +1012,15 @@ class LDNPlanEditor(QtWidgets.QWidget):
         for widget in (
             self.objective,
             self.budget,
+            self.combination,
+            self.tolerance,
             self.backend,
             self.time_limit,
+            self.value_bins,
             self.cost_path,
             self.risk_path,
             self.compactness,
-            self.compactness_weight,
+            self.compactness_slack,
             self.compactness_time_limit,
             self.compactness_gap,
         ):
@@ -853,6 +1036,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
             {
                 "interventions": _DEFAULT_INTERVENTIONS,
                 "goals": [],
+                "value_layers": [],
+                "exclusions": {},
                 "regions": {},
                 "optimization_settings": {},
             }
@@ -979,9 +1164,31 @@ class LDNPlanEditor(QtWidgets.QWidget):
         return [(self.tr("Avoid"), 1), (self.tr("Reduce"), 2), (self.tr("Reverse"), 3)]
 
     def _direction_options(self):
-        return [(self.tr("At least"), "at_least"), (self.tr("At most"), "at_most")]
+        return [
+            (self.tr("At least"), "at_least"),
+            (self.tr("At most"), "at_most"),
+            (self.tr("Maximize"), "maximize"),
+            (self.tr("Minimize"), "minimize"),
+        ]
 
-    def _unit_options(self):
+    def _value_layer(self, layer_id):
+        return next(
+            (layer for layer in self._value_layers if layer["id"] == layer_id), None
+        )
+
+    def _measure_options(self):
+        return [(self.tr("Area"), "")] + [
+            (self.tr("Value: %s") % layer["name"], layer["id"])
+            for layer in self._value_layers
+        ]
+
+    def _unit_options(self, value_layer_id=None):
+        if value_layer_id:
+            layer = self._value_layer(value_layer_id) or {}
+            return [
+                (layer.get("unit") or self.tr("value units"), "value"),
+                (self.tr("% of eligible value"), "percent_value"),
+            ]
         return [
             ("ha", "ha"),
             ("km²", "km2"),
@@ -989,6 +1196,71 @@ class LDNPlanEditor(QtWidgets.QWidget):
             (self.tr("% of selected area"), "percent_region"),
             (self.tr("Custom"), "custom"),
         ]
+
+    def _goal_detail(self, record):
+        directions = {value: label for label, value in self._direction_options()}
+        counting = {value: label for label, value in self._counting_options()}
+        layer_id = record.get("value_layer_id")
+        layer = self._value_layer(layer_id) if layer_id else None
+        measure = (
+            (layer or {}).get("name", self.tr("Unavailable: %s") % layer_id)
+            if layer_id
+            else self.tr("area")
+        )
+        direction = record["direction"]
+        if direction in ("maximize", "minimize"):
+            detail = f"{directions[direction]} {measure}"
+            if float(record.get("weight", 1.0)) != 1.0:
+                detail += " " + self.tr("(weight %g)") % float(record["weight"])
+        else:
+            units = {value: label for label, value in self._unit_options(layer_id)}
+            detail = "{} {:g} {}".format(
+                directions.get(direction, direction),
+                float(record.get("amount") or 0),
+                units.get(record["unit"], record["unit"]),
+            )
+            if layer_id:
+                detail += " " + self.tr("of %s") % measure
+        return detail + " · " + counting.get(record["counting"], record["counting"])
+
+    def _objective_goal_count(self):
+        return sum(
+            1
+            for record in self._goal_rows
+            if record.get("direction") in ("maximize", "minimize")
+        )
+
+    def _update_objective_widgets(self, *_args):
+        objective = self.objective.currentData()
+        uses_budget = objective in ("max_benefit", "best_progress")
+        self.budget.setVisible(uses_budget)
+        self.budget_label.setVisible(uses_budget)
+        several = self._objective_goal_count() > 1
+        self.combination.setVisible(several)
+        self.combination_label.setVisible(several)
+        ordered = several and self.combination.currentData() == "ordered"
+        self.tolerance.setVisible(ordered)
+        self.tolerance_label.setVisible(ordered)
+        hint = ""
+        if objective == "max_benefit" and not self._objective_goal_count():
+            hint = self.tr(
+                "Add a goal that maximizes or minimizes something, such as "
+                "'Maximize soil organic carbon'."
+            )
+        elif (
+            objective == "max_benefit"
+            and self.budget.value() <= 0
+            and not any(
+                record.get("direction") == "at_most" for record in self._goal_rows
+            )
+        ):
+            hint = self.tr(
+                "With no budget and no 'at most' target, the plan treats every "
+                "eligible pixel that adds to a maximized value. Set a budget or an "
+                "'at most' target, such as at most 30 % of eligible area, to limit it."
+            )
+        self.objective_hint.setText(hint)
+        self.objective_hint.setVisible(bool(hint))
 
     def _counting_options(self):
         return [
@@ -1053,20 +1325,13 @@ class LDNPlanEditor(QtWidgets.QWidget):
                         names.get(value, str(value)) for value in record["arr_classes"]
                     )
                 else:
-                    directions = {
-                        value: label for label, value in self._direction_options()
-                    }
-                    units = {value: label for label, value in self._unit_options()}
-                    counting = {
-                        value: label for label, value in self._counting_options()
-                    }
-                    detail = "{} {:g} {} · {}".format(
-                        directions.get(record["direction"], record["direction"]),
-                        record["amount"],
-                        units.get(record["unit"], record["unit"]),
-                        counting.get(record["counting"], record["counting"]),
-                    )
-                summary = QtWidgets.QTableWidgetItem(record["name"] + "\n" + detail)
+                    detail = self._goal_detail(record)
+                name = (
+                    "{}. {}".format(row + 1, record["name"])
+                    if kind == "goal"
+                    else record["name"]
+                )
+                summary = QtWidgets.QTableWidgetItem(name + "\n" + detail)
                 summary.setData(QtCore.Qt.ItemDataRole.UserRole, identifier)
                 tooltip = summary.text()
                 if kind == "goal":
@@ -1099,6 +1364,26 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 preview.setProperty("row_kind", kind)
                 self._preview_buttons.append(preview)
                 action_layout.addWidget(preview)
+                if kind == "goal":
+                    for icon, step, text in (
+                        ("mActionArrowUp.svg", -1, self.tr("Move up: %s")),
+                        ("mActionArrowDown.svg", 1, self.tr("Move down: %s")),
+                    ):
+                        move = QtWidgets.QToolButton()
+                        move.setAutoRaise(True)
+                        move.setIcon(QgsApplication.getThemeIcon(icon))
+                        move.setToolTip(text % record["name"])
+                        move.setAccessibleName(text % record["name"])
+                        move.setObjectName(
+                            "moveUpButton" if step < 0 else "moveDownButton"
+                        )
+                        move.setEnabled(0 <= row + step < len(records))
+                        move.clicked.connect(
+                            lambda _checked=False, i=identifier, d=step: (
+                                self._move_goal(i, d)
+                            )
+                        )
+                        action_layout.addWidget(move)
                 action_layout.addWidget(
                     self._tool_button(
                         "mActionToggleEditing.svg",
@@ -1142,6 +1427,210 @@ class LDNPlanEditor(QtWidgets.QWidget):
             add.clicked.connect(lambda _checked=False, k=kind: self._edit_row(k))
             table.setCellWidget(row, 0, add)
             table.setRowHeight(row, add.sizeHint().height() + 4)
+        self._render_value_layers()
+        self._render_exclusions()
+        self._update_objective_widgets()
+
+    def _render_value_layers(self):
+        kinds = {
+            "density_per_ha": self.tr("Amount per hectare"),
+            "score": self.tr("Score per hectare"),
+            "categorical": self.tr("Values by category"),
+        }
+        table = self.value_layer_table
+        table.clearSpans()
+        table.setRowCount(0)
+        table.setRowCount(len(self._value_layers) + 1)
+        for row, layer in enumerate(self._value_layers):
+            name = QtWidgets.QTableWidgetItem(layer["name"])
+            name.setData(QtCore.Qt.ItemDataRole.UserRole, layer["id"])
+            name.setToolTip(layer.get("path") or "")
+            table.setItem(row, 0, name)
+            detail = kinds.get(layer.get("kind"), layer.get("kind", ""))
+            if layer.get("unit"):
+                detail += " · " + self.tr("totals in %s") % layer["unit"]
+            table.setItem(row, 1, QtWidgets.QTableWidgetItem(detail))
+            actions = QtWidgets.QWidget()
+            action_layout = QtWidgets.QHBoxLayout(actions)
+            action_layout.setContentsMargins(2, 0, 2, 0)
+            action_layout.setSpacing(2)
+            for icon, text, slot, object_name in (
+                (
+                    "mActionAddRasterLayer.svg",
+                    self.tr("Add to map: %s"),
+                    self._show_value_layer,
+                    "showValueLayerButton",
+                ),
+                (
+                    "mActionToggleEditing.svg",
+                    self.tr("Edit: %s"),
+                    self._edit_value_layer,
+                    "editValueLayerButton",
+                ),
+                (
+                    "mActionDeleteSelected.svg",
+                    self.tr("Delete: %s"),
+                    self._delete_value_layer,
+                    "deleteValueLayerButton",
+                ),
+            ):
+                action_layout.addWidget(
+                    self._tool_button(
+                        icon,
+                        text % layer["name"],
+                        lambda _checked=False, f=slot, i=layer["id"]: f(i),
+                        object_name,
+                    )
+                )
+            table.setCellWidget(row, 2, actions)
+            table.setColumnWidth(2, actions.sizeHint().width())
+        row = len(self._value_layers)
+        table.setItem(row, 0, QtWidgets.QTableWidgetItem())
+        table.setSpan(row, 0, 1, 3)
+        add = QtWidgets.QPushButton(self.tr("Add value layer..."))
+        add.setIcon(FileUtils.get_icon("symbologyAdd.svg"))
+        add.setObjectName("addValueLayerButton")
+        add.clicked.connect(lambda _checked=False: self._edit_value_layer())
+        table.setCellWidget(row, 0, add)
+        table.setRowHeight(row, add.sizeHint().height() + 4)
+
+    def _render_exclusions(self):
+        exclusions = self._exclusions or {}
+        if exclusions.get("region_ids") or exclusions.get("land_cover_classes"):
+            self.exclusion_summary.setText(
+                self.tr("Excluded: %s") % self._scope_summary(exclusions)
+            )
+            self.exclusion_summary.setToolTip(
+                self._scope_summary(exclusions, compact=False)
+            )
+        else:
+            self.exclusion_summary.setText(
+                self.tr("No exclusions. Interventions may be placed anywhere eligible.")
+            )
+            self.exclusion_summary.setToolTip("")
+
+    def _move_goal(self, identifier, step):
+        index = next(
+            i for i, item in enumerate(self._goal_rows) if item["id"] == identifier
+        )
+        target = index + step
+        if not 0 <= target < len(self._goal_rows):
+            return
+        rows = self._goal_rows
+        rows[index], rows[target] = rows[target], rows[index]
+        self._render_tables()
+        self.changed.emit()
+
+    def _edit_value_layer(self, identifier=None):
+        from . import ldn_planning_assets as assets
+
+        existing = self._value_layer(identifier) if identifier else None
+        if existing is not None:
+            job = assets.find_value_layer_job(existing)
+            if job is None:
+                QtWidgets.QMessageBox.warning(
+                    self,
+                    self.tr("Value layer"),
+                    self.tr(
+                        "The dataset used by '%s' is no longer available. Delete "
+                        "the value layer or add a new one."
+                    )
+                    % existing["name"],
+                )
+                return
+            band = None
+        else:
+            source = assets.choose_value_source(self)
+            if source is None:
+                return
+            job, band = source
+        dialog = assets.DlgValueLayer(job, self, layer=existing, source_band=band)
+        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted or not dialog.layer:
+            return
+        if existing is None:
+            self._value_layers.append(dialog.layer)
+        else:
+            self._value_layers[self._value_layers.index(existing)] = dialog.layer
+        self._render_tables()
+        self.changed.emit()
+
+    def _show_value_layer(self, identifier):
+        from . import ldn_planning_assets as assets
+
+        layer = self._value_layer(identifier)
+        if layer is not None:
+            assets.add_value_layer_to_map(layer, self)
+
+    def _delete_value_layer(self, identifier):
+        layer = self._value_layer(identifier)
+        if layer is None:
+            return
+        used_by = [
+            goal["name"]
+            for goal in self._goal_rows
+            if goal.get("value_layer_id") == identifier
+        ]
+        if used_by:
+            QtWidgets.QMessageBox.warning(
+                self,
+                self.tr("Value layer in use"),
+                self.tr("Update these goals before deleting this value layer: %s")
+                % ", ".join(used_by),
+            )
+            return
+        if (
+            QtWidgets.QMessageBox.question(
+                self,
+                self.tr("Delete value layer"),
+                self.tr('Delete "%s"?') % layer["name"],
+                QtWidgets.QMessageBox.StandardButton.Yes
+                | QtWidgets.QMessageBox.StandardButton.No,
+                QtWidgets.QMessageBox.StandardButton.No,
+            )
+            != QtWidgets.QMessageBox.StandardButton.Yes
+        ):
+            return
+        self._value_layers.remove(layer)
+        self._render_tables()
+        self.changed.emit()
+
+    def _edit_exclusions(self):
+        dialog = ScopeDialog(
+            self,
+            self._regions,
+            {},
+            self._land_cover_classes.get(self._scope_cover_key, {}),
+            self._exclusions,
+            self._capture_polygon,
+            self._jurisdiction_loader,
+            referenced_region_ids=self._referenced_region_ids(),
+            land_cover_colors=self._land_cover_colors.get(self._scope_cover_key, {}),
+            title=self.tr("Exclusions"),
+            note=self.tr(
+                "No intervention is placed in the selected areas or on the selected "
+                "land-cover classes, whatever the goals say. Targets in '% of "
+                "eligible area' leave excluded land out; targets in '% of selected "
+                "area' still count it."
+            ),
+            show_land_types=False,
+        )
+
+        def apply_exclusions():
+            scope = dialog.scope()
+            self._exclusions = {
+                "region_ids": scope["region_ids"],
+                "land_cover_classes": scope["land_cover_classes"],
+                "land_cover_layer_id": (
+                    self._scope_cover_key if scope["land_cover_classes"] else None
+                ),
+            }
+            self._regions = dialog.regions()
+            self._render_tables()
+            self.changed.emit()
+
+        dialog.accepted.connect(apply_exclusions)
+        dialog.finished.connect(dialog.deleteLater)
+        dialog.open()
 
     def _preview_row(self, kind, identifier, checked):
         for other in self._preview_buttons:
@@ -1197,9 +1686,11 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 )
                 record.update(
                     intervention_ids=[default] if default else [],
+                    value_layer_id=None,
                     direction="at_least",
                     amount=0,
                     unit="km2",
+                    weight=1.0,
                     counting="treated_area",
                 )
         else:
@@ -1225,7 +1716,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         dialog.open()
 
     def _referenced_region_ids(self):
-        region_ids = set()
+        region_ids = set((self._exclusions or {}).get("region_ids") or [])
         for record in self._intervention_rows + self._goal_rows:
             region_ids.update(record.get("region_ids") or [])
         return region_ids
@@ -1320,12 +1811,16 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "direction": "at_least",
                 "amount": 0,
                 "unit": "km2",
+                "value_layer_id": None,
+                "weight": 1.0,
                 "counting": "treated_area",
                 "intervention_ids": [],
                 **copy.deepcopy(row),
             }
             for index, row in enumerate(setup.get("goals") or [])
         ]
+        self._value_layers = copy.deepcopy(setup.get("value_layers") or [])
+        self._exclusions = copy.deepcopy(setup.get("exclusions") or {})
         scope_cover = setup.get("scope_land_cover")
         selected_cover = (
             f"{scope_cover['job_id']}:{scope_cover.get('band_index', 1)}"
@@ -1340,6 +1835,18 @@ class LDNPlanEditor(QtWidgets.QWidget):
             max(0, self.objective.findData(settings.get("objective", "min_cost")))
         )
         self.budget.setValue(float(settings.get("budget") or 0))
+        self.combination.setCurrentIndex(
+            max(
+                0,
+                self.combination.findData(
+                    settings.get("objective_combination", "weighted")
+                ),
+            )
+        )
+        self.tolerance.setValue(
+            100.0 * float(settings.get("objective_tolerance", 0.001))
+        )
+        self.value_bins.setValue(int(settings.get("value_bins", 32)))
         self.backend.setCurrentIndex(
             max(0, self.backend.findData(settings.get("solver_backend", "scipy")))
         )
@@ -1349,7 +1856,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.compactness.setCurrentIndex(
             max(0, self.compactness.findData(settings.get("compactness", "standard")))
         )
-        self.compactness_weight.setValue(float(settings.get("compactness_weight", 1.0)))
+        self.compactness_slack.setValue(
+            float(settings.get("compactness_slack_percent", 5.0))
+        )
         self.compactness_time_limit.setValue(
             int(settings.get("compactness_time_limit_seconds") or 180)
         )
@@ -1385,6 +1894,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                     self.tr("Intervention classes, effectiveness, or cost are invalid.")
                 )
         else:
+            name = record["name"]
             ids = {item["id"] for item in self._intervention_rows}
             if (
                 not record["intervention_ids"]
@@ -1393,18 +1903,29 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 raise ValueError(
                     self.tr("Each goal needs a name and valid intervention IDs.")
                 )
-            if (
-                record["direction"] not in ("at_least", "at_most")
-                or record["amount"] < 0
+            direction = record["direction"]
+            if direction not in ("at_least", "at_most", "maximize", "minimize"):
+                raise ValueError(self.tr("Goal direction is invalid."))
+            if direction in ("at_least", "at_most") and (
+                record.get("amount") is None or record["amount"] < 0
             ):
-                raise ValueError(self.tr("Goal direction or amount is invalid."))
-            if record["unit"] not in (
-                "ha",
-                "km2",
-                "percent_eligible",
-                "percent_region",
-                "custom",
+                raise ValueError(self.tr("Enter the amount for target '%s'.") % name)
+            if direction in ("maximize", "minimize") and (
+                float(record.get("weight", 1.0)) <= 0
             ):
+                raise ValueError(self.tr("Objective weights must be positive."))
+            layer_id = record.get("value_layer_id")
+            if layer_id and self._value_layer(layer_id) is None:
+                raise ValueError(
+                    self.tr("Goal '%s' uses a value layer that no longer exists.")
+                    % name
+                )
+            valid_units = (
+                ("value", "percent_value")
+                if layer_id
+                else ("ha", "km2", "percent_eligible", "percent_region", "custom")
+            )
+            if record["unit"] not in valid_units:
                 raise ValueError(self.tr("Goal unit is invalid."))
             if record["counting"] not in ("treated_area", "effective_area", "net_bau"):
                 raise ValueError(self.tr("Goal counting method is invalid."))
@@ -1425,21 +1946,37 @@ class LDNPlanEditor(QtWidgets.QWidget):
         for kind in ("intervention", "goal"):
             for record in self._rows(kind):
                 self._validate_record(kind, record)
-        if self.objective.currentData() == "best_progress" and self.budget.value() <= 0:
+        self._validate_scope_cover(self._exclusions)
+        self._validate_scope_values(self._exclusions)
+        objective = self.objective.currentData()
+        if objective == "best_progress" and self.budget.value() <= 0:
             raise ValueError(
                 self.tr("Enter a positive budget for best-progress optimization.")
             )
+        if objective == "max_benefit" and not self._objective_goal_count():
+            raise ValueError(
+                self.tr(
+                    "Most benefit needs at least one goal that maximizes or "
+                    "minimizes something."
+                )
+            )
+        uses_budget = objective == "best_progress" or (
+            objective == "max_benefit" and self.budget.value() > 0
+        )
         return {
             "interventions": copy.deepcopy(self._intervention_rows),
             "goals": copy.deepcopy(self._goal_rows),
+            "value_layers": copy.deepcopy(self._value_layers),
+            "exclusions": copy.deepcopy(self._exclusions),
             "regions": copy.deepcopy(self._regions),
             "scope_land_cover": self._scope_land_cover_value(),
             "optimization_settings": {
                 **self._settings,
-                "objective": self.objective.currentData(),
-                "budget": self.budget.value()
-                if self.objective.currentData() == "best_progress"
-                else None,
+                "objective": objective,
+                "budget": self.budget.value() if uses_budget else None,
+                "objective_combination": self.combination.currentData(),
+                "objective_tolerance": self.tolerance.value() / 100.0,
+                "value_bins": self.value_bins.value(),
                 "planning_unit_target_cells": 500_000,
                 "solver_backend": self.backend.currentData(),
                 "max_run_seconds": self.time_limit.value(),
@@ -1447,7 +1984,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "cost_raster_path": self.cost_path.text().strip() or None,
                 "risk_raster_path": self.risk_path.text().strip() or None,
                 "compactness": self.compactness.currentData(),
-                "compactness_weight": self.compactness_weight.value(),
+                "compactness_slack_percent": self.compactness_slack.value(),
                 "compactness_time_limit_seconds": self.compactness_time_limit.value(),
                 "compactness_mip_gap": self.compactness_gap.value() / 100.0,
             },
@@ -1457,7 +1994,11 @@ class LDNPlanEditor(QtWidgets.QWidget):
         if not scope.get("land_cover_classes"):
             return
         if not self._scope_cover_key:
-            raise ValueError(self.tr("Select the land-cover layer used by the scope."))
+            raise ValueError(
+                self.tr(
+                    "Select the land-cover layer used by the scopes and exclusions."
+                )
+            )
         if scope.get("land_cover_layer_id") != self._scope_cover_key:
             raise ValueError(
                 self.tr(
@@ -1515,6 +2056,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
 
     def _update_compactness_widgets(self):
         mode = self.compactness.currentData()
-        self.compactness_weight.setEnabled(mode == "strong")
+        self.compactness_slack.setEnabled(mode == "slack")
         self.compactness_time_limit.setEnabled(mode != "off")
         self.compactness_gap.setEnabled(mode != "off")

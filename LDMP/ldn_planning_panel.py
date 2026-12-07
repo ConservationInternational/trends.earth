@@ -19,7 +19,6 @@ from .ldn_planning_actions import (
     land_types_factory,
     launch_calculate_dialog,
     open_excel_report,
-    priority_factory,
 )
 
 SETTINGS_KEY = "trends_earth/ldn_planning_setups"
@@ -27,15 +26,13 @@ VIEW_SETTINGS_KEY = "trends_earth/ldn_planning_view"
 RESULTS = (
     ("arr", "Avoid / Reduce / Reverse", "ldn-planning-arr", (1,)),
     ("land_types", "Land types (optional)", "ldn-planning-land-types", (1,)),
-    ("priority", "Priority layers", "ldn-planning-priority", (1, 2, 3)),
     ("scenario", "Completed plan", "ldn-planning-plan", (1, 2, 3)),
 )
 AVAILABLE = (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY)
-AOI_FILTERED_RESULTS = ("arr", "land_types", "priority")
+AOI_FILTERED_RESULTS = ("arr", "land_types")
 AUTO_SELECT_RESULT_KEYS = {
     "ldn-planning-arr": "arr",
     "ldn-planning-land-types": "land_types",
-    "ldn-planning-priority": "priority",
 }
 
 
@@ -44,6 +41,8 @@ def new_setup(area=None):
         "id": str(uuid.uuid4()),
         "interventions": LDNPlanEditor.default_interventions(),
         "goals": [],
+        "value_layers": [],
+        "exclusions": {},
         "regions": {},
         "scope_land_cover": None,
         "comparison_job_id": None,
@@ -105,8 +104,7 @@ def validate_context(context):
 def validate_selections(selections):
     if (
         not isinstance(selections, dict)
-        or not set(selections)
-        <= {"arr", "land_types", "priority", "baseline", "land_cover"}
+        or not set(selections) <= {"arr", "land_types", "baseline", "land_cover"}
         or any(
             not isinstance(selection, dict)
             or not isinstance(selection.get("job_id"), str)
@@ -307,8 +305,8 @@ class PlanningPanel(QtWidgets.QWidget):
         body_layout = QtWidgets.QVBoxLayout(body)
         note = QtWidgets.QLabel(
             self.tr(
-                "Choose optional priority layers, define interventions and "
-                "measurable goals, then run an open-source allocation optimizer."
+                "Prepare inputs, define interventions, value layers and goals, "
+                "then run an open-source allocation optimizer."
             )
         )
         note.setWordWrap(True)
@@ -319,9 +317,8 @@ class PlanningPanel(QtWidgets.QWidget):
         self.section_titles = {}
         for key, title in (
             ("prepare", self.tr("1  Prepare inputs")),
-            ("ranking", self.tr("2  Optional priority layers")),
-            ("goals", self.tr("3  Interventions and goals")),
-            ("scenario", self.tr("4  Run plan")),
+            ("goals", self.tr("2  Interventions and goals")),
+            ("scenario", self.tr("3  Run plan")),
         ):
             section = QgsCollapsibleGroupBox(title)
             section_layout = QtWidgets.QVBoxLayout(section)
@@ -474,7 +471,6 @@ class PlanningPanel(QtWidgets.QWidget):
             section_key = {
                 "arr": "prepare",
                 "land_types": "prepare",
-                "priority": "ranking",
                 "scenario": "scenario",
             }[key]
             if key == "scenario":
@@ -917,7 +913,6 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         defaults = {
             "prepare": True,
-            "ranking": False,
             "goals": True,
             "scenario": True,
             "results": False,
@@ -995,29 +990,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 if isinstance(values, list)
                 else [self.tr("Land types: Not available")]
             )
-        elif key == "priority":
-            classes = summary.get("classes", {})
-            classes = classes if isinstance(classes, dict) else {}
-            items = []
-            for name in ("avoid", "reduce", "reverse"):
-                value = classes.get(name, {})
-                value = value if isinstance(value, dict) else {}
-                scored = area(self.tr(name.title()), value.get("scored_area_km2"))
-                coverage = value.get("coverage_fraction")
-                if scored:
-                    items.append(scored)
-                if (
-                    isinstance(coverage, (int, float))
-                    and not isinstance(coverage, bool)
-                    and math.isfinite(coverage)
-                ):
-                    items.append(
-                        self.tr("%s coverage: %s%%")
-                        % (name.title(), f"{coverage * 100:.1f}")
-                    )
-                else:
-                    items.append(self.tr("%s coverage: Not available") % name.title())
-            items.append(self.tr("Scores compare only within each class."))
         else:
             projection = report.get("projection", {})
             projection = projection if isinstance(projection, dict) else {}
@@ -1244,7 +1216,7 @@ class PlanningPanel(QtWidgets.QWidget):
             )
 
     def _scope_preview_configuration(self, request):
-        from .calculate_ldn_priority import job_raster_path
+        from .ldn_planning_assets import job_raster_path
 
         arr = self._selected("arr")
         if arr is None:
@@ -1456,7 +1428,7 @@ class PlanningPanel(QtWidgets.QWidget):
         }
 
     def _refresh_comparison_combo(self, selected_id):
-        from .calculate_ldn_priority import planning_raster_jobs
+        from .ldn_planning_assets import planning_raster_jobs
 
         blocked = self.comparison_combo.blockSignals(True)
         self.comparison_combo.clear()
@@ -1726,8 +1698,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 if self.adopt_area_button.isVisible()
                 else self.region_selector
             ),
-            "ranking": self.combos["priority"],
-            "priority": self.combos["priority"],
             "context": self.context_group,
             "breakdown": self.input_context_group,
             "goals": self.section_groups["goals"],
@@ -1744,11 +1714,10 @@ class PlanningPanel(QtWidgets.QWidget):
         widget.setFocus()
 
     def _scenario_params(self, check_files=False):
-        from te_algorithms.common.checksum import file_checksum
         from te_algorithms.gdal.util import dataset_checksums
 
         from .calculate_ldn_planning import _status_type
-        from .calculate_ldn_priority import job_raster_path
+        from .ldn_planning_assets import job_raster_path
 
         inputs = self._inputs()
         if inputs is None:
@@ -1985,7 +1954,7 @@ class PlanningPanel(QtWidgets.QWidget):
             raise ValueError(self.tr("Add at least one intervention."))
         selected_region_ids = {
             region_id
-            for row in [*plan["interventions"], *plan["goals"]]
+            for row in [*plan["interventions"], *plan["goals"], plan["exclusions"]]
             for region_id in row.get("region_ids") or []
         }
         uses_admin_regions = any(
@@ -2005,13 +1974,14 @@ class PlanningPanel(QtWidgets.QWidget):
             params["admin_jurisdictions_path"] = params.get("jurisdictions_path")
         if any(
             row.get("land_cover_classes")
-            for row in [*plan["interventions"], *plan["goals"]]
+            for row in [*plan["interventions"], *plan["goals"], plan["exclusions"]]
         ):
             scope_cover = plan.get("scope_land_cover")
             if not scope_cover:
                 raise ValueError(
                     self.tr(
-                        "Select the land-cover layer used by intervention and goal scopes."
+                        "Select the land-cover layer used by goal scopes and "
+                        "exclusions."
                     )
                 )
             cover_key = f"{scope_cover['job_id']}:{scope_cover['band_index']}"
@@ -2019,7 +1989,8 @@ class PlanningPanel(QtWidgets.QWidget):
             if cover_band is None:
                 raise ValueError(
                     self.tr(
-                        "The land-cover layer used by intervention or goal scopes is unavailable."
+                        "The land-cover layer used by goal scopes or exclusions is "
+                        "unavailable."
                     )
                 )
             params["scope_land_cover_path"] = str(cover_band.path)
@@ -2029,37 +2000,20 @@ class PlanningPanel(QtWidgets.QWidget):
                 str(code): label
                 for code, label in self._land_cover_class_labels(cover_band).items()
             }
-        priority = self._selected("priority")
-        if inputs["selections"].get("priority") and priority is None:
-            raise ValueError(self.tr("The selected priority layers are unavailable."))
-        if priority is not None:
-            if self._lineage_states.get("priority") == "stale":
-                raise ValueError(self.tr("The selected priority layers need updating."))
-            if self._lineage_states.get("priority") != "match":
-                raise ValueError(
-                    self.tr("The selected priority layers are not verified.")
-                )
-            from .calculate_ldn_priority import priority_coverage_path
+        from .ldn_planning_assets import resolve_value_layer
 
-            score_path, priority_result = job_raster_path(priority)
-            coverage_path = priority_coverage_path(priority_result)
-            score_sha256 = (
-                (priority_result.data or {})
-                .get("report", {})
-                .get("summary", {})
-                .get("score_sha256")
-            )
-            if check_files and (
-                not score_sha256 or file_checksum(score_path) != score_sha256
-            ):
-                raise ValueError(self.tr("The priority score raster has changed."))
-            params.update(
-                {
-                    "priority_score_path": score_path,
-                    "priority_coverage_path": coverage_path,
-                }
-            )
+        referenced_layers = {
+            goal["value_layer_id"]
+            for goal in plan["goals"]
+            if goal.get("value_layer_id")
+        }
+        value_layers = [
+            resolve_value_layer(layer, verify=check_files)
+            for layer in plan["value_layers"]
+            if layer["id"] in referenced_layers
+        ]
         params.update(plan)
+        params["value_layers"] = value_layers
         params["regions"] = copy.deepcopy(setup.get("regions") or {})
         params["region_source_paths"] = sorted(
             {
@@ -2094,8 +2048,6 @@ class PlanningPanel(QtWidgets.QWidget):
                     "scope_land_cover_path",
                     "jurisdictions_path",
                     "admin_jurisdictions_path",
-                    "priority_score_path",
-                    "priority_coverage_path",
                     "risk_raster_path",
                     "cost_raster_path",
                 )
@@ -2105,6 +2057,12 @@ class PlanningPanel(QtWidgets.QWidget):
                 {
                     f"region_source_{index}": dataset_checksums(path)
                     for index, path in enumerate(params["region_source_paths"])
+                }
+            )
+            params["input_checksums"].update(
+                {
+                    f"value_layer_{layer['id']}": dataset_checksums(layer["path"])
+                    for layer in value_layers
                 }
             )
         return params
@@ -2120,9 +2078,12 @@ class PlanningPanel(QtWidgets.QWidget):
             self._readiness_state = self.tr("Needs attention")
             message = str(exc)
             lowered = message.lower()
-            if "priority" in lowered or "ranking" in lowered:
-                focus, label = "ranking", self.tr("Review priority layers")
-            elif "goal" in lowered or "intervention" in lowered:
+            if (
+                "goal" in lowered
+                or "intervention" in lowered
+                or "value layer" in lowered
+                or "exclusion" in lowered
+            ):
                 focus, label = "goals", self.tr("Review interventions and goals")
             elif (
                 "baseline" in lowered
@@ -2162,8 +2123,12 @@ class PlanningPanel(QtWidgets.QWidget):
             )
             goals = self._setup().get("goals", [])
             ready_text = self.tr(
-                "%d goals and %d interventions configured. Priority layers are optional."
-            ) % (len(goals), len(self._setup().get("interventions", [])))
+                "%d goals, %d interventions and %d value layers configured."
+            ) % (
+                len(goals),
+                len(self._setup().get("interventions", [])),
+                len(self._setup().get("value_layers", [])),
+            )
             self.readiness_label.setText(
                 self.tr(
                     "Scenario configured, but some source links or ARR input "
@@ -2178,7 +2143,7 @@ class PlanningPanel(QtWidgets.QWidget):
     def refresh(self, *_args):
         if self._disposed:
             return
-        from .calculate_ldn_priority import planning_raster_jobs
+        from .ldn_planning_assets import planning_raster_jobs
 
         blocked = self.region_selector.blockSignals(True)
         try:
@@ -2438,10 +2403,6 @@ class PlanningPanel(QtWidgets.QWidget):
                     self.tr("Define land types..."),
                     self.tr("Revise land types..."),
                 ),
-                "priority": (
-                    self.tr("Create priority layers..."),
-                    self.tr("Revise priority layers..."),
-                ),
                 "scenario": (
                     self.tr("Optimize and run plan"),
                     self.tr("Run plan again"),
@@ -2498,10 +2459,7 @@ class PlanningPanel(QtWidgets.QWidget):
                 else self.tr("Add goals")
             )
         else:
-            result_key = {
-                "prepare": "arr",
-                "ranking": "priority",
-            }[key]
+            result_key = {"prepare": "arr"}[key]
             state = self._lineage_states.get(result_key, "empty")
             state_label = {
                 "match": self.tr("Ready"),
@@ -2509,14 +2467,8 @@ class PlanningPanel(QtWidgets.QWidget):
                 "unknown": self.tr("Check input"),
                 "processing": self.tr("Running"),
                 "failed": self.tr("Failed"),
-                "empty": (
-                    self.tr("Optional")
-                    if key == "ranking"
-                    else self.tr("Select inputs")
-                ),
+                "empty": self.tr("Select inputs"),
             }[state]
-            if key == "ranking" and state in ("stale", "unknown"):
-                state_label = self.tr("Not used")
         self.section_groups[key].setTitle(
             f"{self.section_titles[key]}  ·  {state_label}"
         )
@@ -2610,18 +2562,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 self.tr("%s input ID is missing. Recreate this result.") % selection_key
             )
 
-        if key == "priority":
-            if not selections.get("arr"):
-                missing.append(
-                    self.tr("Select an ARR classification to check its input.")
-                )
-            for selection_key, path_key, band_key, job_key in (
-                ("arr", "arr_layer_path", "arr_band_index", "arr_job_id"),
-                ("land_types", "land_type_path", None, "land_type_job_id"),
-            ):
-                mismatch = check_raster(selection_key, path_key, band_key, job_key)
-                if mismatch:
-                    return "stale", mismatch
         if missing:
             return "unknown", " ".join(missing)
         return "match", self.tr(
@@ -2633,8 +2573,6 @@ class PlanningPanel(QtWidgets.QWidget):
             self._launch(arr_factory)
         elif key == "land_types":
             self._launch(land_types_factory)
-        elif key == "priority":
-            self._prioritize()
         elif key == "scenario":
             self._scenario()
 
@@ -2660,7 +2598,6 @@ class PlanningPanel(QtWidgets.QWidget):
             self._launching_result_key = {
                 arr_factory: "arr",
                 land_types_factory: "land_types",
-                priority_factory: "priority",
             }.get(factory)
             try:
                 launch_calculate_dialog(
@@ -2719,38 +2656,6 @@ class PlanningPanel(QtWidgets.QWidget):
                 "context": inputs["context"],
             }
         )
-
-    def _prioritize(self):
-        arr = self._selected("arr")
-        if arr is None:
-            QtWidgets.QMessageBox.information(
-                self,
-                self.tr("Select ARR"),
-                self.tr("Choose an ARR classification first."),
-            )
-            return
-        kwargs = {"draft_name": "priority-" + self._setup()["id"]}
-        land_types = self._selected("land_types")
-        if self._inputs()["selections"].get("land_types") and land_types is None:
-            QtWidgets.QMessageBox.warning(
-                self,
-                self.tr("Dataset unavailable"),
-                self.tr(
-                    "The selected land types are unavailable. Restore or replace them."
-                ),
-            )
-            return
-        previous = self._selected("priority")
-        if previous is not None:
-            if not job_manager.ensure_params_loaded(previous):
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Settings unavailable"),
-                    self.tr("The selected priority settings cannot be loaded."),
-                )
-                return
-            kwargs["preselect_priority_settings"] = copy.deepcopy(previous.params or {})
-        self._launch(priority_factory, **kwargs)
 
     def _scenario(self):
         self._update_status()

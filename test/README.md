@@ -42,8 +42,11 @@ polygon-only and combined targets, zero-target runs, immutable results, and
 comparison preflight. They also check explicit project selection in dataset
 shortcuts, consolidated Algorithms entries, and a 480-pixel-wide tab with long
 dataset names, collapsible controls, and keyboard access to the candidate map.
-[`test_ldn_prioritization.py`](test_ldn_prioritization.py)
-also covers project migration and the tab's lifecycle and News navigation.
+It also covers value-layer goals that maximize a value (for example soil
+organic carbon) on a limited share of land, with plan-level exclusions.
+[`test_ldn_planning_inputs.py`](test_ldn_planning_inputs.py) covers planning
+input import, the value-layer source picker, AOI coverage filters, setup
+storage, and the tab's lifecycle and News navigation.
 No API credentials are needed. Use matching algorithms/schemas sources or
 packages when validating coordinated unreleased changes.
 

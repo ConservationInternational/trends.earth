@@ -25,17 +25,8 @@ from LDMP.calculate_ldn_planning import (
     DlgCalculateLDNPlanningHotspots,
     DlgCalculateLDNPlanningLandTypes,
 )
-from LDMP.calculate_ldn_priority import (
-    DlgCalculateLDNPlanningPriority,
-    DlgPriorityCriterion,
-    priority_coverage_path,
-)
 from LDMP.conf import KNOWN_SCRIPTS
 from LDMP.jobs.manager import JobManager, job_manager
-from LDMP.localexecution.ldn_planning import (
-    compute_arr_local,
-    compute_priority_local,
-)
 
 
 def make_raster(path, values):
@@ -53,19 +44,12 @@ def make_raster(path, values):
     dataset = None
 
 
-class PriorityInputTests(unittest.TestCase):
-    def test_existing_priority_datasets_filter_by_aoi_coverage(self):
+class PlanningDatasetTests(unittest.TestCase):
+    def test_value_source_picker_filters_by_aoi_coverage(self):
         from te_schemas.results import RasterResults, VectorResults
 
-        parent = QtWidgets.QWidget()
-        parent.cache_refresh_about_to_begin = Mock()
-        parent.cache_refresh_finished = Mock()
-        parent.refreshing_filesystem_cache = False
-        dialog = DlgCalculateLDNPlanningPriority(
-            Mock(),
-            KNOWN_SCRIPTS[DlgCalculateLDNPlanningPriority.LOCAL_SCRIPT_NAME],
-            parent,
-        )
+        from LDMP import ldn_planning_assets
+
         aoi = Mock()
         band = SimpleNamespace(
             band_info=SimpleNamespace(
@@ -103,37 +87,32 @@ class PriorityInputTests(unittest.TestCase):
                 )
             return QtWidgets.QDialog.Rejected
 
-        try:
-            with (
-                patch(
-                    "LDMP.areaofinterest.try_prepare_area_of_interest", return_value=aoi
-                ),
-                patch("LDMP.data_io._get_usable_bands", return_value=[band]) as bands,
-                patch(
-                    "LDMP.data_io._dataset_footprint_coverage",
-                    side_effect=lambda _aoi, result, _job: result.coverage,
-                ),
-                patch(
-                    "LDMP.calculate_ldn_priority._vector_footprint_coverage",
-                    side_effect=lambda _aoi, result: result.coverage,
-                ),
-                patch.object(job_manager, "get_planning_input_jobs", return_value=jobs),
-                patch.object(job_manager, "ensure_results_loaded", return_value=True),
-                patch(
-                    "LDMP.ldn_planning_assets.input_display_name",
-                    side_effect=lambda j: j.task_name,
-                ),
-                patch.object(QtWidgets.QDialog, "exec", inspect_picker),
-            ):
-                dialog._choose_existing_dataset()
-            bands.assert_called_once_with(band_name="any", aoi=aoi)
-            self.assertEqual(shown, [["Land"], ["raster-cover", "vector-cover"]])
-        finally:
-            dialog.close()
-            parent.close()
+        with (
+            patch("LDMP.areaofinterest.try_prepare_area_of_interest", return_value=aoi),
+            patch("LDMP.data_io._get_usable_bands", return_value=[band]) as bands,
+            patch(
+                "LDMP.data_io._dataset_footprint_coverage",
+                side_effect=lambda _aoi, result, _job: result.coverage,
+            ),
+            patch(
+                "LDMP.ldn_planning_assets.vector_footprint_coverage",
+                side_effect=lambda _aoi, result: result.coverage,
+            ),
+            patch.object(job_manager, "get_planning_input_jobs", return_value=jobs),
+            patch.object(job_manager, "ensure_results_loaded", return_value=True),
+            patch(
+                "LDMP.ldn_planning_assets.input_display_name",
+                side_effect=lambda j: j.task_name,
+            ),
+            patch.object(QtWidgets.QDialog, "exec", inspect_picker),
+        ):
+            self.assertIsNone(ldn_planning_assets.choose_value_source())
+        bands.assert_called_once_with(band_name="any", aoi=aoi)
+        # Imported inputs, then land cover (values per class), then other bands.
+        self.assertEqual(shown, [["raster-cover", "vector-cover"], ["Land"], []])
 
     def test_vector_footprint_coverage_transforms_projected_extent(self):
-        from LDMP.calculate_ldn_priority import _vector_footprint_coverage
+        from LDMP.ldn_planning_assets import vector_footprint_coverage
 
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "input.gpkg")
@@ -152,15 +131,10 @@ class PriorityInputTests(unittest.TestCase):
             aoi = Mock()
             aoi.calc_frac_overlap.return_value = 0.99
             result = SimpleNamespace(uri=SimpleNamespace(uri=path))
-            self.assertEqual(_vector_footprint_coverage(aoi, result), 0.99)
+            self.assertEqual(vector_footprint_coverage(aoi, result), 0.99)
             extent = aoi.calc_frac_overlap.call_args.args[0].boundingBox()
             self.assertAlmostEqual(extent.xMaximum(), 1, places=4)
             self.assertAlmostEqual(extent.yMaximum(), 1, places=4)
-
-    def test_priority_dropdown_uses_aoi_filter(self):
-        from LDMP.ldn_planning_panel import AOI_FILTERED_RESULTS
-
-        self.assertIn("priority", AOI_FILTERED_RESULTS)
 
     def test_arr_description_labels_wrap_without_manual_breaks(self):
         parent = QtWidgets.QWidget()
@@ -281,8 +255,8 @@ class PriorityInputTests(unittest.TestCase):
         )
         from te_schemas.results import Band as JobBand
 
-        from LDMP.calculate_ldn_priority import planning_raster_jobs
         from LDMP.data_io import _get_usable_bands
+        from LDMP.ldn_planning_assets import planning_raster_jobs
 
         band = JobBand(name="LDN Planning - Avoid/Reduce/Reverse", metadata={})
         uri = URI(uri=Path("/arr.tif"))
@@ -321,7 +295,7 @@ class PriorityInputTests(unittest.TestCase):
         _get_usable_bands.cache_clear()
         try:
             with (
-                patch("LDMP.calculate_ldn_priority.job_manager", manager),
+                patch("LDMP.ldn_planning_assets.job_manager", manager),
                 patch("LDMP.data_io.job_manager", manager),
             ):
                 self.assertEqual(planning_raster_jobs("ldn-planning-arr"), [job])
@@ -428,7 +402,7 @@ class PriorityInputTests(unittest.TestCase):
             patch("LDMP.region_selector.download.get_admin_bounds", return_value={}),
             patch("LDMP.region_selector.get_admin_bbox", return_value=None),
             patch("LDMP.ldn_planning_panel.job_manager", manager),
-            patch("LDMP.calculate_ldn_priority.job_manager", manager),
+            patch("LDMP.ldn_planning_assets.job_manager", manager),
             patch("LDMP.ldn_planning_panel.current_area", return_value=area),
             patch("LDMP.ldn_planning_panel.baseline_bands", return_value=[]),
         ):
@@ -455,7 +429,7 @@ class PriorityInputTests(unittest.TestCase):
             panel.dispose()
             panel.close()
 
-    def test_priority_workflow_dialogs_initialize_with_registered_scripts(self):
+    def test_planning_workflow_dialogs_initialize_with_registered_scripts(self):
         parent = QtWidgets.QWidget()
         parent.cache_refresh_about_to_begin = Mock()
         parent.cache_refresh_finished = Mock()
@@ -470,7 +444,6 @@ class PriorityInputTests(unittest.TestCase):
                 DlgCalculateLDNPlanningARR,
                 DlgCalculateLDNPlanningHotspots,
                 DlgCalculateLDNPlanningLandTypes,
-                DlgCalculateLDNPlanningPriority,
                 DlgCalculateCounterbalancing,
             ):
                 dialog = dialog_type(
@@ -490,110 +463,12 @@ class PriorityInputTests(unittest.TestCase):
                         for label in dialog.findChildren(QtWidgets.QLabel)
                     )
                 )
-                if dialog_type is DlgCalculateLDNPlanningPriority:
-                    self.assertEqual(dialog.windowTitle(), "Create priority layers")
-                    self.assertEqual(
-                        dialog.button_box.button(QtWidgets.QDialogButtonBox.Ok).text(),
-                        "Create priority scores",
-                    )
-                    menu_actions = dialog.class_add_buttons["avoid"].menu().actions()
-                    self.assertEqual(
-                        [action.text() for action in menu_actions],
-                        ["Use existing dataset...", "Import custom dataset..."],
-                    )
-                    # ARR, land types and jurisdictions come from the project.
-                    self.assertEqual(
-                        [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())],
-                        ["Avoid", "Reduce", "Reverse"],
-                    )
-                    for name in ("combo_arr", "combo_land_types", "paths"):
-                        self.assertFalse(hasattr(dialog, name))
-                    settings = dialog._settings()
-                    self.assertEqual(settings["zones_source"], "none")
-                    self.assertIsNone(settings["land_type_job_id"])
-                    self.assertNotIn("exclusion_path", settings)
                 dialog.close()
         parent.close()
 
-    def test_priority_refresh_hides_replaced_criteria_widgets(self):
-        parent = QtWidgets.QWidget()
-        parent.cache_refresh_about_to_begin = Mock()
-        parent.cache_refresh_finished = Mock()
-        parent.refreshing_filesystem_cache = False
-        with (
-            patch(
-                "LDMP.calculate.download.get_admin_bounds", return_value={"country": {}}
-            ),
-            patch("LDMP.calculate.download.get_cities", return_value={"city": {}}),
-            patch.object(DlgCalculateLDNPlanningPriority, "_restore_draft"),
-            patch.object(DlgCalculateLDNPlanningPriority, "_store_draft"),
-        ):
-            dialog = DlgCalculateLDNPlanningPriority(
-                Mock(),
-                KNOWN_SCRIPTS[DlgCalculateLDNPlanningPriority.LOCAL_SCRIPT_NAME],
-                parent,
-            )
-            dialog._firstShowEvent = False
-            dialog.show()
-            QtWidgets.QApplication.processEvents()
-
-            for index, arr_class in enumerate(("avoid", "reduce", "reverse")):
-                dialog.tabs.setCurrentIndex(index)
-                empty_state = dialog.criteria_lists[arr_class].itemAt(0).widget()
-                self.assertTrue(empty_state.isVisible())
-                dialog._refresh()
-                self.assertTrue(empty_state.isHidden())
-                empty_state = dialog.criteria_lists[arr_class].itemAt(0).widget()
-                QtWidgets.QApplication.processEvents()
-                self.assertTrue(empty_state.isVisible())
-
-                dialog.entries.append(
-                    {
-                        "kind": "direct",
-                        "criterion": {"arr_class": arr_class, "weight": 1},
-                    }
-                )
-                dialog._refresh()
-                self.assertTrue(empty_state.isHidden())
-                card = dialog.criteria_lists[arr_class].itemAt(0).widget()
-                self.assertIsInstance(card, QtWidgets.QFrame)
-                QtWidgets.QApplication.processEvents()
-                self.assertTrue(card.isVisible())
-
-                dialog.entries.clear()
-                dialog._refresh()
-                self.assertTrue(card.isHidden())
-                QtWidgets.QApplication.processEvents()
-                self.assertTrue(
-                    dialog.criteria_lists[arr_class].itemAt(0).widget().isVisible()
-                )
-            dialog.close()
-        parent.close()
-
-    def test_criterion_dialog_categorical_and_provenance(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "criterion.tif"
-            make_raster(path, [[1, 2]])
-            dialog = DlgPriorityCriterion()
-            for key, value in {
-                "name": "Habitat",
-                "path": str(path),
-                "source": "Local inventory",
-                "date": "2025",
-                "units": "class",
-                "license": "CC BY",
-            }.items():
-                dialog.fields[key].setText(value)
-            dialog.categories.setText('{"1": 0.1, "2": 0.9}')
-            dialog._accept()
-            self.assertEqual(dialog.result(), QtWidgets.QDialog.Accepted)
-            self.assertEqual(dialog.criterion["resampling"], "nearest")
-            self.assertEqual(dialog.criterion["source"], "Local inventory")
-            dialog.close()
-
 
 class PlanningInputTests(unittest.TestCase):
-    """Managed prioritization inputs and reusable scoring profiles."""
+    """Managed LDN planning inputs."""
 
     def _patched_settings(self, directory):
         from LDMP import conf
@@ -604,71 +479,6 @@ class PlanningInputTests(unittest.TestCase):
             return "test"
 
         return patch.object(conf.settings_manager, "get_value", side_effect=get_value)
-
-    def test_scoring_profile_loads_cached_band_metadata_and_existing_profiles(self):
-        from LDMP import ldn_planning_assets
-        from LDMP.jobs.cache import JobCache
-
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            source = directory / "capital.tif"
-            dataset = gdal.GetDriverByName("GTiff").Create(
-                str(source), 2, 1, 2, gdal.GDT_Float32
-            )
-            srs = osr.SpatialReference()
-            srs.ImportFromEPSG(4326)
-            dataset.SetProjection(srs.ExportToWkt())
-            dataset.SetGeoTransform((0, 0.01, 0, 1, 0, -0.01))
-            for index in (1, 2):
-                dataset.GetRasterBand(index).SetDescription(f"Input {index}")
-                dataset.GetRasterBand(index).WriteArray(np.array([[index, index + 1]]))
-            dataset = None
-            with self._patched_settings(directory / "base"):
-                job = job_manager.register_planning_input_job(
-                    source_path=str(source),
-                    task_name="Capital",
-                    task_notes="",
-                    input_kind="raster",
-                )
-                existing = ldn_planning_assets.save_scoring_profile(
-                    job, {"name": "Existing", "band_index": 1}
-                )
-                path = job_manager.get_job_file_path(job)
-                cache = JobCache(directory / "base")
-                self.assertTrue(cache.cache_job(path, 123, job))
-                with patch.object(job_manager, "_job_cache", cache):
-                    job = cache.get_cached_job(path, 123, load_params=False)
-                    self.assertEqual(job.params, {})
-                    host = QtWidgets.QWidget()
-                    host.entries = []
-                    host._refresh = Mock()
-                    with patch.object(
-                        QtWidgets.QInputDialog,
-                        "getItem",
-                        return_value=("Existing", True),
-                    ):
-                        DlgCalculateLDNPlanningPriority._configure_entry_for_job(
-                            host, job
-                        )
-                    self.assertEqual(host.entries[0]["profile"], existing)
-
-                    job = cache.get_cached_job(path, 123, load_params=False)
-                    dialog = ldn_planning_assets.DlgScoringProfile(job)
-                    self.assertEqual(dialog.band_combo.count(), 2)
-                    self.assertEqual(dialog.band_combo.itemData(1), 2)
-                    self.assertIn("Input 2", dialog.band_combo.itemText(1))
-                    dialog.name_edit.setText("Second band")
-                    dialog.band_combo.setCurrentIndex(1)
-                    dialog._accept()
-                    self.assertEqual(dialog.profile["band_index"], 2)
-                    self.assertEqual(len(job.params["scoring_profiles"]), 2)
-                    self.assertEqual(len(job.params["band_info"]), 2)
-                    with path.open(encoding="utf-8") as saved:
-                        persisted = json.load(saved)["params"]
-                    self.assertEqual(len(persisted["scoring_profiles"]), 2)
-                    self.assertEqual(len(persisted["band_info"]), 2)
-                    host.close()
-                cache.close()
 
     def test_empty_params_are_available_for_fresh_and_cached_datasets(self):
         from LDMP import ldn_planning_assets
@@ -703,193 +513,9 @@ class PlanningInputTests(unittest.TestCase):
                         ldn_planning_assets.input_params(missing)
                 cache.close()
 
-    def test_missing_profile_metadata_fails_without_defaulting_to_band_one(self):
-        from LDMP import ldn_planning_assets
+    def test_raster_input_preserves_values_and_resolves_as_value_layer(self):
+        from te_algorithms.gdal.util import dataset_checksums
 
-        job = SimpleNamespace(id="missing", task_name="Missing", params={})
-        with (
-            patch.object(job_manager, "ensure_params_loaded", return_value=False),
-            patch.object(QtWidgets.QMessageBox, "critical") as critical,
-        ):
-            host = QtWidgets.QWidget()
-            host.entries = []
-            host._refresh = Mock()
-            DlgCalculateLDNPlanningPriority._configure_entry_for_job(host, job)
-            self.assertEqual(host.entries, [])
-            critical.assert_called_once()
-            with self.assertRaisesRegex(ValueError, "metadata is unavailable"):
-                ldn_planning_assets.save_scoring_profile(job, {"name": "Unsafe"})
-            host.close()
-
-    def test_scoring_profile_recovers_missing_band_info_and_rejects_missing_band(self):
-        from LDMP import ldn_planning_assets
-
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "input.tif"
-            make_raster(source, [[0, 1]])
-            job = SimpleNamespace(
-                id="old",
-                task_name="Old",
-                params={"input_kind": "raster"},
-                results=SimpleNamespace(uri=SimpleNamespace(uri=source)),
-            )
-            with (
-                patch.object(job_manager, "ensure_params_loaded", return_value=True),
-                patch.object(job_manager, "ensure_results_loaded", return_value=True),
-                patch.object(QtWidgets.QMessageBox, "critical") as critical,
-                patch.object(job_manager, "save_planning_input_profiles") as save,
-            ):
-                dialog = ldn_planning_assets.DlgScoringProfile(
-                    job, profile={"name": "Old profile", "band_index": 9}
-                )
-                self.assertEqual(dialog.band_combo.count(), 1)
-                self.assertEqual(dialog.band_combo.currentIndex(), -1)
-                dialog._accept()
-                critical.assert_called_once()
-                save.assert_not_called()
-                dialog.close()
-
-    def test_land_cover_profile_uses_band_legend_and_saves_class_scores(self):
-        from te_schemas.land_cover import LCLegendNesting
-
-        from LDMP import ldn_planning_assets
-        from LDMP.jobs.cache import JobCache
-
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            source = directory / "land-cover.tif"
-            make_raster(source, [[10, 30]])
-            nesting = LCLegendNesting.Schema().dumps(
-                LCLegendNesting.Schema().load(
-                    {
-                        "parent": {
-                            "name": "parent",
-                            "key": [{"code": 1, "name_short": "Natural"}],
-                        },
-                        "child": {
-                            "name": "custom",
-                            "key": [
-                                {
-                                    "code": 10,
-                                    "name_short": "Forest",
-                                    "color": "#123456",
-                                },
-                                {
-                                    "code": 30,
-                                    "name_short": "Wetland",
-                                    "color": "#abcdef",
-                                },
-                            ],
-                        },
-                        "nesting": {"1": [10, 30]},
-                    }
-                )
-            )
-            with self._patched_settings(directory / "base"):
-                job = job_manager.create_job_from_dataset(
-                    dataset_path=source,
-                    band_name="Land cover",
-                    band_metadata={"nesting": nesting, "year": 2024},
-                    task_name="Custom land cover",
-                )
-                self.assertEqual(job.params, {})
-                self.assertEqual(ldn_planning_assets.scoring_profiles(job), [])
-                cache = JobCache(directory / "base")
-                self.addCleanup(cache.close)
-                path = job_manager.get_job_file_path(job)
-                self.assertTrue(cache.cache_job(path, 123, job))
-                with patch.object(job_manager, "_job_cache", cache):
-                    job = cache.get_cached_job(path, 123, load_params=False)
-                    self.assertEqual(ldn_planning_assets.scoring_profiles(job), [])
-                    self.assertEqual(job.params, {})
-                source_band = SimpleNamespace(
-                    band_index=1,
-                    band_info=SimpleNamespace(
-                        name="Land cover",
-                        metadata={"nesting": nesting, "year": 2024},
-                    ),
-                )
-                dialog = ldn_planning_assets.DlgScoringProfile(
-                    job, source_band=source_band
-                )
-                self.assertEqual(
-                    [
-                        dialog.category_table.item(row, 1).text()
-                        for row in range(dialog.category_table.rowCount())
-                    ],
-                    ["Forest", "Wetland"],
-                )
-                self.assertEqual(dialog.category_table.columnCount(), 4)
-                self.assertEqual(dialog._category_scores(), {"10": 0.0, "30": 0.0})
-                forest = dialog.category_table.item(0, 1)
-                self.assertEqual(forest.background().color().name(), "#123456")
-                self.assertEqual(forest.foreground().color().name(), "#ffffff")
-                wetland = dialog.category_table.item(1, 1)
-                self.assertEqual(wetland.foreground().color().name(), "#000000")
-                dialog.name_edit.setText("Forest preference")
-                for row, score in ((0, 0.9), (1, 0.1)):
-                    dialog._score_spin(row).setValue(score)
-                dialog._accept()
-                self.assertEqual(dialog.profile["categories"], {"10": 0.9, "30": 0.1})
-                partial_profile = dict(dialog.profile, categories={"10": 0.9})
-                incomplete = ldn_planning_assets.DlgScoringProfile(
-                    job, profile=partial_profile
-                )
-                self.assertEqual(incomplete._category_scores(), {"10": 0.9, "30": 0.0})
-                incomplete.close()
-                self.assertEqual(dialog.profile["legend_snapshot"], nesting)
-                self.assertEqual(dialog.profile["source_band_name"], "Land cover")
-                criterion = ldn_planning_assets.build_criterion(
-                    job, dialog.profile, "avoid", 1
-                )
-                self.assertEqual(criterion["path"], ldn_planning_assets.input_path(job))
-                self.assertEqual(criterion["input_job_id"], str(job.id))
-                self.assertEqual(criterion["legend_snapshot"], nesting)
-                dialog.close()
-
-                edit = ldn_planning_assets.DlgScoringProfile(
-                    job, profile=dialog.profile
-                )
-                self.assertEqual(edit.windowTitle(), "Edit priority")
-                self.assertEqual(edit.category_table.item(0, 1).text(), "Forest")
-                self.assertFalse(edit.band_combo.isEnabled())
-                edit._score_spin(1).setValue(0)
-                edit._accept()
-                self.assertEqual(edit.profile["id"], dialog.profile["id"])
-                self.assertEqual(edit.profile["categories"], {"10": 0.9, "30": 0.0})
-                self.assertEqual(len(job.params["scoring_profiles"]), 1)
-                edit.close()
-
-                # Exclusions are distinct from a zero score and replace scoring.
-                exclude = ldn_planning_assets.DlgScoringProfile(
-                    job, profile=edit.profile
-                )
-                exclude._exclude_checkbox(1).setChecked(True)
-                self.assertFalse(exclude._score_spin(1).isEnabled())
-                exclude.exclude_all_checkbox.setChecked(True)
-                exclude._accept()
-                self.assertEqual(exclude.profile["categories"], {"10": 0.9})
-                self.assertEqual(exclude.profile["excluded_categories"], ["30"])
-                self.assertEqual(exclude.profile["exclude_scope"], "all")
-                criterion = ldn_planning_assets.build_criterion(
-                    job, exclude.profile, "reduce", 1
-                )
-                self.assertEqual(criterion["excluded_categories"], ["30"])
-                self.assertEqual(criterion["exclude_scope"], "all")
-                exclude.close()
-
-                reopened = ldn_planning_assets.DlgScoringProfile(
-                    job, profile=exclude.profile
-                )
-                self.assertTrue(reopened._exclude_checkbox(1).isChecked())
-                self.assertTrue(reopened.exclude_all_checkbox.isChecked())
-                reopened._exclude_checkbox(0).setChecked(True)
-                reopened._accept()
-                self.assertEqual(reopened.profile["categories"], {})
-                self.assertEqual(reopened.profile["excluded_categories"], ["10", "30"])
-                reopened.close()
-
-    def test_raster_input_preserves_values_and_builds_reusable_criterion(self):
         from LDMP import ldn_planning_assets
 
         with tempfile.TemporaryDirectory() as directory:
@@ -919,59 +545,32 @@ class PlanningInputTests(unittest.TestCase):
                 self.assertEqual(job.params["provenance"]["units"], "index")
                 self.assertTrue(job.params["checksums"])
 
-                stats = ldn_planning_assets.observed_band_stats(managed, 1)
-                self.assertAlmostEqual(stats["minimum"], 0.25)
-                self.assertAlmostEqual(stats["maximum"], 0.75)
+                layer = {
+                    "id": "capital",
+                    "name": "Soil capital",
+                    "job_id": str(job.id),
+                    "path": "/moved/elsewhere.tif",
+                    "checksum": ldn_planning_assets.source_checksums(job),
+                }
+                with patch("LDMP.ldn_planning_assets._find_job", return_value=job):
+                    # Managed inputs resolve through the job store.
+                    resolved = ldn_planning_assets.resolve_value_layer(
+                        layer, verify=True
+                    )
+                    self.assertEqual(resolved["path"], managed)
+                    changed = dict(layer, checksum={"x": "different"})
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        ldn_planning_assets.resolve_value_layer(changed, verify=True)
 
-                profile = ldn_planning_assets.save_scoring_profile(
-                    job,
-                    {
-                        "name": "Higher capital first",
-                        "band_index": 1,
-                        "field": "",
-                        "direction": "higher",
-                        "minimum": 0,
-                        "maximum": 1,
-                        "categories": None,
-                        "resampling": "bilinear",
-                    },
+            # Values from a file must still be present and unchanged.
+            loose = {"id": "file", "name": "File", "path": str(source)}
+            loose["checksum"] = dataset_checksums(str(source))
+            resolved = ldn_planning_assets.resolve_value_layer(loose, verify=True)
+            self.assertEqual(resolved["path"], str(source))
+            with self.assertRaisesRegex(ValueError, "missing"):
+                ldn_planning_assets.resolve_value_layer(
+                    dict(loose, path=str(directory / "gone.tif"))
                 )
-                edited = ldn_planning_assets.save_scoring_profile(
-                    job, {**profile, "maximum": 2}
-                )
-                self.assertEqual(edited["id"], profile["id"])
-                self.assertEqual(len(job.params["scoring_profiles"]), 1)
-                self.assertEqual(job.params["scoring_profiles"][0]["maximum"], 2)
-                profile = ldn_planning_assets.save_scoring_profile(job, profile)
-                self.assertEqual(
-                    job.params["scoring_profiles"][0]["name"], "Higher capital first"
-                )
-
-                criterion = ldn_planning_assets.build_criterion(
-                    job, profile, "avoid", 2.0
-                )
-            from te_algorithms.gdal.land_deg.ldn_priority import validate_criteria
-
-            validated = validate_criteria([criterion])
-            self.assertEqual(validated[0]["path"], managed)
-            self.assertEqual(validated[0]["source"], "Inventory")
-            self.assertEqual(validated[0]["input_job_id"], str(job.id))
-            self.assertEqual(validated[0]["weight"], 1.0)
-
-            # The managed criterion scores identically to a direct file criterion.
-            arr_path = directory / "arr.tif"
-            make_raster(arr_path, [[1, 1, 1]])
-            priority_job = SimpleNamespace(
-                params={"arr_layer_path": str(arr_path), "criteria": [criterion]}
-            )
-            result = compute_priority_local(
-                priority_job, None, directory / "priority.json", directory / "x.tif"
-            )
-            scored = gdal.Open(str(result.uri.uri))
-            values = scored.GetRasterBand(1).ReadAsArray()
-            self.assertAlmostEqual(float(values[0, 0]), 0.25, places=5)
-            self.assertAlmostEqual(float(values[0, 1]), 0.75, places=5)
-            del scored
 
     def test_vector_input_materializes_selected_sublayer(self):
         from LDMP import ldn_planning_assets
@@ -1031,32 +630,8 @@ class PlanningInputTests(unittest.TestCase):
                 self.assertEqual(
                     [f["name"] for f in job.params["numeric_fields"]], ["value"]
                 )
-                stats = ldn_planning_assets.observed_field_stats(managed, "value")
-                self.assertEqual(stats["minimum"], 0.9)
-                discovered = ldn_planning_assets.discover_categories(
-                    managed, "vector", field="value"
-                )
-                self.assertEqual(discovered["counts"], {0.9: 1})
-                cached_params = copy.deepcopy(job.params)
-                job.params = {}
-
-                def load_params(item):
-                    if not item.params:
-                        item.params = copy.deepcopy(cached_params)
-                    return True
-
-                with patch.object(
-                    job_manager, "ensure_params_loaded", side_effect=load_params
-                ):
-                    dialog = ldn_planning_assets.DlgScoringProfile(job)
-                    self.assertEqual(dialog.kind, "vector")
-                    self.assertEqual(dialog.field_combo.currentData(), "value")
-                    dialog._discover_categories()
-                    self.assertEqual(dialog.category_table.rowCount(), 1)
-                    dialog.close()
 
     def test_registration_metadata_is_optional_with_explicit_defaults(self):
-        from LDMP import ldn_planning_assets
 
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
@@ -1073,28 +648,7 @@ class PlanningInputTests(unittest.TestCase):
                 qmd = job_manager.get_job_file_path(job).with_suffix(".qmd")
                 self.assertTrue(qmd.is_file())
                 self.assertEqual(job.params["provenance"]["license"], "")
-                profile = ldn_planning_assets.save_scoring_profile(
-                    job,
-                    {
-                        "name": "Default",
-                        "band_index": 1,
-                        "field": "",
-                        "direction": "higher",
-                        "minimum": 0,
-                        "maximum": 2,
-                        "categories": None,
-                        "resampling": "nearest",
-                    },
-                )
-                criterion = ldn_planning_assets.build_criterion(
-                    job, profile, "avoid", 1.0
-                )
-            from te_algorithms.gdal.land_deg.ldn_priority import validate_criteria
-
-            validated = validate_criteria([criterion])
-            # Missing entries are reported explicitly, not invented.
-            self.assertEqual(validated[0]["source"], "Not specified")
-            self.assertEqual(validated[0]["license"], "Not specified")
+                self.assertEqual(job.params["provenance"]["source"], "")
 
 
 class PlanningPanelTests(unittest.TestCase):
@@ -1132,7 +686,7 @@ class PlanningPanelTests(unittest.TestCase):
             self._make_multiband(score_path, [[[0.5]], [[0.6]], [[0.7]]])
             self._make_multiband(coverage_path, [[[1]], [[1]], [[1]]], gdal.GDT_Byte)
             result = RasterResults(
-                name="ldn-planning-priority",
+                name="ldn-planning-plan",
                 uri=URI(uri=score_path),
                 rasters={
                     "Float32": Raster(
@@ -1163,111 +717,6 @@ class PlanningPanelTests(unittest.TestCase):
             calls = [(call.args[0], call.args[1]) for call in add_layer.call_args_list]
             # Global band 2 -> score raster band 2; global band 4 -> coverage band 1.
             self.assertEqual(calls, [(str(score_path), 2), (str(coverage_path), 1)])
-
-    def test_priority_map_renders_each_score_band_and_transparent_nodata(self):
-        from te_schemas.results import (
-            URI,
-            DataType,
-            Raster,
-            RasterFileType,
-            RasterResults,
-        )
-        from te_schemas.results import Band as JobBand
-
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "priority.tif"
-            self._make_multiband(
-                path,
-                [
-                    [[0, 0.333333, 0.333334, 0.666667, 0.666668, 1, -32768]],
-                    [[1, 0.666668, 0.666667, 0.333334, 0.333333, 0, -32768]],
-                    [[-32768] * 7],
-                ],
-            )
-            bands = [
-                JobBand(
-                    name=f"LDN Planning - Priority ({key})",
-                    no_data_value=-32768,
-                    metadata={"priority_class": key},
-                )
-                for key in ("avoid", "reduce", "reverse")
-            ]
-            result = RasterResults(
-                name="ldn-planning-priority",
-                uri=URI(uri=path),
-                rasters={
-                    "Float32": Raster(
-                        uri=URI(uri=path),
-                        bands=bands,
-                        datatype=DataType.FLOAT32,
-                        filetype=RasterFileType.GEOTIFF,
-                    )
-                },
-            )
-            job = SimpleNamespace(
-                id="job", get_first_result_by_type=lambda _type: result
-            )
-            added = []
-
-            def add_raster(layer_path, title):
-                layer = QgsRasterLayer(layer_path, title)
-                added.append(layer)
-                return layer
-
-            iface = Mock()
-            iface.addRasterLayer.side_effect = add_raster
-            with patch.object(layers, "iface", iface):
-                job_manager.display_selected_job_results(job, [1, 2, 3])
-
-            self.assertEqual(
-                [layer.name() for layer in added],
-                [
-                    "LDN Planning - Avoid relative priority",
-                    "LDN Planning - Reduce relative priority",
-                    "LDN Planning - Reverse relative priority",
-                ],
-            )
-            expected = [
-                [
-                    "#edf8e9",
-                    "#edf8e9",
-                    "#74c476",
-                    "#74c476",
-                    "#006d2c",
-                    "#006d2c",
-                    None,
-                ],
-                [
-                    "#006d2c",
-                    "#006d2c",
-                    "#74c476",
-                    "#74c476",
-                    "#edf8e9",
-                    "#edf8e9",
-                    None,
-                ],
-                [None] * 7,
-            ]
-            for index, (layer, colors) in enumerate(zip(added, expected), start=1):
-                self.assertEqual(layer.renderer().type(), "singlebandpseudocolor")
-                self.assertEqual(layer.renderer().inputBand(), index)
-                shader = layer.renderer().shader().rasterShaderFunction()
-                self.assertEqual(
-                    [item.label for item in shader.colorRampItemList()],
-                    [
-                        "Low relative priority (0-0.333333)",
-                        "Medium relative priority (>0.333333-0.666667)",
-                        "High relative priority (>0.666667-1)",
-                    ],
-                )
-                block = layer.renderer().block(1, layer.extent(), 7, 1)
-                for column, expected_color in enumerate(colors):
-                    color = QColor.fromRgba(block.color(0, column))
-                    if expected_color is None:
-                        self.assertEqual(color.alpha(), 0)
-                    else:
-                        self.assertEqual(color.alpha(), 255)
-                        self.assertEqual(color.name(), expected_color)
 
     def test_other_discrete_style_retains_configured_nodata_color(self):
         from te_schemas.results import Band as JobBand
@@ -1305,17 +754,14 @@ class PlanningPanelTests(unittest.TestCase):
         )
 
         report = {
-            "summary": {
-                "classes": {"avoid": {"scored_area_km2": 10.0}},
-                "scoring_policy": "complete_case_weighted_mean",
-            },
-            "parameters": {"task_name": "Priority"},
+            "summary": {"classes": {"avoid": {"area_km2": 10.0}}},
+            "parameters": {"task_name": "Plan"},
         }
         job = SimpleNamespace(
-            id="priority-job",
-            task_name="Priority",
+            id="plan-job",
+            task_name="Plan",
             status=JobStatus.GENERATED_LOCALLY,
-            script=SimpleNamespace(name="ldn-planning-priority", id="x"),
+            script=SimpleNamespace(name="ldn-planning-plan", id="x"),
             results=SimpleNamespace(data={"report": report}),
         )
         button = QtWidgets.QPushButton()
@@ -1324,7 +770,6 @@ class PlanningPanelTests(unittest.TestCase):
         self.assertNotIn("View planning summary...", titles)
         self.assertNotIn("Open Excel report", titles)
         self.assertIn("Open report folder", titles)
-        self.assertNotIn("Create priority selection...", titles)
         self.assertTrue(button.isEnabled())
 
         unrelated = SimpleNamespace(script=SimpleNamespace(name="productivity", id="y"))
@@ -1407,7 +852,7 @@ class PlanningPanelTests(unittest.TestCase):
             patch("LDMP.ldn_planning_panel.current_area", return_value=area),
             patch("LDMP.ldn_planning_panel.baseline_bands", cached_baselines),
             patch(
-                "LDMP.calculate_ldn_priority.planning_raster_jobs",
+                "LDMP.ldn_planning_assets.planning_raster_jobs",
                 side_effect=lambda name, **_kwargs: (
                     jobs if name == "ldn-planning-arr" else []
                 ),
@@ -1543,7 +988,7 @@ class PlanningPanelTests(unittest.TestCase):
             patch("LDMP.region_selector.download.get_admin_bounds", return_value={}),
             patch("LDMP.region_selector.get_admin_bbox", return_value=None),
             patch("LDMP.ldn_planning_panel.baseline_bands", return_value=[]),
-            patch("LDMP.calculate_ldn_priority.planning_raster_jobs", return_value=[]),
+            patch("LDMP.ldn_planning_assets.planning_raster_jobs", return_value=[]),
         ):
             settings = QtCore.QSettings(
                 str(Path(directory) / "settings.ini"), QtCore.QSettings.Format.IniFormat
@@ -1582,186 +1027,3 @@ class PlanningPanelTests(unittest.TestCase):
         bars = histogram_text(np.array([0.1, 0.2, 1.0]))
         self.assertTrue(bars.startswith("0.1 |"))
         self.assertTrue(bars.endswith("| 1"))
-
-
-class PrioritizationJobTests(unittest.TestCase):
-    def test_weight_ratios_are_applied_within_arr_class(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            arr = directory / "arr.tif"
-            capital = directory / "capital.tif"
-            cost = directory / "cost.tif"
-            make_raster(arr, [[1, 1]])
-            make_raster(capital, [[0.2, 0.9]])
-            make_raster(cost, [[0, 1]])
-            criteria = [
-                {
-                    "name": name,
-                    "path": str(path),
-                    "arr_class": "avoid",
-                    "minimum": 0,
-                    "maximum": 1,
-                    "weight": weight,
-                    "direction": direction,
-                    "source": "Inventory",
-                    "date": "2025",
-                    "units": "index",
-                    "license": "CC BY",
-                    "resampling": "nearest",
-                }
-                for name, path, weight, direction in (
-                    ("Capital", capital, 2, "higher"),
-                    ("Cost", cost, 1, "lower"),
-                )
-            ]
-            priority = compute_priority_local(
-                SimpleNamespace(
-                    params={"arr_layer_path": str(arr), "criteria": criteria}
-                ),
-                None,
-                directory / "priority.json",
-                directory / "unused.tif",
-            )
-            dataset = gdal.Open(str(priority.uri.uri))
-            values = dataset.GetRasterBand(1).ReadAsArray()
-            self.assertAlmostEqual(float(values[0, 0]), 0.2 * 2 / 3 + 1 / 3)
-            self.assertAlmostEqual(float(values[0, 1]), 0.9 * 2 / 3)
-
-    def test_arr_handler_preserves_fractional_risk_and_unknown_pixels(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            status = directory / "status.tif"
-            risk = directory / "risk.tif"
-            make_raster(status, [[1, 0, -1, 0, 0]])
-            make_raster(risk, [[0.25, 0.75, 0, -32768, 0.25]])
-            job = SimpleNamespace(
-                params={
-                    "status_layer_path": str(status),
-                    "status_type": "3class",
-                    "risk_layer_path": str(risk),
-                    "risk_threshold": 0.5,
-                }
-            )
-            result = compute_arr_local(
-                job, None, directory / "arr.json", directory / "unused.tif"
-            )
-            dataset = gdal.Open(str(result.uri.uri))
-            self.assertEqual(
-                dataset.GetRasterBand(1).ReadAsArray().tolist(),
-                [[1, 2, 3, -32768, 1]],
-            )
-            reason_band = result.rasters["Int16"].bands[1]
-            with open(Path(layers.__file__).parent / "data" / "styles.json") as source:
-                styles = json.load(source)
-            layer = QgsRasterLayer(str(result.uri.uri), "ARR reasons")
-            self.assertTrue(
-                layers.style_layer(
-                    str(result.uri.uri),
-                    layer,
-                    2,
-                    styles[reason_band.name],
-                    reason_band.Schema().dump(reason_band),
-                    in_process_alg=True,
-                )
-            )
-            del layer
-
-    def test_scoring_publishes_priority_and_coverage_bands(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            arr_path = directory / "arr.tif"
-            criterion_path = directory / "criterion.tif"
-            make_raster(arr_path, [[1, 1, 2, 3]])
-            make_raster(criterion_path, [[0.2, 0.9, 0.5, 0.8]])
-            criterion = {
-                "name": "Capital",
-                "path": str(criterion_path),
-                "band_index": 1,
-                "arr_class": "avoid",
-                "minimum": 0,
-                "maximum": 1,
-                "direction": "higher",
-                "weight": 1,
-                "source": "Inventory",
-                "date": "2025",
-                "units": "index",
-                "license": "CC BY",
-                "resampling": "nearest",
-            }
-            job = SimpleNamespace(
-                params={
-                    "arr_layer_path": str(arr_path),
-                    "criteria": [criterion],
-                    "task_name": "Priority",
-                }
-            )
-            result = compute_priority_local(
-                job, None, directory / "priority.json", directory / "dataset.tif"
-            )
-            self.assertEqual(result.name, "ldn-planning-priority")
-            dataset = gdal.Open(str(result.uri.uri))
-            self.assertEqual(dataset.RasterCount, 3)
-            values = dataset.GetRasterBand(1).ReadAsArray()
-            self.assertAlmostEqual(float(values[0, 1]), 0.9, places=5)
-            self.assertEqual(float(values[0, 2]), -32768)
-            coverage = result.rasters["Byte"]
-            coverage_dataset = gdal.Open(str(coverage.uri.uri))
-            self.assertEqual(
-                coverage_dataset.GetRasterBand(1).ReadAsArray().tolist(),
-                [[1, 1, 255, 255]],
-            )
-
-    def test_excluded_categories_have_zero_priority_and_are_marked_in_coverage(self):
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
-            arr_path = directory / "arr.tif"
-            capital_path = directory / "capital.tif"
-            land_cover_path = directory / "land-cover.tif"
-            make_raster(arr_path, [[1, 1, 1]])
-            make_raster(capital_path, [[0.2, 0.9, 0.5]])
-            make_raster(land_cover_path, [[10, 30, 10]])
-            common = {
-                "arr_class": "avoid",
-                "direction": "higher",
-                "band_index": 1,
-                "weight": 1,
-                "source": "Inventory",
-                "date": "2025",
-                "units": "index",
-                "license": "CC BY",
-                "resampling": "nearest",
-            }
-            job = SimpleNamespace(
-                params={
-                    "arr_layer_path": str(arr_path),
-                    "task_name": "Priority",
-                    "criteria": [
-                        {
-                            **common,
-                            "name": "Capital",
-                            "path": str(capital_path),
-                            "minimum": 0,
-                            "maximum": 1,
-                        },
-                        {
-                            **common,
-                            "name": "Land cover",
-                            "path": str(land_cover_path),
-                            "categories": {"10": 0.0},
-                            "excluded_categories": ["30"],
-                        },
-                    ],
-                }
-            )
-            result = compute_priority_local(
-                job, None, directory / "priority.json", directory / "dataset.tif"
-            )
-            score_dataset = gdal.Open(str(result.uri.uri))
-            scores = score_dataset.GetRasterBand(1).ReadAsArray()
-            self.assertEqual(float(scores[0, 1]), 0.0)
-            self.assertAlmostEqual(float(scores[0, 0]), 0.1, places=5)
-            self.assertAlmostEqual(float(scores[0, 2]), 0.25, places=5)
-            coverage_path = priority_coverage_path(result)
-            coverage_dataset = gdal.Open(coverage_path)
-            coverage = coverage_dataset.GetRasterBand(1).ReadAsArray()
-            self.assertEqual(coverage.tolist(), [[1, 2, 1]])

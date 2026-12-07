@@ -27,7 +27,6 @@ from te_algorithms.gdal.land_deg.ldn_planning_report import (
     load_hotspot_zones,
     save_ldn_planning_excel,
     save_ldn_planning_json,
-    save_priority_reports,
 )
 from te_algorithms.gdal.util import dataset_checksums, geojson_bounds
 from te_schemas.aoi import AOI
@@ -213,71 +212,6 @@ def compute_arr_local(
     return job.results
 
 
-def compute_priority_local(
-    job,
-    aoi,
-    job_output_path,
-    dataset_output_path,
-    progress_callback=None,
-    killed_callback=None,
-):
-    from te_algorithms.gdal.land_deg.ldn_priority import compute_prioritization
-
-    params = job.params
-    if aoi is not None:
-        params["aoi_checksum"] = area_checksum(aoi.get_geojson())
-    summary, path = compute_prioritization(
-        arr_path=params["arr_layer_path"],
-        arr_band_index=params.get("arr_band_index", 1),
-        criteria=params["criteria"],
-        output_path=str(job_output_path.with_suffix(".tif")),
-        land_type_path=params.get("land_type_path"),
-        zones_path=params.get("zones_path"),
-        aoi=aoi,
-        land_type_labels=params.get("land_type_labels"),
-        progress_callback=progress_callback,
-        killed_callback=killed_callback,
-    )
-    report = save_priority_reports(
-        job_output_path.parent / f"{job_output_path.stem}_priority.json",
-        summary,
-        params,
-    )
-    job.results = RasterResults(
-        name="ldn-planning-priority",
-        uri=URI(uri=Path(path)),
-        rasters={
-            DataType.FLOAT32.value: Raster(
-                uri=URI(uri=Path(path)),
-                bands=[
-                    Band(
-                        name=f"LDN Planning - Priority ({key})",
-                        metadata={"priority_class": key},
-                    )
-                    for key in ("avoid", "reduce", "reverse")
-                ],
-                datatype=DataType.FLOAT32,
-                filetype=RasterFileType.GEOTIFF,
-            ),
-            DataType.BYTE.value: Raster(
-                uri=URI(uri=Path(summary["coverage_path"])),
-                bands=[
-                    Band(
-                        name=f"LDN Planning - Priority coverage ({key})",
-                        no_data_value=255,
-                        metadata={"coverage_class": key},
-                    )
-                    for key in ("avoid", "reduce", "reverse")
-                ],
-                datatype=DataType.BYTE,
-                filetype=RasterFileType.GEOTIFF,
-            ),
-        },
-        data={"report": report},
-    )
-    return job.results
-
-
 # ---------------------------------------------------------------------------
 # Handler 2 — Hotspot prioritization
 # ---------------------------------------------------------------------------
@@ -391,8 +325,6 @@ def compute_plan_local(
         "scope_land_cover_path",
         "jurisdictions_path",
         "admin_jurisdictions_path",
-        "priority_score_path",
-        "priority_coverage_path",
         "risk_raster_path",
         "cost_raster_path",
     )
@@ -401,6 +333,14 @@ def compute_plan_local(
         {
             f"region_source_{index}": path
             for index, path in enumerate(params.get("region_source_paths") or [])
+        }
+    )
+    value_layer_specs = params.get("value_layers") or []
+    input_paths.update(
+        {
+            f"value_layer_{layer['id']}": layer["path"]
+            for layer in value_layer_specs
+            if layer.get("path")
         }
     )
     input_checksums = {
@@ -452,37 +392,29 @@ def compute_plan_local(
         )
         scope_land_cover = scope_cover_band.ReadAsArray()
 
-    score_path = params.get("priority_score_path")
-    coverage_path = params.get("priority_coverage_path")
-    priority_scores = None
-    priority_coverage = None
-    score_nodata = None
-    if score_path:
-        score_ds = gdal.Open(score_path)
-        if score_ds is None or score_ds.RasterCount < 3:
-            raise ValueError("Priority score raster must have three class bands.")
-        priority_scores = np.stack(
-            [
-                _aligned_band(score_path, index, arr_ds)[1].ReadAsArray()
-                for index in (1, 2, 3)
-            ]
-        ).astype(np.float64)
-        score_nodata = score_ds.GetRasterBand(1).GetNoDataValue()
-        if coverage_path:
-            priority_coverage = np.stack(
-                [
-                    _aligned_band(coverage_path, index, arr_ds)[1].ReadAsArray()
-                    for index in (1, 2, 3)
-                ]
-            ).astype(np.uint8)
-    elif coverage_path:
-        raise ValueError("Priority coverage was supplied without priority scores.")
+    referenced_value_layers = [
+        str(goal["value_layer_id"])
+        for goal in params.get("goals", [])
+        if goal.get("value_layer_id")
+    ]
+    value_layers = None
+    if referenced_value_layers:
+        from te_algorithms.gdal.land_deg.ldn_value_layers import read_value_layers
+
+        value_layers = read_value_layers(
+            value_layer_specs, arr_ds, referenced_value_layers
+        )
 
     region_masks = {}
     regions = params.get("regions") or {}
+    exclusions = params.get("exclusions") or {}
     requested_region_ids = {
         str(region_id)
-        for row in [*params.get("interventions", []), *params.get("goals", [])]
+        for row in [
+            *params.get("interventions", []),
+            *params.get("goals", []),
+            exclusions,
+        ]
         for region_id in row.get("region_ids") or []
     }
     for region_id in requested_region_ids:
@@ -503,6 +435,9 @@ def compute_plan_local(
             cols,
             rows,
         )
+    exclusion_mask = ldn_optimization.compile_exclusion_mask(
+        exclusions, arr.shape, region_masks, scope_land_cover
+    )
 
     risk_path = params.get("risk_raster_path")
     risk_values = None
@@ -536,8 +471,8 @@ def compute_plan_local(
         pixel_areas_km2=pixel_areas,
         land_types=land_types,
         land_cover_scope=scope_land_cover,
-        priority_scores=priority_scores,
-        priority_coverage=priority_coverage,
+        value_layers=value_layers,
+        exclusion_mask=exclusion_mask,
         region_masks=region_masks,
         risk_values=risk_values,
         cost_multipliers=cost_multipliers,
@@ -549,7 +484,6 @@ def compute_plan_local(
         output_path=allocation_path,
         arr_nodata=int(arr_band.GetNoDataValue() or -32768),
         land_type_nodata=land_type_nodata,
-        score_nodata=score_nodata,
         killed_callback=killed_callback,
         progress_callback=lambda pct: (
             progress_callback(pct * 0.6) if progress_callback else None

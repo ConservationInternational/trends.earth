@@ -14,17 +14,16 @@ degradation, reduce ongoing degradation, and restore degraded land.
 The experimental LDN Planning tools in Trends.Earth combine SDG 15.3.1 data,
 planner-defined interventions and goals, and an open-source optimizer to
 identify candidate allocations. The **LDN Planning** tab, after **Datasets**
-and before **News**, groups work into **Prepare inputs**, optional **Priority
-layers**, **Interventions and goals**, and **Run plan**. Goals replace
-spatial targets, and the optimizer replaces manual priority-pixel selection.
-Priority layers only prefer higher-scoring land among allocations that are
-equally optimal for the selected objective; they do not set costs, amounts, or
-intervention locations by themselves. A completed plan includes an allocation
+and before **News**, groups work into **Prepare inputs**, **Interventions and
+goals**, and **Run plan**. Goals replace spatial targets, and the optimizer
+replaces manual pixel selection. Goals can measure treated area or the total of
+a **value layer**, such as soil organic carbon, so a plan can, for example,
+treat the 30% of forest that holds the most carbon. A completed plan includes an allocation
 map, optimization diagnostics, and a BAU comparison. **Completed runs** opens
 maps and reports without changing the active setup.
 
-ARR classification, land-type definition, priority scoring, and plan execution
-are accessed from this tab. Independent hotspot and observed-counterbalancing
+ARR classification, land-type definition, and plan execution are accessed from
+this tab. Independent hotspot and observed-counterbalancing
 tools remain available under Experimental.
 
 .. note::
@@ -73,15 +72,18 @@ Other inputs depend on the analysis:
 * Categorical rasters can define land types for like-for-like accounting.
   Class names are read from a ``.csv`` or ``.txt`` key with the same file
   name as each raster (class value in the first column, name in the second).
-* Prioritization criteria can use an existing land-cover dataset directly or
-  previously imported prioritization inputs. Land-cover class names, colors
-  and codes come from the selected band's stored legend. Other raster and
-  polygon inputs can be imported once as managed datasets with recorded
-  provenance, then reused through saved priorities. An advanced option
-  also accepts a file directly.
+* Value layers can use a band of any Trends.Earth dataset, such as soil
+  organic carbon or land cover, or a raster or polygon dataset imported once
+  as a managed planning input with recorded provenance. Values are per
+  hectare: an amount (for example t C/ha), a unitless score, or a value for
+  each category. For land cover, class names, colors and codes come from the
+  selected band's stored legend.
 * Interventions specify eligible ARR classes, effectiveness, and relative
-  cost. Goals specify target amounts, direction, and how outcomes are counted.
-  Both use **Applies to** to combine selected areas, land types, and classes
+  cost. Goals specify what is measured (area or a value layer), the direction
+  (at least, at most, maximize, minimize), an amount for targets, and how
+  outcomes are counted. Plan-level **exclusions** remove areas or land-cover
+  classes, such as protected areas, from every intervention and goal.
+  All three use **Applies to** to combine selected areas, land types, and classes
   from an optional targeting land-cover layer. Selected areas are unioned;
   land filters intersect them. Areas can be drawn, imported from a polygon
   file, selected from project layers, or chosen as administrative units.
@@ -89,10 +91,9 @@ Other inputs depend on the analysis:
   later import of an updated file replace the matching areas. Areas are
   listed alphabetically, and land-cover classes show their legend colours.
   **Show on map** highlights a row's
-  eligible pixels and reports their area. Priority layers only break ties
-  among optimal-cost allocations. Search fields help find areas, land types,
+  eligible pixels and reports their area. Search fields help find areas, land types,
   and land-cover classes. Saved areas can be renamed; an area cannot be
-  removed while a goal or intervention still references it.
+  removed while a goal, intervention, or exclusion still references it.
 * The business-as-usual (BAU) rate uses the SDG band used to create ARR.
   The baseline indicator defines the neutrality reference. A separate baseline
   is needed for a status band or a later-period indicator. Jurisdiction
@@ -102,35 +103,25 @@ Methods and interpretation
 --------------------------
 
 **Hotspot prioritization** ranks zones by the fraction of valid pixels
-classified as degraded. **Intervention prioritization** uses a weighted
-combination of user-defined
-criteria separately within each ARR class. ARR determines which response is
-eligible at each location, and the criteria rank locations within that
-response. Criterion weights are relative importance values normalized within
-their class, so only within-class weight ratios matter. A single positive-weight
-criterion contributes 100% of that class's score. Class scores express relative
-preferences within a class and cannot be compared across classes. Continuous
-values are normalized to a user-defined range; categorical values use
-user-defined scores. Missing required criterion data leave a pixel unscored.
-For a categorical criterion, every valid category receives a score. A category
-without a custom score defaults to zero, the lowest preference for that
-criterion; it still participates in the overall ranking with the other
-criteria. Missing input values remain unscored. Excluding a category is
-different: excluded locations receive priority zero, are flagged in the
-coverage layers, and are never selected for intervention. Coverage
-distinguishes missing required data, scored locations, and exclusions. The
-prioritization dialog takes the ARR classification and reporting breakdowns from the setup
-and shows one tab for each of Avoid, Reduce, and Reverse; criteria remain
-independently configurable and the ranking is still created as one result.
+classified as degraded. It is an independent analysis.
 
-Choose **Use existing dataset** to select a land-cover band or a previously
-imported prioritization input. The selected band's saved legend supplies the
-land-cover class names, colors, and codes. The picker lists datasets whose
+A **value layer** gives every pixel a value per hectare. The optimizer
+multiplies values by pixel area, so goal totals are in the layer's unit (for
+example t C). Continuous rasters are aligned to the ARR grid by averaging;
+categorical rasters use the most common category, and polygon fields are
+rasterized. For categories, each class receives a value per hectare in a
+table, and classes can be marked as no data. Pixels where a value layer used by
+any goal has no data are **ineligible** for every intervention, so a goal is
+never met or maximized on land whose value is unknown. Value layers that no
+goal uses do not affect the plan. The run report gives the area removed by
+exclusions and by missing values.
+
+Choose **Add value layer...** to select a band of a Trends.Earth dataset or a
+previously imported planning input, or to import a new raster or polygon
+dataset into managed Trends.Earth storage. The picker lists datasets whose
 raster or vector bounding footprints cover at least 99% of the current area.
-This does not guarantee valid values throughout the area. Choose **Import custom
-dataset** to copy a raster or
-polygon input into managed Trends.Earth storage. The imported dataset can be
-added to the map, and its priority can be reused in later prioritizations.
+This does not guarantee valid values throughout the area. Value layers are
+stored in the setup; a value layer cannot be deleted while a goal uses it.
 
 ARR classification and saved land-types dropdowns include only datasets whose
 footprints cover at least 99% of the current setup area. This excludes
@@ -138,17 +129,63 @@ classifications with less than 99% setup-area coverage.
 
 Planning units are derived automatically from the raster grid, targeting about
 500,000 cells overall. Grid blocks are split at goal-region and jurisdiction
-boundaries and wherever ARR class, land type, priority band, risk, or cost
-differs. Administrative level-1 boundaries can define goals or reporting
+boundaries and wherever ARR class, land type, value class, risk, or cost
+differs. Value classes are quantile classes of each value layer used by a goal
+(32 by default, set in **Value classes per layer**). The model uses each class's
+exact value total, and pixels within a class are chosen by their own values. Administrative level-1 boundaries can define goals or reporting
 regions, but are never used as single, coarse planning units.
 
-The default objective, **Meet all goals at lowest cost**, meets the specified
-goals at minimum cost. **Best progress within a budget** minimizes weighted
-goal shortfall, then cost. Priority only breaks ties after the best cost or
-shortfall is fixed; there is no user-selected cost allowance for improving
-priority. The default cost is relative cost per km², with an optional cost
-raster for spatial differences. Priority scores are converted to within-ARR
-class terciles, so raw scores from different classes are never compared.
+A goal with **At least** or **At most** is a *target* with an amount, in ha,
+km², % of eligible area, % of selected area, or a custom unit for area, and in
+the layer's unit or % of eligible value for a value layer. A goal with
+**Maximize** or **Minimize** is an *objective* without an amount; without a
+value layer it maximizes or minimizes treated area. The run objective decides
+how targets and objectives are traded:
+
+* **Meet all targets at lowest cost** (default) meets every target at minimum
+  cost; objectives then choose among the cheapest plans.
+* **Most benefit** meets every target and optimizes the objectives first, then
+  minimizes cost. It needs at least one objective goal. A budget is optional;
+  without one, an at-most target (for example "at most 30% of forest") limits
+  how much land is treated.
+* **Best progress toward targets within a budget** minimizes the weighted
+  shortfall of at-least targets within the budget, then optimizes the
+  objectives, then minimizes cost.
+
+In budget mode, objectives come before cost because the budget is treated as
+money available to spend. Once targets are as close as possible, the remaining
+budget is used to increase the objectives, until at-most targets or the budget
+are reached; cost is then minimized among equally good plans, so no money is
+spent without adding benefit. If cost came before the objectives, most of the
+budget would remain unused and a request such as "maximize soil carbon within
+this budget" would be ignored. Choose **Meet all targets at lowest cost** for the
+cheapest plan. The report shows any unspent budget.
+
+With two or more objective goals, **Combine objectives** offers two choices.
+**Weighted sum** scales each objective by its best achievable value, so goals
+in different units are comparable, and uses the goal weights as relative
+importance. **In goal order** optimizes objectives in the order of the goal
+table, keeping each within the **Objective tolerance** (default 0.1%) of its
+best before the next is considered.
+
+The default cost is relative cost per km², with an optional cost raster for
+spatial differences.
+
+Compactness is an advanced run setting. **Standard** (the default) minimizes
+the boundary of treated patches only among plans with the same target
+shortfall, cost, and objective values. **Allow bounded trade-off** lets each
+optimization stage deteriorate by up to a specified percentage (5% by default)
+to reduce boundary: depending on the objective, this may allow more target
+shortfall, more cost, or less benefit. Budgets and hard limits such as at-most
+targets remain in force. **Off** skips compactness optimization.
+
+Compactness is not connectivity. It reduces the boundary of the treated area,
+but does not test whether selected areas connect functionally, identify
+corridors, or guarantee a connected patch. A connectivity-importance surface
+can be supplied as a value layer and maximized, but that only favors the
+locations highlighted by the surface; the optimizer does not calculate
+connectivity between the selected locations. See
+:ref:`ldn_planning_process` for details and limitations.
 
 Goals can measure treated area, effectiveness-weighted area, or net results
 against BAU when the required outcome assumptions are available. Each plan
@@ -159,7 +196,7 @@ effectiveness assumptions, not observed gains.
 Choose a setup at the top of the panel before preparing inputs. Its name field
 is directly below the selector; the adjacent settings button opens actions to
 create a blank setup or save/load setup files. Edits save automatically.
-Each named setup stores ARR, land types, priority layers, goals, interventions,
+Each named setup stores ARR, land types, value layers, exclusions, goals, interventions,
 baseline, reporting settings, years, regions, and optimizer settings. Use
 the settings button's **New blank setup** action to start another setup with
 the current inputs.

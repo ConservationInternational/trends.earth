@@ -12,7 +12,6 @@ PLANNING_REPORT_SCRIPTS = {
     "ldn-planning-arr",
     "ldn-planning-hotspots",
     "ldn-planning-land-types",
-    "ldn-planning-priority",
     "ldn-planning-plan",
     "ldn-counterbalancing",
 }
@@ -45,7 +44,6 @@ def choose_input_files(parent, title, file_filter, multiple=False):
 PANEL_REPORT_SCRIPTS = {
     "ldn-planning-arr",
     "ldn-planning-land-types",
-    "ldn-planning-priority",
     "ldn-planning-plan",
 }
 _AVAILABLE = (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY)
@@ -122,7 +120,6 @@ class DlgPlanningSummary(QtWidgets.QDialog):
         layout.addWidget(self.tree)
         note = QtWidgets.QLabel(
             self.tr(
-                "Priority scores are relative preferences within one ARR class. "
                 "Scenario figures are projected effects with upper-bound avoided "
                 "losses — not observed gains or a like-for-like neutrality claim."
             )
@@ -241,12 +238,6 @@ def validate_setup_dialog(dialog):
         )
 
 
-def priority_factory():
-    from .calculate_ldn_priority import DlgCalculateLDNPlanningPriority
-
-    return DlgCalculateLDNPlanningPriority, "ldn-planning-priority"
-
-
 def arr_factory():
     from .calculate_ldn_planning import DlgCalculateLDNPlanningARR
 
@@ -259,19 +250,10 @@ def land_types_factory():
     return DlgCalculateLDNPlanningLandTypes, "ldn-planning-land-types"
 
 
-def configure_scoring_profile(job, parent=None):
-    from .ldn_planning_assets import DlgScoringProfile
+def add_planning_input_to_map(job, parent=None):
+    from .ldn_planning_assets import add_input_to_map
 
-    try:
-        dialog = DlgScoringProfile(job, parent)
-    except (OSError, ValueError) as exc:
-        QtWidgets.QMessageBox.critical(
-            parent,
-            QtWidgets.QApplication.translate("ldn_planning", "Cannot use input"),
-            str(exc),
-        )
-        return
-    dialog.exec()
+    add_input_to_map(job, parent)
 
 
 def attach_planning_actions(button, job, main_dock) -> bool:
@@ -286,12 +268,8 @@ def attach_planning_actions(button, job, main_dock) -> bool:
 
     if is_input:
         menu.addAction(
-            tr("Configure priority..."),
-            lambda: configure_scoring_profile(job, main_dock),
-        )
-        menu.addAction(
-            tr("Use in prioritization..."),
-            lambda: open_planning_panel(main_dock),
+            tr("Add to map"),
+            lambda: add_planning_input_to_map(job, main_dock),
         )
     else:
         menu.addAction(tr("Open report folder"), lambda: open_report_folder(job))

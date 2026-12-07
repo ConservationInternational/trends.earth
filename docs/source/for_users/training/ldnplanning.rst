@@ -15,18 +15,18 @@ Land Degradation Neutrality Planning
 .. only:: html
 
    Use the :ref:`ldn_planning_process` diagrams to see how the tools connect,
-   including how goals, planning units, and priority preferences work together.
+   including how goals, value layers, and planning units work together.
 
 Prepare for analysis
 --------------------
 
 1. Open the **LDN Planning** tab in Trends.Earth, after **Datasets** and before
-   **News**. An editable setup is created automatically. The four sections
-   are **Prepare inputs**, optional **Priority layers**, **Interventions and
-   goals**, and **Run plan**. All calculations run locally.
+   **News**. An editable setup is created automatically. The three sections
+   are **Prepare inputs**, **Interventions and goals**, and **Run plan**. All
+   calculations run locally.
    Sections can be collapsed independently; each run creates a separate result
    and preserves earlier outputs. Interventions and goals replace spatial
-   targets, and the optimizer replaces manual priority-pixel selection.
+   targets, and the optimizer replaces manual pixel selection.
 2. Set the area of interest with **Change region**. Prepare an SDG 15.3.1
    status dataset for that region using the :ref:`land degradation tutorial
    <tut_land_degradation>`. For a scenario using a reporting-period indicator
@@ -40,8 +40,8 @@ current area changes, return to the setup area or explicitly adopt the new
 area in the panel. Review affected selections and update or rerun results as
 needed. Setup selections are stored in QGIS settings; the datasets themselves
 remain in the usual Trends.Earth data directory. Each plan remembers its
-area fingerprint, selected datasets, interventions, goals, name, years, and
-optimizer settings. Switching setups restores those selections. The current region
+area fingerprint, selected datasets, value layers, exclusions, interventions,
+goals, name, years, and optimizer settings. Switching setups restores those selections. The current region
 is a global Trends.Earth setting, so switch it back manually if it differs
 from the restored scenario area. Working edits persist when switching tabs or
 reopening QGIS.
@@ -53,7 +53,7 @@ automatically. The selection, name, and actions are grouped together so you
 can create or switch setups before configuring the analysis. There is no
 separate project-management step.
 
-ARR, land-type, and priority-layer results created from the panel are selected
+ARR and land-type results created from the panel are selected
 automatically in their originating setup. **Completed runs** lists completed
 plans newest first and is collapsed by default. Use **Open map** and
 **Open report** to inspect a run without changing the setup. **Create setup
@@ -93,7 +93,7 @@ Classify Avoid / Reduce / Reverse
 Explore hotspots and define land types
 --------------------------------------
 
-These analyses can be run independently of intervention ranking.
+These analyses can be run independently of the optimized plan.
 
 * **Degradation Hotspot Prioritization**: Select a status layer and choose
   first-level administrative units, a polygon file, or a regular fishnet
@@ -105,7 +105,7 @@ These analyses can be run independently of intervention ranking.
   land potential, such as land cover and soil classes. Each unique
   combination becomes a land type. Run the task to save a reusable layer for
   the scenario breakdown or LDN counterbalancing assessment. The report in
-  the dataset folder lists the area of each land type. Priority reports use
+  the dataset folder lists the area of each land type. Plan reports use
   these land type names when saved land types are selected as the setup
   breakdown.
 
@@ -142,98 +142,6 @@ These analyses can be run independently of intervention ranking.
   their numeric value. The names appear in the land-types map legend, the
   reports, and the **Land types** tab of **Applies to**.
 
-Select priority layers
-----------------------
-
-1. Select an existing priority-layer result or choose **Create priority layers...**.
-   Use **Revise priority layers...** to revise an existing result.
-   The setup supplies the ARR
-   classification, saved land-type breakdown, and jurisdictions to the
-   prioritization dialog. The ARR and land-types dropdowns in the setup panel
-   list datasets covering at least 99% of the selected setup area. Set
-   breakdowns under
-   **Prepare inputs > Baseline and reporting breakdowns**.
-   The ranking uses land-type summaries when **Saved
-   land types** is selected there; the **Land cover** option applies to
-   scenarios.
-2. On the **Avoid**, **Reduce**, or **Reverse** tab, choose **Add criterion >
-   Use existing dataset...** to use an existing source:
-
-   * **Land cover**: choose a dataset and year. Class names, colors and codes
-     are read from the selected band's stored legend. Give the priority a
-     name and set any class's score from 0 to 1; all classes default to zero,
-     the lowest preference for that criterion. Use **Set all scores...** to
-     change non-excluded classes together. A zero-scored class still
-     participates in the overall ranking with the other criteria and can be
-     selected at threshold zero. Check **Exclude** for classes where the
-     response should never occur (for example, water or built-up areas):
-     excluded locations receive priority zero, are flagged, and are never
-     selected at any threshold or area limit. Missing input values remain
-     unscored. Exclusions apply only to the response the priority is used for
-     by default. Check **Apply exclusions to all responses** to apply them
-     across Avoid, Reduce, and Reverse. A priority may contain only exclusions.
-   * **Previously imported prioritization inputs**: choose a dataset, then
-     pick one of its saved priorities or create a new one. In the priority
-     editor, choose the band or numeric field from a dropdown, then
-     either:
-
-     * **Continuous values**: choose whether higher or lower values receive
-       higher priority and set the normalization range. **Use observed range**
-       fills the range from the data, shows a compact histogram of the value
-       distribution, and reports whether the statistics are sampled or exact.
-       Values outside the range are clamped.
-     * **Categories / classes**: select **Discover categories from data** and
-       set scores for codes in the table. Every valid code not given a custom
-       score defaults to zero; missing values remain unscored. **Exclude**
-       works as described for land cover. Categorical data always use
-       nearest-neighbour alignment.
-
-   Priorities are saved with the dataset and can be changed later with
-   **Actions > Edit priority...**. Priority edits preserve the dataset's
-   legend.
-   The picker lists datasets whose raster or vector bounding footprints cover
-   at least 99% of the current area. Locations outside the footprint or with
-   missing values remain unscored; footprint coverage does not guarantee valid
-   values throughout the area.
-3. Choose **Add criterion > Import custom dataset...** to import a raster or
-   polygon file. Choose the raster or polygon file; the importer shows the
-   detected bands or vector layers. Give the dataset a name and optionally
-   open **Metadata...** to record attribution and source details. Data are
-   copied into managed Trends.Earth storage with original values, bands and
-   nodata preserved. The dataset appears in the Datasets panel; you can also
-   add it to the map after import. Continue to configure its priority
-   in the ARR tab where you started. Later, select it under **Previously
-   imported prioritization inputs** to reuse it.
-4. Add criteria on each response's tab. ARR determines which locations are
-   eligible for each response, and criteria rank locations within that class.
-   Each criterion card shows its input, scoring
-   rule, relative importance, and calculated share of that class's score. Only
-   ratios matter: weights 2 and 1 contribute about 67% and 33%. A single
-   positive-weight criterion is 100% of its class score regardless of its
-   weight; this single criterion therefore ranks locations by its own scores.
-   Each class has its own weight ratios. Use **Set equal importance** to reset
-   used criteria in a class equally; unchecked criteria remain available for
-   later use. A zero-weight criterion contributes nothing. Only missing data
-   in a positive-weight criterion leave a location unscored. Class scores
-   express relative preferences within a class and cannot be compared across
-   classes.
-5. Set the task name below the tabs. The priority
-   configuration is saved between sessions; **Settings > Export settings...**
-   saves it to a file for sharing,
-   **Settings > Import settings...** loads saved settings, and **Settings >
-   Advanced: add from file...** accepts a one-off dataset. Help is available
-   from **Show help**.
-6. Run the task, select the completed result under **Priority layers**,
-   and examine its priority map and inline coverage. Coverage bands and
-   detailed reports are available from **Datasets** and its report folder.
-   The Avoid, Reduce and Reverse layers use the same light-to-dark green scale:
-   low (0–0.333333), medium (>0.333333–0.666667), and high
-   (>0.666667–1) relative priority. Pixels outside the class and pixels missing
-   any required criterion appear transparent. Excluded pixels have a priority
-   of zero. Consult the coverage bands to distinguish these cases. Compare
-   scores only within the same class and repeat with different weights to
-   explore sensitivity.
-
 Build and run an optimized plan
 -------------------------------
 
@@ -245,12 +153,7 @@ Build and run an optimized plan
    target year. Choose saved land types, land cover, or no breakdown, and
    optional jurisdictions. Jurisdiction polygons define regional goals and
    reporting boundaries; they are not used as the planning units.
-2. Optionally create or select **Priority layers**. Criteria score locations
-   within each ARR class. The optimizer uses these scores only to choose among
-   allocations with the same optimal cost (or the same minimum shortfall and
-   cost under a budget). Priority never increases the budget, changes a goal,
-   or makes an otherwise more expensive allocation preferable.
-3. In **Interventions and goals**, review the default Avoid, Reduce, and
+2. In **Interventions and goals**, review the default Avoid, Reduce, and
    Reverse interventions. The tables show compact summaries, with map, pencil
    (edit), and delete icons on each row. Click the **Add intervention...** row
    at the end of the table to open an editor, or click a pencil icon (or
@@ -260,7 +163,7 @@ Build and run an optimized plan
    discards its edits, including newly imported or drawn areas. Costs can
    use any consistent relative or monetary unit; an optional cost raster can
    describe spatial variation.
-4. Choose **Land cover for targeting** if goals or interventions should filter
+3. Choose **Land cover for targeting** if goals or interventions should filter
    by land-cover class. Its class labels come from the selected dataset's
    legend. In the row editor, open **Choose areas and filters...** under
    **Applies to** and select any combination of
@@ -278,37 +181,126 @@ Build and run an optimized plan
    do not enlarge the window. Filtering a table does not discard selections.
    Use **Add areas...** to import or draw areas or retry loading administrative
    units if a download fails. Rename saved areas as
-   needed; remove an area only after removing it from every goal and
-   intervention that uses it. **Show on map** highlights the row's eligible
-   pixels and reports their area.
-5. Use the **Add goal...** row to add at least one goal. In its editor,
-   enter a name, choose the
-   interventions that count, set its **Applies to** scope, direction, amount
-   and unit, and counting method. Amount units include hectares, km²,
-   percentages, and a custom unit. Goals can count treated area or
-   effectiveness-weighted area. Use a net-versus-BAU goal only when the
+   needed; remove an area only after removing it from every goal,
+   intervention, and exclusion that uses it. **Show on map** highlights the
+   row's eligible pixels and reports their area.
+4. Optionally add **Value layers** for goals that measure something other than
+   area, such as soil organic carbon or a biodiversity score. Click **Add value
+   layer...** and choose a band of a Trends.Earth dataset (land cover is listed
+   separately) or a previously imported planning input, or choose **Import new
+   dataset...** to copy a raster or polygon file into managed Trends.Earth
+   storage with its values, bands and nodata preserved. The list shows datasets
+   whose bounding footprints cover at least 99% of the current area. In the
+   value-layer dialog, give the layer a name, choose the raster band or numeric
+   field, and choose what the **Values are**:
+
+   * **Amount per hectare** (for example t C/ha), with the **Unit of totals**
+     (t C). **Show value range...** reports the observed range and a compact
+     histogram.
+   * **Score per hectare**, a unitless index.
+   * **Categories with a value per hectare**: choose **Discover categories from
+     data** (for land cover, classes come from the band's stored legend), then
+     enter a value per hectare for each category, or use **Set all values...**.
+     Check **No data** for categories that should count as missing.
+
+   Values are multiplied by pixel area. Pixels where a value layer used by any
+   goal has no data are not eligible for any intervention, so check the layer
+   covers the land you want to plan. Each value layer row has **Add to map**,
+   edit and delete actions; a value layer cannot be deleted while a goal uses it.
+5. Optionally choose **Edit exclusions...** under **Exclusions** to remove areas
+   or land-cover classes, such as protected areas or urban land, from the whole
+   plan. Exclusions apply to every intervention and goal. Targets in "% of
+   eligible area" leave excluded land out.
+6. Use the **Add goal...** row to add at least one goal. In its editor,
+   enter a name, choose the interventions that count, and set its **Applies
+   to** scope. Choose the **Measure**, either **Area** or a value layer, and a
+   direction:
+
+   * **At least** or **At most** makes a *target*: enter an amount and unit.
+     Area units include hectares, km², % of eligible area, % of selected area,
+     and a custom unit; value units are the layer's unit or % of eligible value.
+   * **Maximize** or **Minimize** makes an *objective*, which has no amount.
+     Set its **Weight** if several objectives are combined as a weighted sum.
+
+   Goals can count treated area or effectiveness-weighted area. Goals are
+   numbered; use the up and down arrows to change their order, which matters
+   when objectives are combined in goal order. Use a net-versus-BAU goal only when the
    relevant bounded-risk assumptions are available; otherwise interpret BAU
    outcomes as exploratory projections. The hectares-per-unit conversion is
    displayed only for custom units and must be positive. Delete rows with
    their delete icon; an intervention cannot be deleted while any goal uses
    it, so first edit or delete those goals.
-6. In **Run settings**, choose **Meet all goals at lowest cost** or
-   **Best progress within a budget**. The second objective requires a positive
-   budget and minimizes weighted goal shortfall, then cost. The optimizer
-   resolves remaining ties using priority. There is no separate allowance to
-   spend extra for a higher priority score. The automatic planning-unit
-   target is about 500,000 cells. Grid units are split at goal and jurisdiction
-   boundaries and where ARR, land type, priority band, risk, or cost changes.
-   This preserves useful local choices without creating a solver variable for
-   every raster pixel.
-7. Check the setup name in the top **Plan setup** group, then choose
+7. In **Run settings**, choose the **Objective**:
+
+   * **Meet all targets at lowest cost**: every target is met at minimum cost;
+     objectives then choose among the cheapest plans.
+   * **Most benefit**: every target is met and the objectives are optimized
+     first, then cost. It needs at least one objective goal. The **Budget** is
+     optional; without one, an at-most target should limit how much land is
+     treated. A hint below the objective warns if neither limits the plan.
+   * **Best progress toward targets within a budget**: requires a positive
+     **Budget**; at-least targets are approached as closely as the budget
+     allows, then objectives are optimized, then cost.
+
+   With a budget, objectives come before cost: any budget left after the
+   targets is spent on the objectives, and cost is minimized among equally
+   good plans, so money is never spent without adding benefit. Choose the
+   lowest-cost objective for the cheapest plan; the report shows unspent budget.
+
+   With two or more objective goals, **Combine objectives** appears. **Weighted
+   sum** scales each objective by its best achievable value and applies the
+   goal weights. **In goal order** optimizes objectives in goal-table order,
+   keeping each within the **Objective tolerance** (default 0.1%) of its best.
+   **Value classes per layer** (default 32) sets how finely value layers are
+   grouped in the model; pixels within a class are still chosen by their own
+   values. The automatic planning-unit target is about 500,000 cells. Grid
+   units are split at goal and jurisdiction boundaries and where ARR, land
+   type, value class, risk, or cost changes. This preserves useful local
+   choices without creating a solver variable for every raster pixel.
+
+   In advanced **Compactness** settings, **Standard** (the default) chooses
+   the most compact plan among plans with the same optimization-stage values.
+   **Allow bounded trade-off** lets each stage deteriorate by up to the
+   specified percentage (5% by default) before minimizing boundary. Depending
+   on the run objective, this may allow more target shortfall, more cost, or
+   less benefit; budgets and hard limits such as at-most targets remain in
+   force. **Off** skips compactness optimization. Compactness reduces patch
+   boundary; it does not guarantee functional connectivity or identify
+   corridors. You can maximize a connectivity-importance value layer, but that
+   only favors its higher-valued locations and does not ensure the selected
+   patches connect.
+8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
    the allocation against BAU, and saves an allocation map and report.
    **Completed runs** lists immutable results; use **Open map** and
    **Open report** to inspect them. **Copy completed run to new setup...** makes a
    new editable setup from the completed run. Setup edits persist in QGIS settings; JSON exports
    configuration and dataset references, not raster data. Restore or replace
-   any unavailable referenced dataset before running.
+   any unavailable referenced dataset before running. The report lists each
+   target's achieved amount and whether it was met, and each objective's value
+   and share of its best achievable value.
+
+Example: most soil carbon on 30% of forest
+------------------------------------------
+
+To reduce degradation on 30% of forest while protecting as much soil organic
+carbon as possible:
+
+1. Choose a land-cover dataset as **Land cover for targeting**.
+2. Add a value layer **Soil organic carbon** from a soil organic carbon dataset,
+   with values as **Amount per hectare** and unit **t C**.
+3. Edit an intervention (for example Avoid or Reduce) so it applies to the
+   forest land-cover class.
+4. Add a goal **Treat at most 30%**: **Area**, **At most**, 30 **% of eligible
+   area**, applying to forest.
+5. Add a goal **Maximize SOC**: **Value: Soil organic carbon**, **Maximize**,
+   applying to forest.
+6. Optionally exclude protected areas under **Exclusions**.
+7. Choose **Most benefit** and run the plan.
+
+The allocation treats the 30% of eligible forest holding the most soil carbon.
+The report shows the 30% limit as met and the captured carbon as a share of the
+best achievable.
 
 Effectiveness and cost values are assumptions. The BAU comparison is a
 projection, not observed gains or a claim that neutrality has been achieved.

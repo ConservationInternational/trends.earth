@@ -1,13 +1,15 @@
-"""Managed prioritization inputs and reusable scoring profiles for LDN planning.
+"""Managed planning inputs and value layers for LDN planning.
 
 Planning inputs are imported once through the normal Trends.Earth dataset
-workflow, keeping their raw values and provenance. Scoring profiles describe
-how one band or numeric field is turned into a 0-1 priority score; they are
-stored with the input and reused across plans, so users never retype dataset
-properties or handwrite field names and category JSON.
+workflow, keeping their raw values and provenance. A value layer describes how
+one band or numeric field of a dataset gives a value per hectare (for example
+t C/ha or a unitless score) that plan goals can measure, constrain or maximize.
+Value layers are stored with the plan, so users never retype dataset properties
+or handwrite field names and category JSON.
 """
 
-import json
+import copy
+import logging
 import typing
 import uuid
 from pathlib import Path
@@ -23,11 +25,18 @@ from te_algorithms.gdal.util import (
     sampled_field_values,
     sampled_raster_values,
 )
+from te_schemas.jobs import JobStatus
+from te_schemas.results import RasterResults
 
 from .jobs.manager import job_manager
 
-CLASSES = ("avoid", "reduce", "reverse")
-PROFILE_VERSION = 1
+PLANNING_INPUT_SCRIPT = "ldn-planning-input"
+VALUE_KINDS = ("density_per_ha", "score", "categorical")
+logger = logging.getLogger(__name__)
+
+
+def _tr(text):
+    return QtCore.QCoreApplication.translate("ldn_planning", text)
 
 
 def input_params(job) -> dict:
@@ -94,10 +103,6 @@ def input_display_name(job) -> str:
     )
 
 
-def scoring_profiles(job) -> list[dict]:
-    return list(input_params(job).get("scoring_profiles", []))
-
-
 def source_checksums(job) -> dict:
     checksums = input_params(job).get("checksums")
     if checksums:
@@ -147,143 +152,331 @@ def histogram_text(values: np.ndarray, bins: int = 24) -> str:
     return f"{minimum:g} |{bars}| {maximum:g}"
 
 
-def save_scoring_profile(job, profile: dict) -> dict:
-    """Store a priority on the input dataset, replacing it in place when edited."""
-    profiles = scoring_profiles(job)
-    profile = dict(profile)
-    profile.setdefault("id", str(uuid.uuid4()))
-    profile["version"] = PROFILE_VERSION
-    profile["source_job_id"] = str(job.id)
-    profile["source_checksum"] = source_checksums(job)
-    for index, existing in enumerate(profiles):
-        if existing.get("id") == profile["id"]:
-            profiles[index] = profile
-            break
-    else:
-        profiles.append(profile)
-    job_manager.save_planning_input_profiles(job, profiles)
-    return profile
+def is_planning_input(job) -> bool:
+    script = getattr(job, "script", None)
+    return (getattr(script, "id", None) or getattr(script, "name", None)) == (
+        PLANNING_INPUT_SCRIPT
+    )
 
 
-def build_criterion(job, profile: dict, arr_class: str, weight: float) -> dict:
-    """Build an algorithm criterion from a managed input and a scoring profile.
+def vector_footprint_coverage(aoi, result):
+    """Return the share of ``aoi`` covered by a vector result's extent."""
+    from qgis.core import (
+        QgsCoordinateReferenceSystem,
+        QgsCoordinateTransform,
+        QgsCsException,
+        QgsProject,
+        QgsVectorLayer,
+    )
 
-    The path is resolved live through the job store; the scoring settings come
-    from the profile snapshot, and provenance from the dataset. Extra keys
-    identify the source for run provenance and are preserved by validation.
+    uri = result.uri
+    if uri is None or uri.uri is None:
+        return None
+    layer = QgsVectorLayer(str(uri.uri), "planning input", "ogr")
+    if not layer.isValid() or not layer.crs().isValid() or layer.extent().isEmpty():
+        return None
+    wgs84 = QgsCoordinateReferenceSystem("EPSG:4326")
+    transform = QgsCoordinateTransform(layer.crs(), wgs84, QgsProject.instance())
+    try:
+        extent = transform.transformBoundingBox(layer.extent())
+    except QgsCsException:
+        logger.exception("Could not transform planning input extent: %s", uri.uri)
+        return None
+    from .data_io import _extent_as_geom
+
+    geometry = _extent_as_geom(
+        (extent.xMinimum(), extent.yMinimum(), extent.xMaximum(), extent.yMaximum())
+    )
+    return aoi.calc_frac_overlap(geometry) if geometry is not None else None
+
+
+def planning_raster_jobs(result_name, aoi=None, min_aoi_coverage=0.99):
+    """Return available planning raster jobs, optionally only those covering ``aoi``.
+
+    Coverage uses the same raster-footprint check as other dataset dropdowns.
     """
-    params = input_params(job)
-    provenance = params.get("provenance", {})
-    profile_job_id = profile.get("source_job_id")
-    if str(profile_job_id) != str(job.id):
-        raise ValueError(
-            "The priority refers to a different source dataset. "
-            "Choose a priority for this dataset."
-        )
-    profile_checksum = profile.get("source_checksum")
-    if not profile_checksum:
-        raise ValueError("The priority has no source checksums. Create a new priority.")
-    if profile_checksum != source_checksums(job):
-        raise ValueError(
-            "The source dataset has changed since this priority was saved. "
-            "Create a new priority before using it."
-        )
-    if profile.get("legend_snapshot") and not params.get("input_kind"):
-        from te_algorithms.gdal.land_deg.ldn_priority_inputs import (
-            land_cover_legend_classes,
-        )
-        from te_schemas.results import RasterResults
+    from .data_io import _cached_extent_overlaps_aoi, _dataset_footprint_coverage
 
+    jobs = []
+    for job in job_manager.relevant_jobs:
+        if job.status not in (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY):
+            continue
+        if aoi is not None and _cached_extent_overlaps_aoi(job, aoi) is False:
+            continue
+        if not job_manager.ensure_results_loaded(job):
+            continue
         result = job.get_first_result_by_type(RasterResults)
-        bands = result.get_bands() if result is not None else []
-        band_index = int(profile.get("band_index", 1))
-        if band_index > len(bands):
-            raise ValueError(
-                "The source land-cover band is no longer available. "
-                "Choose the dataset and create a new priority."
-            )
-        current_legend = (bands[band_index - 1].metadata or {}).get("nesting")
-        if not current_legend or land_cover_legend_classes(
-            current_legend
-        ) != land_cover_legend_classes(profile["legend_snapshot"]):
-            raise ValueError(
-                "The source land-cover legend has changed since this priority was "
-                "saved. Create a new priority for the current legend."
-            )
-    not_specified = "Not specified"
-    criterion = {
-        "name": f"{job.task_name}: {profile['name']}",
-        "path": input_path(job, profile.get("band_index")),
-        "field": profile.get("field", "") or "",
-        "band_index": int(profile.get("band_index", 1) or 1),
-        "arr_class": arr_class,
-        "weight": weight,
-        "direction": profile.get("direction", "higher"),
-        "minimum": profile.get("minimum"),
-        "maximum": profile.get("maximum"),
-        "categories": profile.get("categories") or None,
-        "excluded_categories": list(profile.get("excluded_categories") or []),
-        "exclude_scope": profile.get("exclude_scope") or "class",
-        "resampling": profile.get("resampling", "nearest"),
-        # Metadata is optional at import; reports record missing entries
-        # explicitly rather than requiring users to invent values.
-        "source": provenance.get("source") or not_specified,
-        "date": provenance.get("date") or not_specified,
-        "units": provenance.get("units") or not_specified,
-        "license": provenance.get("license") or not_specified,
-        "input_job_id": str(job.id),
-        "profile_id": profile.get("id"),
-        "profile_name": profile.get("name"),
-        "source_checksum": profile_checksum,
-    }
-    if profile.get("legend_snapshot") is not None:
-        criterion["legend_snapshot"] = profile["legend_snapshot"]
-    if profile.get("source_band_name"):
-        criterion["source_band_name"] = profile["source_band_name"]
-    return criterion
+        if result is None or result.name != result_name:
+            continue
+        if aoi is not None:
+            coverage = _dataset_footprint_coverage(aoi, result, job)
+            if coverage is None or coverage < min_aoi_coverage:
+                continue
+        jobs.append(job)
+    return jobs
 
 
-def drafts_dir() -> Path:
-    from . import conf
-
-    base = conf.settings_manager.get_value(conf.Setting.BASE_DIR)
-    if not base:
-        raise OSError("No Trends.Earth base data directory is configured.")
-    directory = Path(base) / "planning_drafts"
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory
-
-
-def save_draft(name: str, draft: dict):
-    draft = dict(draft)
-    draft["draft_version"] = 1
-    with open(drafts_dir() / f"{name}.json", "w", encoding="utf-8") as target:
-        json.dump(draft, target, indent=2, allow_nan=False)
-
-
-def load_draft(name: str) -> dict | None:
-    try:
-        path = drafts_dir() / f"{name}.json"
-    except OSError:
-        return None
+def job_raster_path(job):
+    job_manager.ensure_results_loaded(job)
+    result = job.get_first_result_by_type(RasterResults)
+    if result is None or result.uri is None or result.uri.uri is None:
+        raise ValueError("The selected job has no readable raster result.")
+    path = Path(result.uri.uri)
     if not path.is_file():
+        raise ValueError(f"Raster file is missing: {path}")
+    return str(path), result
+
+
+def _find_job(job_id):
+    return next(
+        (job for job in job_manager.relevant_jobs if str(job.id) == str(job_id)),
+        None,
+    )
+
+
+def resolve_value_layer(layer: dict, verify: bool = False) -> dict:
+    """Return a copy of ``layer`` with its current source path.
+
+    Managed planning inputs are resolved through the job store, so moved base
+    directories keep working. With ``verify``, the source must still match the
+    checksums recorded when the value layer was defined, because category
+    values and units were chosen for that data.
+    """
+    from te_algorithms.gdal.util import dataset_checksums
+
+    resolved = copy.deepcopy(layer)
+    name = layer.get("name") or layer.get("id")
+    job = _find_job(layer.get("job_id")) if layer.get("job_id") else None
+    if job is not None and is_planning_input(job):
+        path = input_path(job)
+    else:
+        if layer.get("job_id") and job is None:
+            raise ValueError(
+                _tr("The dataset used by value layer '%s' is unavailable.") % name
+            )
+        path = layer.get("path")
+        if not path or not Path(path).is_file():
+            raise ValueError(
+                _tr("The file used by value layer '%s' is missing.") % name
+            )
+    resolved["path"] = str(path)
+    if verify and layer.get("checksum"):
+        current = (
+            source_checksums(job)
+            if job is not None and is_planning_input(job)
+            else dataset_checksums(path)
+        )
+        if current != layer["checksum"]:
+            raise ValueError(
+                _tr(
+                    "The data used by value layer '%s' changed after the layer "
+                    "was defined. Edit the value layer to review it."
+                )
+                % name
+            )
+    return resolved
+
+
+def add_input_to_map(job, parent=None) -> bool:
+    """Add a planning input dataset to the QGIS map."""
+    from qgis.core import QgsProject, QgsRasterLayer
+    from te_schemas.results import VectorResults
+
+    job_manager.ensure_results_loaded(job)
+    raster_result = job.get_first_result_by_type(RasterResults)
+    if raster_result is not None and raster_result.uri is not None:
+        layer = QgsRasterLayer(str(raster_result.uri.uri), job.task_name, "gdal")
+        if layer.isValid():
+            layer.setCustomProperty("job_id", str(job.id))
+            QgsProject.instance().addMapLayer(layer)
+            return True
+    vector_result = job.get_first_result_by_type(VectorResults)
+    if vector_result is not None and vector_result.uri is not None:
+        from . import layers
+
+        layer = layers.add_vector_layer(str(vector_result.uri.uri), vector_result.name)
+        if layer is not None:
+            layer.setCustomProperty("job_id", str(job.id))
+            return True
+    QtWidgets.QMessageBox.critical(
+        parent,
+        _tr("Cannot add dataset to map"),
+        _tr("The dataset has no readable raster or vector result."),
+    )
+    return False
+
+
+def find_value_layer_job(layer: dict):
+    """Return the job that holds a value layer's data, or None."""
+    return _find_job(layer.get("job_id")) if layer.get("job_id") else None
+
+
+def add_value_layer_to_map(layer: dict, parent=None) -> bool:
+    """Add the band or dataset behind a value layer to the QGIS map."""
+    from te_schemas.results import Band as JobBand
+
+    from . import layers
+    from .data_io import _get_usable_bands
+
+    job = find_value_layer_job(layer)
+    if job is not None and is_planning_input(job):
+        return add_input_to_map(job, parent)
+    band = None
+    if job is not None:
+        band = next(
+            (
+                band
+                for band in _get_usable_bands(band_name="any", selected_job_id=job.id)
+                if band.band_index == int(layer.get("band_index", 1))
+                and str(band.path) == str(layer.get("path"))
+            ),
+            None,
+        )
+    if band is not None and layers.add_layer(
+        str(band.path), band.band_index, JobBand.Schema().dump(band.band_info)
+    ):
+        return True
+    QtWidgets.QMessageBox.critical(
+        parent,
+        _tr("Cannot add dataset to map"),
+        _tr("The data used by value layer '%s' is unavailable.")
+        % (layer.get("name") or layer.get("id")),
+    )
+    return False
+
+
+def choose_value_source(parent=None):
+    """Let the user pick a dataset for a value layer.
+
+    Returns ``(job, band)``, where ``band`` is a ``data_io.Band`` for bands of
+    Trends.Earth results and None for imported planning inputs, or None when
+    cancelled.
+    """
+    from te_schemas.results import VectorResults
+
+    from .areaofinterest import try_prepare_area_of_interest
+    from .data_io import _dataset_footprint_coverage, _get_usable_bands
+
+    aoi = try_prepare_area_of_interest(use_cache=False)
+    if aoi is None:
+        QtWidgets.QMessageBox.information(
+            parent,
+            _tr("No area selected"),
+            _tr("Select an area of interest before choosing a dataset."),
+        )
         return None
-    try:
-        with open(path, encoding="utf-8") as source:
-            draft = json.load(source)
-    except (OSError, ValueError):
+    dialog = QtWidgets.QDialog(parent)
+    dialog.setWindowTitle(_tr("Choose value layer data"))
+    layout = QtWidgets.QVBoxLayout(dialog)
+    tree = QtWidgets.QTreeWidget()
+    tree.setHeaderLabels([_tr("Dataset"), _tr("Band / year")])
+    tree.setMinimumWidth(680)
+    layout.addWidget(tree)
+    sources = []
+
+    def add_group(title):
+        group = QtWidgets.QTreeWidgetItem([title])
+        tree.addTopLevelItem(group)
+        group.setExpanded(True)
+        return group
+
+    imported_group = add_group(_tr("Imported LDN planning datasets"))
+    for job in job_manager.get_planning_input_jobs():
+        if not job_manager.ensure_results_loaded(job):
+            continue
+        result = job.get_first_result_by_type(RasterResults)
+        if result is not None:
+            coverage = _dataset_footprint_coverage(aoi, result, job)
+        else:
+            vector_result = job.get_first_result_by_type(VectorResults)
+            if vector_result is None:
+                continue
+            coverage = vector_footprint_coverage(aoi, vector_result)
+        if coverage is None or coverage < 0.99:
+            continue
+        item = QtWidgets.QTreeWidgetItem(
+            [input_display_name(job), _tr("Raster or vector")]
+        )
+        imported_group.addChild(item)
+        sources.append((job, None))
+        item.setData(0, QtCore.Qt.UserRole, len(sources) - 1)
+
+    land_cover_group = add_group(_tr("Land cover (values per class)"))
+    other_group = add_group(_tr("Other Trends.Earth datasets"))
+    for band in _get_usable_bands(band_name="any", aoi=aoi):
+        if is_planning_input(band.job):
+            continue
+        band_name = band.band_info.name.casefold()
+        metadata = band.band_info.metadata or {}
+        is_land_cover = (
+            band_name.startswith("land cover")
+            and not any(
+                excluded in band_name for excluded in ("transition", "degradation")
+            )
+            and metadata.get("nesting")
+        )
+        year = metadata.get("year")
+        item = QtWidgets.QTreeWidgetItem(
+            [
+                band.job.task_name or str(band.job.id),
+                f"{band.band_info.name} ({year})" if year else band.band_info.name,
+            ]
+        )
+        (land_cover_group if is_land_cover else other_group).addChild(item)
+        sources.append((band.job, band))
+        item.setData(0, QtCore.Qt.UserRole, len(sources) - 1)
+
+    chosen = {}
+
+    def import_new():
+        import_dialog = DlgImportPlanningInput(dialog)
+        if import_dialog.exec() == QtWidgets.QDialog.Accepted and import_dialog.job:
+            chosen["source"] = (import_dialog.job, None)
+            if (
+                QtWidgets.QMessageBox.question(
+                    dialog,
+                    _tr("Add imported dataset to map"),
+                    _tr("Would you like to add this dataset to the map now?"),
+                )
+                == QtWidgets.QMessageBox.StandardButton.Yes
+            ):
+                add_input_to_map(import_dialog.job, dialog)
+            dialog.accept()
+
+    buttons = QtWidgets.QDialogButtonBox(
+        QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+    )
+    buttons.button(QtWidgets.QDialogButtonBox.Ok).setText(_tr("Choose dataset"))
+    import_button = buttons.addButton(
+        _tr("Import new dataset..."), QtWidgets.QDialogButtonBox.ActionRole
+    )
+    import_button.clicked.connect(import_new)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    for group in (imported_group, land_cover_group, other_group):
+        if group.childCount():
+            tree.setCurrentItem(group.child(0))
+            break
+    tree.itemDoubleClicked.connect(lambda *_: dialog.accept())
+    dialog.resize(780, 460)
+    if dialog.exec() != QtWidgets.QDialog.Accepted:
         return None
-    if draft.get("draft_version") != 1:
+    if "source" in chosen:
+        return chosen["source"]
+    item = tree.currentItem()
+    index = item.data(0, QtCore.Qt.UserRole) if item else None
+    if index is None:
         return None
-    return draft
+    return sources[int(index)]
 
 
 class DlgImportPlanningInput(QtWidgets.QDialog):
-    """Import a prioritization input once, with discovered structure and provenance."""
+    """Import a planning input once, with discovered structure and provenance."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Import custom prioritization dataset"))
+        self.setWindowTitle(self.tr("Import custom LDN planning dataset"))
         self.job = None
         self._info = None
         layout = QtWidgets.QVBoxLayout(self)
@@ -326,7 +519,7 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
                 "The input is copied into managed Trends.Earth storage with its "
                 "original values, bands and nodata preserved. Metadata entered "
                 "in the shared editor is saved with the dataset and inherited "
-                "by every priority and plan that references it; missing "
+                "by every value layer and plan that references it; missing "
                 "entries are recorded as 'Not specified' in reports."
             )
         )
@@ -345,7 +538,7 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
 
         path = choose_input_files(
             self,
-            self.tr("Prioritization input"),
+            self.tr("LDN planning input"),
             self.tr("Spatial files (*.tif *.tiff *.vrt *.gpkg *.geojson *.shp)"),
         )
         if not path:
@@ -426,7 +619,7 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
                     raise ValueError(
                         self.tr(
                             "The selected layer has no numeric fields usable "
-                            "as prioritization criteria."
+                            "as value layers."
                         )
                     )
             self.job = job_manager.register_planning_input_job(
@@ -444,36 +637,74 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
         self.accept()
 
 
-class DlgScoringProfile(QtWidgets.QDialog):
-    """Configure how one band or field becomes a 0-1 priority score.
+class DlgValueLayer(QtWidgets.QDialog):
+    """Define how one band or numeric field gives a value per hectare.
 
-    Bands and numeric fields are looked up from the managed input; categories
-    are discovered from the data and scored through a table, never JSON.
+    Bands and numeric fields are looked up from the dataset; categories are
+    discovered from the data (or the land-cover legend) and given values in a
+    table, never JSON.
     """
 
-    def __init__(self, job, parent=None, profile=None, source_band=None):
+    def __init__(self, job, parent=None, layer=None, source_band=None):
         super().__init__(parent)
         self.job = job
-        self.profile = None
+        self.layer = None
         self.source_band = source_band
+        self.existing = copy.deepcopy(layer) if layer else None
         self.land_cover_nesting = None
         self.land_cover_classes = {}
         self.category_info = {}
-        self.profile_id = (profile or {}).get("id")
-        self.source_band_name = (profile or {}).get("source_band_name")
         self.setWindowTitle(
-            self.tr("Edit priority") if profile else self.tr("New priority")
+            self.tr("Edit value layer") if layer else self.tr("New value layer")
         )
+        if (
+            source_band is None
+            and layer
+            and layer.get("path")
+            and not (is_planning_input(job))
+        ):
+            from .data_io import _get_usable_bands
+
+            source_band = next(
+                (
+                    band
+                    for band in _get_usable_bands(
+                        band_name="any", selected_job_id=job.id
+                    )
+                    if band.band_index == int(layer.get("band_index", 1))
+                    and str(band.path) == str(layer.get("path"))
+                ),
+                None,
+            )
+            self.source_band = source_band
+        if source_band is None and not is_planning_input(job):
+            raise ValueError(
+                self.tr("The band used by this value layer is no longer available.")
+            )
         layout = QtWidgets.QVBoxLayout(self)
         form = QtWidgets.QFormLayout()
         self.name_edit = QtWidgets.QLineEdit()
-        form.addRow(self.tr("Priority name"), self.name_edit)
+        self.name_edit.setPlaceholderText(self.tr("e.g. Soil organic carbon"))
+        form.addRow(self.tr("Name"), self.name_edit)
         form.addRow(self.tr("Dataset"), QtWidgets.QLabel(job.task_name or str(job.id)))
 
-        self.kind = input_kind(job)
+        self.kind = "raster" if source_band is not None else input_kind(job)
         self.band_combo = QtWidgets.QComboBox()
         self.field_combo = QtWidgets.QComboBox()
-        if self.kind == "raster":
+        if source_band is not None:
+            self.band_combo.addItem(
+                self.tr("Band %d — %s")
+                % (source_band.band_index, source_band.band_info.name),
+                source_band.band_index,
+            )
+            self.band_combo.setEnabled(False)
+            form.addRow(self.tr("Raster band"), self.band_combo)
+            self.land_cover_nesting = (source_band.band_info.metadata or {}).get(
+                "nesting"
+            )
+            if not self.name_edit.text():
+                self.name_edit.setText(source_band.band_info.name)
+        elif self.kind == "raster":
             bands = job.params.get("band_info")
             if not bands:
                 raster = inspect_source(input_path(job))["raster"]
@@ -489,36 +720,6 @@ class DlgScoringProfile(QtWidgets.QDialog):
                     band["band_index"],
                 )
             form.addRow(self.tr("Raster band"), self.band_combo)
-            if source_band is not None:
-                band_index = self.band_combo.findData(source_band.band_index)
-                if band_index < 0:
-                    self.band_combo.addItem(
-                        self.tr("Band %d — %s")
-                        % (source_band.band_index, source_band.band_info.name),
-                        source_band.band_index,
-                    )
-                    band_index = self.band_combo.count() - 1
-                self.band_combo.setCurrentIndex(band_index)
-                self.band_combo.setEnabled(False)
-                metadata = source_band.band_info.metadata or {}
-                self.land_cover_nesting = metadata.get("nesting")
-                self.source_band_name = source_band.band_info.name
-            elif profile and profile.get("legend_snapshot"):
-                # Editing a land-cover priority: keep using its saved legend.
-                self.land_cover_nesting = profile["legend_snapshot"]
-                band_index = self.band_combo.findData(profile.get("band_index", 1))
-                if band_index >= 0:
-                    self.band_combo.setCurrentIndex(band_index)
-                self.band_combo.setEnabled(False)
-            if self.land_cover_nesting:
-                from te_algorithms.gdal.land_deg.ldn_priority_inputs import (
-                    land_cover_legend_classes,
-                )
-
-                self.land_cover_classes = {
-                    item["code"]: item
-                    for item in land_cover_legend_classes(self.land_cover_nesting)
-                }
         else:
             fields = job.params.get("numeric_fields")
             if not fields:
@@ -538,44 +739,49 @@ class DlgScoringProfile(QtWidgets.QDialog):
                 )
                 self.field_combo.addItem(label, field["name"])
             form.addRow(self.tr("Numeric field"), self.field_combo)
-
-        self.continuous_radio = QtWidgets.QRadioButton(self.tr("Continuous values"))
-        self.categorical_radio = QtWidgets.QRadioButton(self.tr("Categories / classes"))
         if self.land_cover_nesting:
-            self.continuous_radio.hide()
-            self.categorical_radio.hide()
-        self.continuous_radio.setChecked(not bool(self.land_cover_nesting))
-        self.categorical_radio.setChecked(bool(self.land_cover_nesting))
-        kind_row = QtWidgets.QHBoxLayout()
-        kind_row.addWidget(self.continuous_radio)
-        kind_row.addWidget(self.categorical_radio)
-        form.addRow(self.tr("Value type"), kind_row)
+            from te_algorithms.gdal.land_deg.ldn_value_layers import (
+                land_cover_legend_classes,
+            )
+
+            self.land_cover_classes = {
+                item["code"]: item
+                for item in land_cover_legend_classes(self.land_cover_nesting)
+            }
+
+        self.kind_combo = QtWidgets.QComboBox()
+        for label, value in (
+            (self.tr("Amount per hectare (e.g. t C/ha)"), "density_per_ha"),
+            (self.tr("Score per hectare (unitless index)"), "score"),
+            (self.tr("Categories with a value per hectare"), "categorical"),
+        ):
+            self.kind_combo.addItem(label, value)
+        if self.land_cover_nesting:
+            self.kind_combo.setCurrentIndex(self.kind_combo.findData("categorical"))
+            self.kind_combo.setEnabled(False)
+        form.addRow(self.tr("Values are"), self.kind_combo)
+        self.unit_edit = QtWidgets.QLineEdit()
+        self.unit_edit.setPlaceholderText(self.tr("e.g. t C"))
+        self.unit_edit.setToolTip(
+            self.tr(
+                "Unit of a total. Pixel values are per hectare, so t C/ha "
+                "gives totals in t C."
+            )
+        )
+        form.addRow(self.tr("Unit of totals"), self.unit_edit)
         layout.addLayout(form)
 
-        # --- Continuous controls ---
-        self.continuous_box = QtWidgets.QGroupBox(self.tr("Continuous scoring"))
+        self.continuous_box = QtWidgets.QGroupBox(self.tr("Values"))
         continuous_form = QtWidgets.QFormLayout(self.continuous_box)
-        self.direction_combo = QtWidgets.QComboBox()
-        self.direction_combo.addItem(
-            self.tr("Higher values receive higher priority"), "higher"
-        )
-        self.direction_combo.addItem(
-            self.tr("Lower values receive higher priority"), "lower"
-        )
-        continuous_form.addRow(self.tr("Direction"), self.direction_combo)
-        self.minimum = QtWidgets.QDoubleSpinBox()
-        self.maximum = QtWidgets.QDoubleSpinBox()
-        for widget in (self.minimum, self.maximum):
-            widget.setRange(-1e12, 1e12)
-            widget.setDecimals(6)
-        self.maximum.setValue(1)
-        continuous_form.addRow(self.tr("Normalization minimum"), self.minimum)
-        continuous_form.addRow(self.tr("Normalization maximum"), self.maximum)
-        observed = QtWidgets.QPushButton(self.tr("Use observed range..."))
+        observed = QtWidgets.QPushButton(self.tr("Show value range..."))
         observed.clicked.connect(self._use_observed_range)
-        continuous_form.addRow("", observed)
+        continuous_form.addRow(observed)
         self.stats_label = QtWidgets.QLabel(
-            self.tr("Values outside the range are clamped; missing data stay unscored.")
+            self.tr(
+                "Raw values are used as they are. Pixels with no data are "
+                "ineligible wherever a goal uses this layer. Finer data are "
+                "averaged onto the planning grid."
+            )
         )
         self.stats_label.setWordWrap(True)
         continuous_form.addRow(self.stats_label)
@@ -584,27 +790,17 @@ class DlgScoringProfile(QtWidgets.QDialog):
         font.setFamily("monospace")
         self.histogram_label.setFont(font)
         continuous_form.addRow(self.histogram_label)
-        self.resampling_combo = QtWidgets.QComboBox()
-        self.resampling_combo.addItem(
-            self.tr("Bilinear (smooth continuous data)"), "bilinear"
-        )
-        self.resampling_combo.addItem(
-            self.tr("Average (aggregating finer data)"), "average"
-        )
-        self.resampling_combo.addItem(self.tr("Nearest (exact values)"), "nearest")
-        continuous_form.addRow(self.tr("Alignment resampling"), self.resampling_combo)
         layout.addWidget(self.continuous_box)
 
-        # --- Categorical controls ---
-        self.categorical_box = QtWidgets.QGroupBox(self.tr("Category scores"))
+        self.categorical_box = QtWidgets.QGroupBox(self.tr("Value of each category"))
         categorical_layout = QtWidgets.QVBoxLayout(self.categorical_box)
         if not self.land_cover_nesting:
             discover = QtWidgets.QPushButton(self.tr("Discover categories from data"))
             discover.clicked.connect(self._discover_categories)
             categorical_layout.addWidget(discover)
         bulk_actions = QtWidgets.QHBoxLayout()
-        set_all = QtWidgets.QPushButton(self.tr("Set all scores..."))
-        set_all.clicked.connect(self._set_all_category_scores)
+        set_all = QtWidgets.QPushButton(self.tr("Set all values..."))
+        set_all.clicked.connect(self._set_all_category_values)
         bulk_actions.addWidget(set_all)
         bulk_actions.addStretch()
         categorical_layout.addLayout(bulk_actions)
@@ -615,8 +811,8 @@ class DlgScoringProfile(QtWidgets.QDialog):
                 self.tr("Land cover class")
                 if self.land_cover_nesting
                 else self.tr("Category"),
-                self.tr("Score (0-1)"),
-                self.tr("Exclude"),
+                self.tr("Value per ha"),
+                self.tr("No data"),
             ]
         )
         header = self.category_table.horizontalHeader()
@@ -624,29 +820,19 @@ class DlgScoringProfile(QtWidgets.QDialog):
         for column in (0, 2, 3):
             header.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeToContents)
         categorical_layout.addWidget(self.category_table)
-        self.exclude_all_checkbox = QtWidgets.QCheckBox(
-            self.tr("Apply exclusions to all responses (Avoid, Reduce, Reverse)")
-        )
-        self.exclude_all_checkbox.setToolTip(
-            self.tr(
-                "When unchecked, excluded categories only apply to the response "
-                "this priority is used for."
-            )
-        )
-        categorical_layout.addWidget(self.exclude_all_checkbox)
         self.category_note = QtWidgets.QLabel(
             self.tr(
-                "Every valid category receives a score; categories default to 0, "
-                "the lowest preference. Exclude categories that must never be "
-                "selected. Missing data remain unscored. Categorical data always "
-                "use nearest-neighbour alignment."
+                "Categories marked 'No data', and codes not listed, have no "
+                "value: those pixels are ineligible wherever a goal uses this "
+                "layer. To keep interventions out of a category everywhere, "
+                "use the plan's exclusions instead."
             )
         )
         self.category_note.setWordWrap(True)
         categorical_layout.addWidget(self.category_note)
         layout.addWidget(self.categorical_box)
 
-        self.continuous_radio.toggled.connect(self._update_kind)
+        self.kind_combo.currentIndexChanged.connect(self._update_kind)
         self._update_kind()
 
         buttons = QtWidgets.QDialogButtonBox(
@@ -661,13 +847,18 @@ class DlgScoringProfile(QtWidgets.QDialog):
                 {code: None for code in self.land_cover_classes},
                 class_info=self.land_cover_classes,
             )
-        if profile:
-            self._load(profile)
+        if layer:
+            self._load(layer)
 
     def _update_kind(self):
-        continuous = self.continuous_radio.isChecked()
-        self.continuous_box.setVisible(continuous)
-        self.categorical_box.setVisible(not continuous)
+        categorical = self.kind_combo.currentData() == "categorical"
+        self.continuous_box.setVisible(not categorical)
+        self.categorical_box.setVisible(categorical)
+
+    def _path(self) -> str:
+        if self.source_band is not None:
+            return str(self.source_band.path)
+        return input_path(self.job)
 
     def _selected_band(self) -> int:
         band = self.band_combo.currentData()
@@ -680,37 +871,25 @@ class DlgScoringProfile(QtWidgets.QDialog):
 
     def _use_observed_range(self):
         try:
-            path = input_path(self.job)
+            path = self._path()
             if self.kind == "raster":
                 stats = observed_band_stats(path, self._selected_band())
                 sample = sampled_raster_values(path, self._selected_band())
             else:
                 stats = observed_field_stats(path, self._selected_field())
                 sample = sampled_field_values(path, self._selected_field())
-            if stats["maximum"] <= stats["minimum"]:
-                raise ValueError(
-                    self.tr(
-                        "This input has a constant value; it cannot produce a "
-                        "useful priority gradient."
-                    )
-                )
         except (ValueError, OSError) as exc:
             QtWidgets.QMessageBox.critical(
                 self, self.tr("Cannot read values"), str(exc)
             )
             return
-        self.minimum.setValue(stats["minimum"])
-        self.maximum.setValue(stats["maximum"])
         sampled = (
             self.tr("sampled statistics")
             if stats.get("sampled")
             else self.tr("exact statistics")
         )
         self.stats_label.setText(
-            self.tr(
-                "Observed range %g to %g (mean %g; %s, managed file footprint). "
-                "Values outside the saved range are clamped."
-            )
+            self.tr("Observed range %g to %g (mean %g; %s, whole dataset).")
             % (stats["minimum"], stats["maximum"], stats["mean"], sampled)
         )
         bars = histogram_text(sample["values"])
@@ -724,7 +903,7 @@ class DlgScoringProfile(QtWidgets.QDialog):
     def _discover_categories(self):
         try:
             discovered = discover_categories(
-                input_path(self.job),
+                self._path(),
                 self.kind,
                 band_index=self._selected_band() if self.kind == "raster" else 1,
                 field=self._selected_field(),
@@ -747,15 +926,15 @@ class DlgScoringProfile(QtWidgets.QDialog):
             notes.append(
                 self.tr(
                     "only the %d most frequent codes are shown — this input may "
-                    "be unsuitable for category scoring"
+                    "be unsuitable as a categorical layer"
                 )
                 % MAX_DISCOVERED_CATEGORIES
             )
         if notes:
             self.category_note.setText(
                 self.tr(
-                    "Note: %s. Valid categories not listed here default to score "
-                    "0; missing data remain unscored."
+                    "Note: %s. Codes not listed here have no value; those "
+                    "pixels are ineligible wherever a goal uses this layer."
                 )
                 % "; ".join(notes)
             )
@@ -763,7 +942,7 @@ class DlgScoringProfile(QtWidgets.QDialog):
     def _raster_category_info(self, codes: dict) -> dict:
         from osgeo import gdal
 
-        dataset = gdal.Open(input_path(self.job), gdal.GA_ReadOnly)
+        dataset = gdal.Open(self._path(), gdal.GA_ReadOnly)
         if dataset is None:
             return {}
         band = dataset.GetRasterBand(self._selected_band())
@@ -790,26 +969,21 @@ class DlgScoringProfile(QtWidgets.QDialog):
         self.category_info = info
         return info
 
+    @staticmethod
+    def _code(value):
+        number = float(value)
+        return int(number) if number.is_integer() else number
+
     def _populate_categories(
         self,
-        scores: dict,
+        values: dict,
         class_info: dict | None = None,
-        excluded: typing.Iterable = (),
+        nodata: typing.Iterable = (),
     ):
         self.category_table.setRowCount(0)
-        if self.land_cover_nesting:
-            scores = {int(code): value for code, value in scores.items()}
-            excluded = {int(code) for code in excluded}
-        else:
-            excluded = {
-                int(float(code)) if float(code).is_integer() else float(code)
-                for code in excluded
-            }
-            scores = {
-                (int(float(code)) if float(code).is_integer() else float(code)): value
-                for code, value in scores.items()
-            }
-        codes = set(scores) | excluded
+        values = {self._code(code): value for code, value in values.items()}
+        nodata = {self._code(code) for code in nodata}
+        codes = set(values) | nodata
         if class_info:
             codes.update(class_info)
         for code in sorted(codes, key=float):
@@ -830,174 +1004,124 @@ class DlgScoringProfile(QtWidgets.QDialog):
                 label_item.setForeground(contrasting_text_color(color))
             self.category_table.setItem(row, 1, label_item)
             spin = QtWidgets.QDoubleSpinBox()
-            spin.setRange(0, 1)
-            spin.setDecimals(2)
-            spin.setSingleStep(0.1)
-            spin.setAccessibleName(self.tr("Score for code %s") % code)
-            score = scores.get(code)
-            spin.setValue(float(score) if score is not None else 0.0)
-            exclude = QtWidgets.QCheckBox()
-            exclude.setAccessibleName(self.tr("Exclude code %s") % code)
+            spin.setRange(-1e9, 1e9)
+            spin.setDecimals(4)
+            spin.setAccessibleName(self.tr("Value for code %s") % code)
+            value = values.get(code)
+            spin.setValue(float(value) if value is not None else 0.0)
+            missing = QtWidgets.QCheckBox()
+            missing.setAccessibleName(self.tr("No data for code %s") % code)
             self.category_table.setCellWidget(row, 2, spin)
-            self.category_table.setCellWidget(row, 3, centered_widget(exclude))
-            exclude.toggled.connect(
-                lambda checked, spin=spin: self._set_row_excluded(spin, checked)
+            self.category_table.setCellWidget(row, 3, centered_widget(missing))
+            missing.toggled.connect(
+                lambda checked, spin=spin: spin.setEnabled(not checked)
             )
-            exclude.setChecked(code in excluded)
+            missing.setChecked(code in nodata)
 
-    @staticmethod
-    def _set_row_excluded(spin, excluded: bool):
-        spin.setEnabled(not excluded)
-
-    def _score_spin(self, row: int) -> QtWidgets.QDoubleSpinBox:
+    def _value_spin(self, row: int) -> QtWidgets.QDoubleSpinBox:
         return self.category_table.cellWidget(row, 2)
 
-    def _exclude_checkbox(self, row: int) -> QtWidgets.QCheckBox:
+    def _nodata_checkbox(self, row: int) -> QtWidgets.QCheckBox:
         return self.category_table.cellWidget(row, 3).findChild(QtWidgets.QCheckBox)
 
-    def _excluded_categories(self) -> list:
-        return [
-            self.category_table.item(row, 0).text()
+    def _category_values(self) -> dict:
+        return {
+            self.category_table.item(row, 0).text(): self._value_spin(row).value()
             for row in range(self.category_table.rowCount())
-            if self._exclude_checkbox(row).isChecked()
-        ]
+            if not self._nodata_checkbox(row).isChecked()
+        }
 
-    def _category_scores(self) -> dict:
-        scores = {}
-        for row in range(self.category_table.rowCount()):
-            if not self._exclude_checkbox(row).isChecked():
-                code = self.category_table.item(row, 0).text()
-                scores[code] = self._score_spin(row).value()
-        return scores
+    def _category_labels(self) -> dict:
+        return {
+            self.category_table.item(row, 0).text(): self.category_table.item(
+                row, 1
+            ).text()
+            for row in range(self.category_table.rowCount())
+        }
 
-    def _set_all_category_scores(self):
-        score, accepted = QtWidgets.QInputDialog.getDouble(
+    def _set_all_category_values(self):
+        value, accepted = QtWidgets.QInputDialog.getDouble(
             self,
-            self.tr("Set all scores"),
-            self.tr("Priority score (0-1)"),
+            self.tr("Set all values"),
+            self.tr("Value per hectare"),
             1.0,
-            0.0,
-            1.0,
-            2,
+            -1e9,
+            1e9,
+            4,
         )
         if not accepted:
             return
         for row in range(self.category_table.rowCount()):
-            if self._exclude_checkbox(row).isChecked():
-                continue
-            self._score_spin(row).setValue(score)
+            if not self._nodata_checkbox(row).isChecked():
+                self._value_spin(row).setValue(value)
 
-    def _load(self, profile: dict):
-        self.name_edit.setText(profile.get("name", ""))
+    def _load(self, layer: dict):
+        self.name_edit.setText(layer.get("name", ""))
+        self.unit_edit.setText(layer.get("unit", ""))
         if self.kind == "raster":
-            index = self.band_combo.findData(profile.get("band_index", 1))
-            if index >= 0:
-                self.band_combo.setCurrentIndex(index)
-            else:
-                self.band_combo.setCurrentIndex(-1)
+            index = self.band_combo.findData(int(layer.get("band_index", 1)))
+            self.band_combo.setCurrentIndex(index)
         else:
-            index = self.field_combo.findData(profile.get("field", ""))
-            if index >= 0:
-                self.field_combo.setCurrentIndex(index)
-            else:
-                self.field_combo.setCurrentIndex(-1)
-        if profile.get("categories") or profile.get("excluded_categories"):
-            self.categorical_radio.setChecked(True)
-            saved_category_info = {
-                (int(float(code)) if float(code).is_integer() else float(code)): value
-                for code, value in profile.get("category_info", {}).items()
+            self.field_combo.setCurrentIndex(
+                self.field_combo.findData(layer.get("field") or "")
+            )
+        index = self.kind_combo.findData(layer.get("kind", "density_per_ha"))
+        if index >= 0:
+            self.kind_combo.setCurrentIndex(index)
+        if layer.get("kind") == "categorical":
+            labels = layer.get("category_labels") or {}
+            class_info = self.land_cover_classes or {
+                self._code(code): {"name": name} for code, name in labels.items()
             }
-            self._populate_categories(
-                profile.get("categories") or {},
-                class_info=self.land_cover_classes or saved_category_info,
-                excluded=profile.get("excluded_categories") or [],
-            )
-            self.exclude_all_checkbox.setChecked(profile.get("exclude_scope") == "all")
-            self.category_info = saved_category_info
-        else:
-            self.continuous_radio.setChecked(True)
-            self.minimum.setValue(profile.get("minimum", 0))
-            self.maximum.setValue(profile.get("maximum", 1))
-            index = self.direction_combo.findData(profile.get("direction", "higher"))
-            if index >= 0:
-                self.direction_combo.setCurrentIndex(index)
-            index = self.resampling_combo.findData(
-                profile.get("resampling", "bilinear")
-            )
-            if index >= 0:
-                self.resampling_combo.setCurrentIndex(index)
+            values = layer.get("categories") or {}
+            nodata = [code for code in labels if code not in values]
+            self._populate_categories(values, class_info=class_info, nodata=nodata)
 
     def _accept(self):
+        from te_algorithms.gdal.util import dataset_checksums
+
         try:
             name = self.name_edit.text().strip()
             if not name:
-                raise ValueError(self.tr("Give the priority a name."))
-            profile: dict = {"name": name}
-            if self.profile_id:
-                profile["id"] = self.profile_id
-            if self.kind == "raster":
-                profile["band_index"] = self._selected_band()
-                profile["field"] = ""
-            else:
-                field = self._selected_field()
-                if not field:
-                    raise ValueError(self.tr("Choose a numeric field."))
-                profile["field"] = field
-                profile["band_index"] = 1
-            if self.continuous_radio.isChecked():
-                if self.maximum.value() <= self.minimum.value():
+                raise ValueError(self.tr("Give the value layer a name."))
+            kind = self.kind_combo.currentData()
+            layer = {
+                "id": (self.existing or {}).get("id") or uuid.uuid4().hex[:8],
+                "name": name,
+                "kind": kind,
+                "unit": self.unit_edit.text().strip(),
+                "job_id": str(self.job.id),
+                "path": self._path(),
+                "band_index": self._selected_band() if self.kind == "raster" else 1,
+                "field": self._selected_field() if self.kind == "vector" else None,
+                "categories": None,
+                "category_labels": None,
+            }
+            if self.kind == "vector" and not layer["field"]:
+                raise ValueError(self.tr("Choose a numeric field."))
+            if kind == "categorical":
+                values = self._category_values()
+                if not values:
                     raise ValueError(
-                        self.tr("Normalization maximum must exceed minimum.")
-                    )
-                profile.update(
-                    direction=self.direction_combo.currentData(),
-                    minimum=self.minimum.value(),
-                    maximum=self.maximum.value(),
-                    categories=None,
-                    resampling=self.resampling_combo.currentData(),
-                )
-            else:
-                categories = self._category_scores()
-                excluded = self._excluded_categories()
-                if not categories and not excluded:
-                    raise ValueError(
-                        self.tr("Discover at least one category or exclude a category.")
+                        self.tr("Give at least one category a value per hectare.")
                     )
                 if self.land_cover_nesting:
-                    from te_algorithms.gdal.land_deg.ldn_priority_inputs import (
-                        land_cover_category_scores,
+                    from te_algorithms.gdal.land_deg.ldn_value_layers import (
+                        land_cover_category_values,
                     )
 
-                    categories = land_cover_category_scores(
-                        self.land_cover_nesting,
-                        categories,
-                    )
-                    excluded = list(
-                        land_cover_category_scores(
-                            self.land_cover_nesting,
-                            dict.fromkeys(excluded, 0),
-                        )
-                    )
-                profile.update(
-                    direction="higher",
-                    minimum=None,
-                    maximum=None,
-                    categories=categories,
-                    excluded_categories=excluded,
-                    exclude_scope="all"
-                    if self.exclude_all_checkbox.isChecked()
-                    else "class",
-                    resampling="nearest",
-                )
-                if not self.land_cover_nesting:
-                    profile["category_info"] = self.category_info
-                if self.land_cover_nesting:
-                    profile["legend_snapshot"] = self.land_cover_nesting
-                    if self.source_band_name:
-                        profile["source_band_name"] = self.source_band_name
-            saved_profile = save_scoring_profile(self.job, profile)
+                    values = land_cover_category_values(self.land_cover_nesting, values)
+                layer["categories"] = values
+                layer["category_labels"] = self._category_labels()
+            layer["checksum"] = (
+                source_checksums(self.job)
+                if is_planning_input(self.job)
+                else dataset_checksums(layer["path"])
+            )
         except (OSError, ValueError) as exc:
-            QtWidgets.QMessageBox.critical(self, self.tr("Invalid priority"), str(exc))
+            QtWidgets.QMessageBox.critical(
+                self, self.tr("Invalid value layer"), str(exc)
+            )
             return
-        self.profile = saved_profile
+        self.layer = layer
         self.accept()

@@ -1553,8 +1553,8 @@
       ]
     }
   },
-  "LDN Planning - Priority input": {
-    "title": "ldn_priority_input_title",
+  "LDN Planning - Planning input": {
+    "title": "ldn_planning_input_title",
     "ramp": {
       "type": "min zero stretch",
       "shader": "interpolated",
@@ -1595,81 +1595,6 @@
         { "value": 75,  "color": "#9e9ac8", "label": "ldn_planning_hotspots_50_75" },
         { "value": 90,  "color": "#756bb1", "label": "ldn_planning_hotspots_75_90" },
         { "value": 100, "color": "#54278f", "label": "ldn_planning_hotspots_90_100" }
-      ]
-    }
-  },
-  "LDN Planning - Priority (avoid)": {
-    "title": "ldn_priority_avoid_title",
-    "ramp": {
-      "type": "discrete", "shader": "discrete",
-      "nodata transparent": true,
-      "items": [
-        { "value": -32768, "color": "#000000", "label": "nodata" },
-        { "value": 0.333333, "color": "#edf8e9", "label": "ldn_priority_low" },
-        { "value": 0.666667, "color": "#74c476", "label": "ldn_priority_medium" },
-        { "value": 1, "color": "#006d2c", "label": "ldn_priority_high" }
-      ]
-    }
-  },
-  "LDN Planning - Priority (reduce)": {
-    "title": "ldn_priority_reduce_title",
-    "ramp": {
-      "type": "discrete", "shader": "discrete",
-      "nodata transparent": true,
-      "items": [
-        { "value": -32768, "color": "#000000", "label": "nodata" },
-        { "value": 0.333333, "color": "#edf8e9", "label": "ldn_priority_low" },
-        { "value": 0.666667, "color": "#74c476", "label": "ldn_priority_medium" },
-        { "value": 1, "color": "#006d2c", "label": "ldn_priority_high" }
-      ]
-    }
-  },
-  "LDN Planning - Priority (reverse)": {
-    "title": "ldn_priority_reverse_title",
-    "ramp": {
-      "type": "discrete", "shader": "discrete",
-      "nodata transparent": true,
-      "items": [
-        { "value": -32768, "color": "#000000", "label": "nodata" },
-        { "value": 0.333333, "color": "#edf8e9", "label": "ldn_priority_low" },
-        { "value": 0.666667, "color": "#74c476", "label": "ldn_priority_medium" },
-        { "value": 1, "color": "#006d2c", "label": "ldn_priority_high" }
-      ]
-    }
-  },
-  "LDN Planning - Priority coverage (avoid)": {
-    "title": "ldn_coverage_avoid_title",
-    "ramp": {
-      "type": "categorical", "shader": "exact",
-      "items": [
-        { "value": 0, "color": "#969696", "label": "ldn_coverage_unscored" },
-        { "value": 1, "color": "#1b7837", "label": "ldn_coverage_scored" },
-        { "value": 2, "color": "#e6550d", "label": "ldn_coverage_excluded" },
-        { "value": 255, "color": "#000000", "label": "nodata" }
-      ]
-    }
-  },
-  "LDN Planning - Priority coverage (reduce)": {
-    "title": "ldn_coverage_reduce_title",
-    "ramp": {
-      "type": "categorical", "shader": "exact",
-      "items": [
-        { "value": 0, "color": "#969696", "label": "ldn_coverage_unscored" },
-        { "value": 1, "color": "#1b7837", "label": "ldn_coverage_scored" },
-        { "value": 2, "color": "#e6550d", "label": "ldn_coverage_excluded" },
-        { "value": 255, "color": "#000000", "label": "nodata" }
-      ]
-    }
-  },
-  "LDN Planning - Priority coverage (reverse)": {
-    "title": "ldn_coverage_reverse_title",
-    "ramp": {
-      "type": "categorical", "shader": "exact",
-      "items": [
-        { "value": 0, "color": "#969696", "label": "ldn_coverage_unscored" },
-        { "value": 1, "color": "#1b7837", "label": "ldn_coverage_scored" },
-        { "value": 2, "color": "#e6550d", "label": "ldn_coverage_excluded" },
-        { "value": 255, "color": "#000000", "label": "nodata" }
       ]
     }
   },

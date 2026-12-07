@@ -8,24 +8,23 @@ for interpretation, see the [feature guide](ldnplanning.rst).
 
 ## Overview: from setup inputs to optimized plans
 
-The four panel sections take a user from raster inputs to an optimized plan.
-Priority layers are optional; interventions and goals define what is planned.
+The three panel sections take a user from raster inputs to an optimized plan.
+Interventions, goals, value layers and exclusions define what is planned.
 
 ```mermaid
 flowchart TD
     Region["Choose region"] --> Prepare["1. Prepare inputs"]
-    Prepare --> Rank["2. Optional priority layers"]
-    Prepare --> Design["3. Interventions and goals"]
-    Rank --> Design
-    Design --> Run["4. Optimize and run plan"]
+    Prepare --> Design["2. Interventions and goals"]
+    Design --> Run["3. Run plan"]
     Run --> Results["Completed runs: maps and reports"]
 ```
 
-The workflow is **ARR eligibility → goal constraints → minimum-cost
-allocation → priority tie-break**. Goals replace spatial targets, and the
-optimizer replaces manual priority-pixel selection. Priority layers express
-preferences only among allocations tied on the objective; they do not define
-intervention locations or increase costs. Shared baseline, land-type, and
+The workflow is **ARR eligibility → exclusions → targets → objective →
+allocation**. Goals replace spatial targets, and the optimizer replaces manual
+pixel selection. A goal is either a *target* (at least or at most an amount of
+area or value) or an *objective* (maximize or minimize area or value). Value
+layers such as soil organic carbon let goals measure what the treated land
+holds, not just its area. Shared baseline, land-type, and
 jurisdiction settings belong in **Prepare inputs**. Completed runs are
 immutable, and setup edits do not change past outputs.
 
@@ -92,7 +91,7 @@ assignments from missing-input cases.
 ## Prepare inputs: define land types
 
 Land types group land with similar potential for reporting and like-for-like
-accounting. This is an optional preparation tool, independent of ranking.
+accounting. This is an optional preparation tool.
 
 ```mermaid
 flowchart TD
@@ -101,73 +100,90 @@ flowchart TD
     Map --> Use["Use for land-type reporting"]
 ```
 
-Land types can be used in ranking and scenario breakdowns or observed
-counterbalancing. Keep their definitions consistent when comparing scenarios.
+Land types can be used in intervention and goal scopes, scenario breakdowns, or
+observed counterbalancing. Keep their definitions consistent when comparing scenarios.
 Assess gains and losses separately within each land type.
 
-## Prepare ranking criteria: import inputs and save priorities
+## Value layers: what a goal can measure
 
-Importing a dataset preserves its values; a priority separately defines how
-those values express a planning preference. Saved priorities can be reused and
-edited.
-
-```mermaid
-flowchart TD
-    File["Raster or polygon data"] --> Import["Import planning input"]
-    Import --> Priority["Choose or create a priority"]
-    Priority --> Criterion["Add criterion to a ranking"]
-```
-
-Priorities describe preferences for continuous values or scores for categories.
-For land cover, the selected band's stored legend supplies the class names,
-colors, and codes. No criteria are added by default. In a categorical
-criterion, every valid category receives a score: categories without a custom
-score default to zero, the lowest preference for that criterion. The category
-still contributes to the overall ranking along with other criteria. Excluding
-a category is different: its locations get priority zero, are flagged as
-excluded, and cannot be allocated to an intervention. Missing input
-values remain unscored because there is no value to score.
-
-## Select priority layers
-
-ARR determines which response applies at each location. Ranking combines the
-planner's criteria **within each response class**. ARR classes stay fixed
-during ranking, and score comparisons apply within each class. Criterion
-weights are normalized as relative shares; only their ratios affect the
-combined score.
+A value layer gives every pixel a value per hectare. It is defined once per
+plan in **Interventions and goals > Value layers**, from a band of any
+Trends.Earth dataset or from an imported raster or polygon dataset. Importing
+a dataset preserves its values; the value layer states how to read them.
 
 ```mermaid
 flowchart TD
-    ARR["ARR eligibility map"] --> Rank["Rank locations within each class"]
-    Criteria["Scoring preferences and relative importance"] --> Rank
-    Rank --> Scores["Priority and coverage maps"]
-    Scores --> Review["Inspect scores and coverage"]
+    Data["Trends.Earth dataset or imported<br/>raster / polygon data"] --> Define["Define value layer"]
+    Define --> Kind{"Values are"}
+    Kind --> Amount["Amount per hectare<br/>(e.g. t C/ha)"]
+    Kind --> Score["Score per hectare<br/>(unitless index)"]
+    Kind --> Classes["Categories with a value<br/>per hectare"]
+    Amount --> Goal["Use in goals"]
+    Score --> Goal
+    Classes --> Goal
 ```
 
-Classes lacking criteria and pixels with missing required inputs remain
-unscored. Coverage distinguishes eligible-but-unscored locations from scored
-locations and exclusions. Compare scores within the same ARR class and review
-the criteria and weights when comparing different runs. Changing the setup's
-ARR input requires reviewing or revising earlier rankings.
+For categories, such as land-cover classes, the dialog lists every class,
+using the band's stored legend for land cover, and each class gets a value per
+hectare. Classes can also be marked **No data**. The optimizer multiplies values
+by pixel area, so goal totals are in the layer's unit (for example t C).
+
+Pixels where a value layer used by a goal has no data are **ineligible** for
+every intervention: a goal is never met or maximized on land whose value is
+unknown. The run report gives the area removed this way. Value layers that no
+goal uses do not affect the plan.
+
+## Exclusions
+
+**Exclusions** remove areas or land-cover classes, such as protected areas or
+urban land, from the whole plan. They apply to every intervention and goal.
+Excluded land is not eligible, so targets in "% of eligible area" leave it out;
+targets in "% of selected area" still include it in the region's area.
 
 ## Interventions, goals, and optimizer
 
 Interventions identify an action, eligible ARR classes and land types,
-effectiveness, and relative cost per km². Goals define the amount, region,
-direction, and accounting method for one or more interventions. For example,
-a goal can request at least 2,000 km² of effective Reverse treatment in a
-selected region.
+effectiveness, and relative cost per km². Goals define what is measured (area
+or a value layer), the direction, the region, and the accounting method for one
+or more interventions:
 
-The default objective meets every goal at minimum cost. The alternative,
-**Best progress within a budget**, minimizes weighted shortfall, then cost.
-Priority preferences resolve remaining ties without extra spending. With no
-priority layer, equivalent solutions use a deterministic tie order.
+| Direction | Kind | Example |
+| --- | --- | --- |
+| At least | Target | At least 2,000 km² of effective Reverse treatment in a region |
+| At most | Target | Treat at most 30% of eligible forest |
+| Maximize | Objective | Capture as much soil organic carbon as possible |
+| Minimize | Objective | Treat as little erosion-prone land as possible |
+
+The run objective decides how targets and objectives are traded:
+
+| Objective | Targets | Order of optimization | Budget |
+| --- | --- | --- | --- |
+| Meet all targets at lowest cost (default) | Must be met | Cost, then objectives | None |
+| Most benefit | Must be met | Objectives, then cost | Optional |
+| Best progress toward targets within a budget | As close as possible | Target shortfall, then objectives, then cost | Required |
+
+*Most benefit* needs at least one objective goal; an at-most target or a budget
+limits how much land it treats. In budget mode, objectives come before cost
+because the budget is money available to spend: once targets are as close as
+possible, the rest of the budget is used to increase the objectives, and cost is
+then minimized among equally good plans. A plan never spends money that adds
+no benefit, and the report shows any unspent budget.
+
+With two or more objective goals, choose how they combine:
+
+- **Weighted sum**: each objective is scaled by its best achievable value, so
+  goals in different units are comparable, and the weights set their relative
+  importance.
+- **In goal order**: objectives are optimized in the order of the goal table,
+  each kept within the **objective tolerance** (default 0.1%) of its best before
+  the next is considered. Use the arrows in the goal table to reorder goals.
 
 ```mermaid
 flowchart TD
     ARR["ARR eligibility"] --> Units["Derive raster-based planning units"]
-    Goal["Interventions and goals"] --> Model["Build allocation model"]
-    Priority["Optional within-class priority"] --> Model
+    Exclusions["Plan exclusions and<br/>value-layer nodata"] --> Units
+    Values["Value layers"] --> Units
+    Goal["Interventions, targets and objectives"] --> Model["Build allocation model"]
     Units --> Model
     Cost["Relative cost / optional cost raster"] --> Model
     Model --> Solve["Solve with open-source HiGHS"]
@@ -178,14 +194,40 @@ flowchart TD
 
 Planning units are automatically derived from the raster grid with a target of
 about 500,000 cells. Blocks are split at goal and jurisdiction boundaries and
-where ARR class, land type, priority band, risk, or cost differs. This gives
+where ARR class, land type, value class, risk, or cost differs. Value classes
+are quantile classes of each used value layer (32 by default, set in **Value
+classes per layer**); the model uses each class's exact value total, and the
+pixel writer ranks pixels within a class by their own values. This gives
 the solver regional and local choices without making an entire administrative
 level-1 polygon one unit or creating one variable per pixel.
 
-Priority scores are reduced to terciles within each ARR class. The optimizer
-does not compare raw scores across classes. For the minimum-cost objective,
-cost is fixed at its optimum before priority is considered. Under a budget,
-weighted shortfall and then cost are fixed before the priority tie-break.
+### Compactness and connectivity
+
+The advanced **Compactness** setting minimizes the boundary of treated patches.
+**Standard** is the default and preserves every optimization-stage value; it
+chooses only among equally good plans. **Allow bounded trade-off** lets each
+stage deteriorate by up to a user-set percentage (5% by default) before
+minimizing boundary.
+This can permit more target shortfall, more cost, or less benefit, depending on
+the stage order, but hard constraints such as budgets and at-most targets still
+apply. **Off** skips this optimization.
+
+Compactness is not functional connectivity. It does not evaluate paths,
+corridors, or whether selected areas connect to habitat or to each other. A
+connectivity-importance surface can be used as a value layer with a maximize
+goal, but this only favors locations valued by that surface; it does not
+guarantee connected patches. Connectivity-dependent requirements need a
+connectivity model or constraint, not just a compactness objective.
+
+### Example: most soil carbon on 30% of forest
+
+1. Add a value layer **Soil organic carbon** (amount per hectare, unit t C).
+2. Add an intervention scoped to the forest land-cover class.
+3. Add a goal: **Area**, **At most**, 30 **% of eligible area**, scoped to forest.
+4. Add a goal: **Value: Soil organic carbon**, **Maximize**, scoped to forest.
+5. Optionally exclude protected areas, choose **Most benefit**, and run.
+
+The plan treats the 30% of eligible forest with the most soil carbon.
 
 The run allocates whole pixels and reports any difference between fractional
 optimization amounts and realizable pixel totals. The same run evaluates the

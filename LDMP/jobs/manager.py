@@ -2121,8 +2121,8 @@ class JobManager(QtCore.QObject):
         # Band numbers are global across every raster in the result (matching
         # RasterResults.get_bands()); each band must be loaded from its own
         # owning raster file with its band index local to that file. Results
-        # such as priority previews carry several rasters (scores + coverage),
-        # so the main result URI is not necessarily the owner.
+        # can carry several rasters, so the main result URI is not necessarily
+        # the owner.
         raster_result = job.get_first_result_by_type(RasterResults)
         if raster_result is None:
             return
@@ -2441,7 +2441,7 @@ class JobManager(QtCore.QObject):
         vector_layer_name: str | None = None,
         qgis_metadata=None,
     ) -> Job:
-        """Register a reusable LDN-planning prioritization input as a managed dataset.
+        """Register a reusable LDN-planning input dataset as a managed dataset.
 
         Rasters are copied preserving their data type, band structure and
         nodata values (no Int16 conversion or recoding). For vectors, the
@@ -2453,8 +2453,8 @@ class JobManager(QtCore.QObject):
         tools: ``qgis_metadata`` (a ``QgsLayerMetadata`` from the shared
         editor) is persisted as the dataset's .qmd sidecars, and any
         ``provenance`` entries (source/date/units/license) are stored on the
-        job and inherited by every scoring profile and criterion that
-        references it. Missing entries are recorded as "Not specified".
+        job and inherited by every value layer that references it. Missing
+        entries are recorded as "Not specified".
         """
         from te_algorithms.gdal.util import dataset_checksums
 
@@ -2478,7 +2478,6 @@ class JobManager(QtCore.QObject):
                 for key in ("source", "date", "units", "license")
             },
             "source_path": str(source_path),
-            "scoring_profiles": [],
         }
 
         if input_kind == "raster":
@@ -2516,7 +2515,7 @@ class JobManager(QtCore.QObject):
                 band_kwargs = {} if nodata is None else {"no_data_value": nodata}
                 job_bands.append(
                     JobBand(
-                        name="LDN Planning - Priority input",
+                        name="LDN Planning - Planning input",
                         metadata={
                             "description": description,
                             "units": params["provenance"]["units"],
@@ -2629,7 +2628,7 @@ class JobManager(QtCore.QObject):
             )
             output_path = self.get_job_file_path(job).with_suffix(".gpkg")
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            # Materialize only the selected sublayer: scoring reads layer 0.
+            # Materialize only the selected sublayer: value layers read layer 0.
             translated = gdal.VectorTranslate(
                 str(output_path), str(source_path), layers=[vector_layer_name]
             )
@@ -2666,18 +2665,13 @@ class JobManager(QtCore.QObject):
         return job
 
     def get_planning_input_jobs(self) -> list[Job]:
-        """Return registered LDN-planning prioritization input datasets."""
+        """Return registered LDN-planning input datasets."""
         result = []
         for j in self.relevant_jobs:
             script_id = getattr(getattr(j, "script", None), "id", None) or ""
             if script_id == "ldn-planning-input":
                 result.append(j)
         return result
-
-    def save_planning_input_profiles(self, job: Job, profiles: list[dict]):
-        """Persist the scoring profiles stored on a planning input dataset."""
-        job.params["scoring_profiles"] = profiles
-        self.write_job_metadata_file(job)
 
     def get_ldn_land_types_jobs(self) -> list[Job]:
         """Return all LDN Planning Zones jobs (Create Analysis Zones tool).

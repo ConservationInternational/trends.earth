@@ -73,7 +73,7 @@ class DlgCalculateRestBiomassData(
             return "coastal"
         else:
             # Should never get here
-            raise
+            raise RuntimeError("Unknown restoration type")
 
     def calculate_on_GEE(self):
         self.close()
@@ -88,7 +88,7 @@ class DlgCalculateRestBiomassData(
             "task_notes": self.task_notes.toPlainText(),
         }
 
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Restoration biomass change submitted to Trends.Earth server."

@@ -775,10 +775,12 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(dialog._land_type_table.rowCount(), 4)
 
             panel = workflow.panel
-            panel._inputs()["context"]["breakdown"] = "none"
-            panel.refresh()
-            self.assertEqual(panel._inputs()["context"]["breakdown"], "saved")
-            self.assertEqual(set(editor._land_types.values()), expected)
+            for stale_breakdown in ("none", "land_cover"):
+                panel._inputs()["context"]["breakdown"] = stale_breakdown
+                panel.refresh()
+                self.assertEqual(panel._inputs()["context"]["breakdown"], "saved")
+                self.assertEqual(panel.breakdown_combo.currentData(), "saved")
+                self.assertEqual(set(editor._land_types.values()), expected)
 
             panel.breakdown_combo.setCurrentIndex(
                 panel.breakdown_combo.findData("none")
@@ -846,7 +848,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     QtWidgets.QFileDialog,
                     "getOpenFileName",
                     return_value=(str(path), ""),
-                ),
+                ) as open_file,
                 patch.object(
                     ScopeDialog, "_choose_import_fields", return_value=("label", "code")
                 ),
@@ -855,6 +857,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 first = copy.deepcopy(dialog._regions)
                 write_areas(path, 2)
                 dialog._import_regions()
+            # An empty start folder opens Windows' crash-prone Explorer "Home".
+            self.assertEqual(open_file.call_args.args[2], str(path.parent))
             self.assertEqual(workflow.warnings, [])
             self.assertEqual(set(dialog._regions), set(first))
             self.assertEqual(

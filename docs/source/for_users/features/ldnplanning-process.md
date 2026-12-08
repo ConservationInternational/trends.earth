@@ -195,11 +195,22 @@ flowchart TD
 Planning units are automatically derived from the raster grid with a target of
 about 500,000 cells. Blocks are split at goal and jurisdiction boundaries and
 where ARR class, land type, value class, risk, or cost differs. Value classes
-are quantile classes of each used value layer (32 by default, set in **Value
-classes per layer**); the model uses each class's exact value total, and the
+are quantile classes of each used value layer. Set **Value classes** in each
+value-layer editor (default 32 each); adding layers never reduces these
+counts. The model uses each class's exact value total, and the
 pixel writer ranks pixels within a class by their own values. This gives
 the solver regional and local choices without making an entire administrative
 level-1 polygon one unit or creating one variable per pixel.
+
+More classes give finer choices but can create more combinations across layers.
+The separate advanced **Maximum planning strata** guard (default 2,000,000)
+checks actual strata, including grid, scope, land-type, and other splits—not
+the theoretical product of class counts. Exceeding it stops the run before
+stratum summaries and model construction, with instructions to reduce
+resolution or explicitly raise the limit; it never coarsens layers automatically.
+It is not a memory guarantee because identifying strata also needs raster
+arrays. **Cost/risk classes** independently controls cost and risk raster
+binning (default 32), without changing value-layer resolution.
 
 ### Compactness and connectivity
 

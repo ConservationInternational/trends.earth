@@ -130,10 +130,20 @@ classifications with less than 99% setup-area coverage.
 Planning units are derived automatically from the raster grid, targeting about
 500,000 cells overall. Grid blocks are split at goal-region and jurisdiction
 boundaries and wherever ARR class, land type, value class, risk, or cost
-differs. Value classes are quantile classes of each value layer used by a goal
-(32 by default, set in **Value classes per layer**). The model uses each class's
-exact value total, and pixels within a class are chosen by their own values. Administrative level-1 boundaries can define goals or reporting
-regions, but are never used as single, coarse planning units.
+differs. Set **Value classes** in each value-layer editor (default 32 per
+layer). These are quantile classes; each layer keeps its own count even when
+other layers are added. Fewer classes may be populated when values repeat.
+The model uses original value totals, and pixels within a class are chosen
+using their own values. Administrative level-1 boundaries can define goals or
+reporting regions, but are never used as single, coarse planning units.
+
+The advanced **Maximum planning strata** setting (default 2,000,000) stops the
+run if the actual number of strata is too large; it never silently reduces
+class counts. Reduce class counts, use a coarser planning grid, or explicitly
+raise the guard if sufficient memory is available. The limit is checked
+before stratum summaries and model construction, not before all raster
+processing, so it is not a memory guarantee. **Cost/risk classes** (default
+32) controls cost and risk rasters separately from value layers.
 
 A goal with **At least** or **At most** is a *target* with an amount, in ha,
 km², % of eligible area, % of selected area, or a custom unit for area, and in
@@ -194,8 +204,9 @@ same run. Projected effects are estimates based on the input data and
 effectiveness assumptions, not observed gains.
 
 Choose a setup at the top of the panel before preparing inputs. Its name field
-is directly below the selector; the adjacent settings button opens actions to
-create a blank setup or save/load setup files. Edits save automatically.
+is directly below the selector; use **Save name** or press Enter to save a
+name change. Other edits save automatically. The adjacent settings button opens
+actions to create a blank setup or save/load setup files.
 Each named setup stores ARR, land types, value layers, exclusions, goals, interventions,
 baseline, reporting settings, years, regions, and optimizer settings. Use
 the settings button's **New blank setup** action to start another setup with

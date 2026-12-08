@@ -267,6 +267,8 @@ class PlanningPanel(QtWidgets.QWidget):
         self._changing = False
         self._disposed = False
         self._view_setup_id = None
+        self._pending_setup_name = None
+        self._pending_setup_name_id = None
         self._scope_preview = None
         self._admin_region_cache = {}
         self.setObjectName("trends_earth_ldn_planning_panel")
@@ -1095,13 +1097,21 @@ class PlanningPanel(QtWidgets.QWidget):
         self.setup_name_edit.setToolTip(
             self.tr("Used for the saved setup and its scenario runs.")
         )
-        self.setup_name_edit.textChanged.connect(self._store_editor)
-        setup_layout.addRow(self.tr("Setup name"), self.setup_name_edit)
+        name_row = QtWidgets.QHBoxLayout()
+        name_row.addWidget(self.setup_name_edit, 1)
+        self.setup_name_save_button = QtWidgets.QPushButton(self.tr("Save name"))
+        self.setup_name_save_button.setEnabled(False)
+        self.setup_name_save_button.clicked.connect(self._commit_setup_name)
+        name_row.addWidget(self.setup_name_save_button)
+        setup_layout.addRow(self.tr("Setup name"), name_row)
+        self.setup_name_edit.textChanged.connect(self._setup_name_changed)
+        self.setup_name_edit.returnPressed.connect(self._commit_setup_name)
 
         setup_note = QtWidgets.QLabel(
             self.tr(
-                "Edits are saved automatically. Loading or creating a setup "
-                "does not run it."
+                "Setup name changes are saved when you press Save name or Enter. "
+                "Other edits are saved automatically. Loading or creating a "
+                "setup does not run it."
             )
         )
         setup_note.setWordWrap(True)
@@ -1345,6 +1355,10 @@ class PlanningPanel(QtWidgets.QWidget):
         self.setup_combo.clear()
         if inputs is None:
             self.setup_name_edit.clear()
+            self._pending_setup_name = None
+            self._pending_setup_name_id = None
+            self.setup_name_save_button.setEnabled(False)
+            self._set_setup_save_status("")
             self.scenario_editor.restore(new_setup())
             self._refresh_comparison_combo(None)
             self.comparison_combo.setEnabled(False)
@@ -1366,7 +1380,14 @@ class PlanningPanel(QtWidgets.QWidget):
         self.setup_combo.setCurrentIndex(
             self.setup_combo.findData(self.data["current"])
         )
-        self.setup_name_edit.setText(self._setup()["task_name"])
+        setup = self._setup()
+        name = setup["task_name"]
+        if self._pending_setup_name_id == setup["id"]:
+            name = self._pending_setup_name
+        self.setup_name_edit.setText(name)
+        self.setup_name_save_button.setEnabled(
+            self._pending_setup_name_id == setup["id"]
+        )
         scope_cover = self._setup().get("scope_land_cover") or {}
         self.scenario_editor.set_scope_choices(
             land_types=self._scope_land_type_options(inputs),
@@ -1458,13 +1479,20 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         self._setup()["comparison_job_id"] = self.comparison_combo.currentData()
         saved = self._save()
-        self.setup_save_status.setText(
+        self._set_setup_save_status(
             self.tr("Changes saved.") if saved else self.tr("Changes were not saved.")
         )
         self._update_readiness()
 
     def _setup_changed(self, _index):
         if self._changing or self.data is None or self.setup_combo.currentIndex() < 0:
+            return
+        if not self._resolve_pending_setup_name():
+            blocked = self.setup_combo.blockSignals(True)
+            self.setup_combo.setCurrentIndex(
+                self.setup_combo.findData(self.data["current"])
+            )
+            self.setup_combo.blockSignals(blocked)
             return
         self._save_view_state()
         self._clear_scope_preview()
@@ -1474,7 +1502,7 @@ class PlanningPanel(QtWidgets.QWidget):
 
     def _new_setup(self):
         inputs = self._inputs()
-        if inputs is None:
+        if inputs is None or not self._resolve_pending_setup_name():
             return
         setup = new_setup()
         names = {item["task_name"] for item in self.data["setups"]}
@@ -1494,21 +1522,110 @@ class PlanningPanel(QtWidgets.QWidget):
         self.setup_name_edit.setFocus()
         self.setup_name_edit.selectAll()
 
+    def _setup_name_changed(self, name):
+        if self._changing or self._inputs() is None:
+            return
+        setup = self._setup()
+        if name == setup["task_name"]:
+            self._pending_setup_name = None
+            self._pending_setup_name_id = None
+            self.setup_name_save_button.setEnabled(False)
+            self.setup_save_status.setText("")
+            return
+        self._pending_setup_name = name
+        self._pending_setup_name_id = setup["id"]
+        self.setup_name_save_button.setEnabled(True)
+        self._set_setup_save_status(self.tr("Setup name change not saved."))
+
+    def _set_setup_save_status(self, message):
+        if self._pending_setup_name_id is not None:
+            message = self.tr("Setup name change not saved.")
+        self.setup_save_status.setText(message)
+
+    def _commit_setup_name(self, *_args):
+        if self._pending_setup_name_id is None:
+            return True
+        setup = next(
+            (
+                item
+                for item in self.data["setups"]
+                if item["id"] == self._pending_setup_name_id
+            ),
+            None,
+        )
+        if setup is None:
+            return False
+        previous_name = setup["task_name"]
+        setup["task_name"] = self._pending_setup_name
+        if not self._save():
+            setup["task_name"] = previous_name
+            self._set_setup_save_status(self.tr("Setup name change not saved."))
+            return False
+        self._pending_setup_name = None
+        self._pending_setup_name_id = None
+        index = self.setup_combo.findData(setup["id"])
+        if index >= 0:
+            self.setup_combo.setItemText(
+                index, setup["task_name"] or self.tr("Unnamed setup")
+            )
+        self.setup_name_save_button.setEnabled(False)
+        self._set_setup_save_status(self.tr("Changes saved."))
+        self._update_status()
+        return True
+
+    def _resolve_pending_setup_name(self):
+        if self._pending_setup_name_id is None:
+            return True
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            self.tr("Unsaved setup name"),
+            self.tr("Save the changed setup name before continuing?"),
+            QtWidgets.QMessageBox.StandardButton.Save
+            | QtWidgets.QMessageBox.StandardButton.Discard
+            | QtWidgets.QMessageBox.StandardButton.Cancel,
+            QtWidgets.QMessageBox.StandardButton.Save,
+        )
+        if answer in (
+            QtWidgets.QMessageBox.StandardButton.Save,
+            QtWidgets.QMessageBox.StandardButton.Yes,
+        ):
+            return self._commit_setup_name()
+        if answer in (
+            QtWidgets.QMessageBox.StandardButton.Discard,
+            QtWidgets.QMessageBox.StandardButton.No,
+        ):
+            setup = next(
+                (
+                    item
+                    for item in self.data["setups"]
+                    if item["id"] == self._pending_setup_name_id
+                ),
+                None,
+            )
+            if setup is None:
+                return False
+            self._pending_setup_name = None
+            self._pending_setup_name_id = None
+            self._changing = True
+            try:
+                self.setup_name_edit.setText(setup["task_name"])
+            finally:
+                self._changing = False
+            self.setup_name_save_button.setEnabled(False)
+            self._set_setup_save_status("")
+            return True
+        return False
+
     def _store_editor(self, *_args):
         if self._changing or self._inputs() is None:
             return
         self._clear_scope_preview()
-        self._setup()["task_name"] = self.setup_name_edit.text()
         try:
             draft = self.scenario_editor.draft_values()
         except (ValueError, TypeError) as exc:
             self.scenario_editor.validation.setText(str(exc))
-            self.setup_combo.setItemText(
-                self.setup_combo.currentIndex(),
-                self._setup()["task_name"] or self.tr("Unnamed setup"),
-            )
             saved = self._save()
-            self.setup_save_status.setText(
+            self._set_setup_save_status(
                 self.tr("Changes saved.")
                 if saved
                 else self.tr("Changes were not saved.")
@@ -1517,12 +1634,8 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         self.scenario_editor.validation.clear()
         self._setup().update(draft)
-        self.setup_combo.setItemText(
-            self.setup_combo.currentIndex(),
-            self._setup()["task_name"] or self.tr("Unnamed setup"),
-        )
         saved = self._save()
-        self.setup_save_status.setText(
+        self._set_setup_save_status(
             self.tr("Changes saved.") if saved else self.tr("Changes were not saved.")
         )
         self._update_status()
@@ -1585,6 +1698,8 @@ class PlanningPanel(QtWidgets.QWidget):
         self._update_status()
 
     def _export_setup(self):
+        if not self._resolve_pending_setup_name():
+            return
         inputs = self._inputs()
         setup = self._setup()
         if inputs is None or setup is None:
@@ -1621,6 +1736,8 @@ class PlanningPanel(QtWidgets.QWidget):
             QtWidgets.QMessageBox.critical(self, self.tr("Cannot save setup"), str(exc))
 
     def _import_setup(self):
+        if not self._resolve_pending_setup_name():
+            return
         inputs = self._inputs()
         if inputs is None:
             return
@@ -1714,7 +1831,7 @@ class PlanningPanel(QtWidgets.QWidget):
         widget.setFocus()
 
     def _scenario_params(self, check_files=False):
-        from te_algorithms.gdal.util import dataset_checksums
+        from te_algorithms.gdal.util import checksums_match, dataset_checksums
 
         from .calculate_ldn_planning import _status_type
         from .ldn_planning_assets import job_raster_path
@@ -1837,7 +1954,9 @@ class PlanningPanel(QtWidgets.QWidget):
             )
         params["arr_status_input_path"] = str(source.path)
         params["arr_status_input_checksums"] = copy.deepcopy(arr_checksums)
-        if check_files and dataset_checksums(source.path) != arr_checksums:
+        if check_files and not checksums_match(
+            arr_checksums, dataset_checksums(source.path)
+        ):
             raise ValueError(
                 self.tr("The ARR status input changed since classification.")
             )
@@ -2658,6 +2777,8 @@ class PlanningPanel(QtWidgets.QWidget):
         )
 
     def _scenario(self):
+        if not self._resolve_pending_setup_name():
+            return
         self._update_status()
         if not self._require_area() or not self._save():
             return
@@ -2759,6 +2880,8 @@ class PlanningPanel(QtWidgets.QWidget):
             " - alternative"
         )
         setup.pop("latest_result_id", None)
+        if not self._resolve_pending_setup_name():
+            return
         self._save_view_state()
         self.data["setups"].append(setup)
         self.data["current"] = setup["id"]

@@ -61,6 +61,27 @@ def _local_layer(layer):
     return str(path), uri.get("layerName") or None
 
 
+def _raster_band_sources(result):
+    """Yield ``(path, band_index, band)`` for each existing raster band.
+
+    Results can hold several rasters, so bands come from their owning file with
+    a file-local index. Rasters without their own file fall back to the
+    combined result file, which numbers bands across the whole result.
+    """
+    global_index = 0
+    for raster in result.rasters.values():
+        for local_index, band in enumerate(raster.bands, start=1):
+            global_index += 1
+            if raster.uri and raster.uri.uri:
+                path, index = raster.uri.uri, local_index
+            elif result.uri and result.uri.uri:
+                path, index = result.uri.uri, global_index
+            else:
+                continue
+            if Path(str(path)).is_file():
+                yield str(path), index, band
+
+
 def _raster_style(path, band_index, band_info):
     style_config = default_raster_styles.get(band_info["name"])
     if style_config is None:
@@ -895,17 +916,17 @@ class CreateWebmapDialog(QtWidgets.QDialog):
             if not job_manager.ensure_results_loaded(job):
                 return
             for result in job._get_results_list():
-                if (
-                    not isinstance(result, (RasterResults, VectorResults))
-                    or not result.uri
-                    or not Path(str(result.uri.uri)).is_file()
-                ):
-                    continue
                 if isinstance(result, RasterResults):
-                    for index, band in enumerate(result.get_bands(), start=1):
+                    for path, band_index, band in _raster_band_sources(result):
                         title = get_band_title(JobBand.Schema().dump(band))
-                        self._add_output(parent, title, (result, index))
-                else:
+                        self._add_output(
+                            parent, title, (result, (path, band_index, band))
+                        )
+                elif (
+                    isinstance(result, VectorResults)
+                    and result.uri
+                    and Path(str(result.uri.uri)).is_file()
+                ):
                     self._add_output(parent, result.name, (result, None))
         finally:
             self._updating = False
@@ -960,7 +981,7 @@ class CreateWebmapDialog(QtWidgets.QDialog):
         self._update_buttons()
 
     def _configure(self, item):
-        result, band_index = item.data(0, _OUTPUT_ROLE)
+        result, band_source = item.data(0, _OUTPUT_ROLE)
         names = {entry[0].text(0).strip().casefold() for entry in self.entries}
         name = item.text(0).strip()
         if name.casefold() in names:
@@ -972,12 +993,12 @@ class CreateWebmapDialog(QtWidgets.QDialog):
                 name = f"{base} {suffix}"
                 suffix += 1
         try:
-            path = str(result.uri.uri)
             if isinstance(result, RasterResults):
-                band = result.get_bands()[band_index - 1]
+                path, band_index, band = band_source
                 band_info = JobBand.Schema().dump(band)
                 layer = QgsRasterLayer(path, name, "gdal")
             else:
+                path = str(result.uri.uri)
                 # Use the same loader as the map so the default style matches.
                 layer = open_vector_layer(path, name)
             if layer is None or not layer.isValid():

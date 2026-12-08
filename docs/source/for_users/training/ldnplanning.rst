@@ -11,6 +11,8 @@ Land Degradation Neutrality Planning
 .. note::
    Refer to :ref:`background_ldn_planning` for the data requirements,
    methodology, and interpretation of the results.
+   For downloadable setups and six guided exercises using public national
+   datasets, see :ref:`tut_ldn_country_examples`.
 
 .. only:: html
 
@@ -205,8 +207,13 @@ Build and run an optimized plan
 
    Values are multiplied by pixel area. Pixels where a value layer used by any
    goal has no data are not eligible for any intervention, so check the layer
-   covers the land you want to plan. Each value layer row has **Add to map**,
-   edit and delete actions; a value layer cannot be deleted while a goal uses it.
+   covers the land you want to plan. Set **Value classes** for this layer
+   (default 32, range 2–1024). More classes give the optimizer finer choices,
+   at the cost of a larger model. Each layer keeps its requested count
+   independently; adding another layer does not reduce it. Layers with fewer
+   distinct values can use fewer classes. Each value layer row shows its
+   class count and has **Add to map**, edit and delete actions; a value layer
+   cannot be deleted while a goal uses it.
 5. Optionally choose **Edit exclusions...** under **Exclusions** to remove areas
    or land-cover classes, such as protected areas or urban land, from the whole
    plan. Exclusions apply to every intervention and goal. Targets in "% of
@@ -251,12 +258,21 @@ Build and run an optimized plan
    sum** scales each objective by its best achievable value and applies the
    goal weights. **In goal order** optimizes objectives in goal-table order,
    keeping each within the **Objective tolerance** (default 0.1%) of its best.
-   **Value classes per layer** (default 32) sets how finely value layers are
-   grouped in the model; pixels within a class are still chosen by their own
-   values. The automatic planning-unit target is about 500,000 cells. Grid
+   Set value-layer resolution in each layer's **Value classes** control;
+   pixels within a class are still chosen using their own values. The
+   advanced **Cost/risk classes** setting (default 32) affects only cost and
+   risk rasters. The automatic planning-unit target is about 500,000 cells. Grid
    units are split at goal and jurisdiction boundaries and where ARR, land
    type, value class, risk, or cost changes. This preserves useful local
    choices without creating a solver variable for every raster pixel.
+
+   **Maximum planning strata** (default 2,000,000) is a separate resource
+   guard. If the actual number of strata exceeds it, the run stops before
+   building summaries and the model. Class counts are never reduced
+   automatically. Reduce layer class counts or use a coarser planning grid,
+   or explicitly raise the guard only if enough memory is available.
+   Identifying strata also needs memory, so the guard is not a guarantee
+   that a run will fit.
 
    In advanced **Compactness** settings, **Standard** (the default) chooses
    the most compact plan among plans with the same optimization-stage values.

@@ -126,7 +126,7 @@ def centered_widget(widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
     container = QtWidgets.QWidget()
     layout = QtWidgets.QHBoxLayout(container)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setAlignment(QtCore.Qt.AlignCenter)
+    layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
     layout.addWidget(widget)
     return container
 
@@ -242,7 +242,7 @@ def resolve_value_layer(layer: dict, verify: bool = False) -> dict:
     checksums recorded when the value layer was defined, because category
     values and units were chosen for that data.
     """
-    from te_algorithms.gdal.util import dataset_checksums
+    from te_algorithms.gdal.util import checksums_match, dataset_checksums
 
     resolved = copy.deepcopy(layer)
     name = layer.get("name") or layer.get("id")
@@ -266,7 +266,7 @@ def resolve_value_layer(layer: dict, verify: bool = False) -> dict:
             if job is not None and is_planning_input(job)
             else dataset_checksums(path)
         )
-        if current != layer["checksum"]:
+        if not checksums_match(layer["checksum"], current):
             raise ValueError(
                 _tr(
                     "The data used by value layer '%s' changed after the layer "
@@ -399,7 +399,7 @@ def choose_value_source(parent=None):
         )
         imported_group.addChild(item)
         sources.append((job, None))
-        item.setData(0, QtCore.Qt.UserRole, len(sources) - 1)
+        item.setData(0, QtCore.Qt.ItemDataRole.UserRole, len(sources) - 1)
 
     land_cover_group = add_group(_tr("Land cover (values per class)"))
     other_group = add_group(_tr("Other Trends.Earth datasets"))
@@ -424,13 +424,13 @@ def choose_value_source(parent=None):
         )
         (land_cover_group if is_land_cover else other_group).addChild(item)
         sources.append((band.job, band))
-        item.setData(0, QtCore.Qt.UserRole, len(sources) - 1)
+        item.setData(0, QtCore.Qt.ItemDataRole.UserRole, len(sources) - 1)
 
     chosen = {}
 
     def import_new():
         import_dialog = DlgImportPlanningInput(dialog)
-        if import_dialog.exec() == QtWidgets.QDialog.Accepted and import_dialog.job:
+        if import_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted and import_dialog.job:
             chosen["source"] = (import_dialog.job, None)
             if (
                 QtWidgets.QMessageBox.question(
@@ -444,11 +444,11 @@ def choose_value_source(parent=None):
             dialog.accept()
 
     buttons = QtWidgets.QDialogButtonBox(
-        QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+        QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
     )
-    buttons.button(QtWidgets.QDialogButtonBox.Ok).setText(_tr("Choose dataset"))
+    buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(_tr("Choose dataset"))
     import_button = buttons.addButton(
-        _tr("Import new dataset..."), QtWidgets.QDialogButtonBox.ActionRole
+        _tr("Import new dataset..."), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
     )
     import_button.clicked.connect(import_new)
     buttons.accepted.connect(dialog.accept)
@@ -460,12 +460,12 @@ def choose_value_source(parent=None):
             break
     tree.itemDoubleClicked.connect(lambda *_: dialog.accept())
     dialog.resize(780, 460)
-    if dialog.exec() != QtWidgets.QDialog.Accepted:
+    if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
         return None
     if "source" in chosen:
         return chosen["source"]
     item = tree.currentItem()
-    index = item.data(0, QtCore.Qt.UserRole) if item else None
+    index = item.data(0, QtCore.Qt.ItemDataRole.UserRole) if item else None
     if index is None:
         return None
     return sources[int(index)]
@@ -526,7 +526,7 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
@@ -769,6 +769,18 @@ class DlgValueLayer(QtWidgets.QDialog):
             )
         )
         form.addRow(self.tr("Unit of totals"), self.unit_edit)
+        self.bins = QtWidgets.QSpinBox()
+        self.bins.setRange(2, 1024)
+        self.bins.setValue(32)
+        self.bins.setToolTip(
+            self.tr(
+                "Maximum number of quantile classes used for this layer in the "
+                "optimization model. Adding other layers does not reduce this "
+                "count. More classes give finer choices but make the model larger. "
+                "Layers with fewer distinct values need fewer classes."
+            )
+        )
+        form.addRow(self.tr("Value classes"), self.bins)
         layout.addLayout(form)
 
         self.continuous_box = QtWidgets.QGroupBox(self.tr("Values"))
@@ -816,9 +828,9 @@ class DlgValueLayer(QtWidgets.QDialog):
             ]
         )
         header = self.category_table.horizontalHeader()
-        header.setSectionResizeMode(1, QtWidgets.QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for column in (0, 2, 3):
-            header.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeToContents)
+            header.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         categorical_layout.addWidget(self.category_table)
         self.category_note = QtWidgets.QLabel(
             self.tr(
@@ -836,7 +848,7 @@ class DlgValueLayer(QtWidgets.QDialog):
         self._update_kind()
 
         buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
@@ -990,14 +1002,14 @@ class DlgValueLayer(QtWidgets.QDialog):
             row = self.category_table.rowCount()
             self.category_table.insertRow(row)
             code_item = QtWidgets.QTableWidgetItem(str(code))
-            code_item.setFlags(QtCore.Qt.ItemIsEnabled)
-            code_item.setTextAlignment(QtCore.Qt.AlignCenter)
+            code_item.setFlags(QtCore.Qt.ItemFlag.ItemIsEnabled)
+            code_item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             self.category_table.setItem(row, 0, code_item)
             info = (class_info or {}).get(code, {})
             label_item = QtWidgets.QTableWidgetItem(
                 info.get("name") or self.tr("Category %s") % code
             )
-            label_item.setFlags(QtCore.Qt.ItemIsEnabled)
+            label_item.setFlags(QtCore.Qt.ItemFlag.ItemIsEnabled)
             color = QtGui.QColor(info.get("color") or "")
             if color.isValid():
                 label_item.setBackground(color)
@@ -1058,6 +1070,7 @@ class DlgValueLayer(QtWidgets.QDialog):
     def _load(self, layer: dict):
         self.name_edit.setText(layer.get("name", ""))
         self.unit_edit.setText(layer.get("unit", ""))
+        self.bins.setValue(layer.get("bins", 32))
         if self.kind == "raster":
             index = self.band_combo.findData(int(layer.get("band_index", 1)))
             self.band_combo.setCurrentIndex(index)
@@ -1094,6 +1107,7 @@ class DlgValueLayer(QtWidgets.QDialog):
                 "path": self._path(),
                 "band_index": self._selected_band() if self.kind == "raster" else 1,
                 "field": self._selected_field() if self.kind == "vector" else None,
+                "bins": self.bins.value(),
                 "categories": None,
                 "category_labels": None,
             }

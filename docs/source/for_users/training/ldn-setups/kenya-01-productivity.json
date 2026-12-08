@@ -1,0 +1,66 @@
+{
+  "format": "trends-earth-ldn-planning-setup",
+  "version": 1,
+  "setup": {
+    "task_name": "KEN 01 - SLM treatment-area proxy (training)",
+    "interventions": [
+      {
+        "id": "slm",
+        "name": "SLM on at-risk or degraded land",
+        "arr_classes": [2, 3],
+        "effectiveness": 0.6,
+        "relative_cost_per_km2": 3,
+        "land_cover_classes": [1, 2, 3],
+        "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
+      }
+    ],
+    "goals": [
+      {
+        "id": "slm-area",
+        "name": "Treat 16 percent of eligible SLM area",
+        "intervention_ids": ["slm"],
+        "direction": "at_least",
+        "amount": 16,
+        "unit": "percent_eligible",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null
+      }
+    ],
+    "value_layers": [],
+    "exclusions": {},
+    "regions": {},
+    "scope_land_cover": {
+      "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
+      "band_index": 45,
+      "band_name": "Land cover",
+      "class_legend": {"1": "Tree-covered", "2": "Grassland", "3": "Cropland", "4": "Wetland", "5": "Artificial", "6": "Bare land", "7": "Water body"}
+    },
+    "comparison_job_id": null,
+    "optimization_settings": {
+      "objective": "min_cost",
+      "budget": null,
+      "planning_unit_target_cells": 500000,
+      "solver_backend": "scipy",
+      "max_run_seconds": 600,
+      "threads": 0,
+      "compactness": "off",
+      "cost_raster_path": null,
+      "risk_raster_path": null
+    },
+    "inputs": {
+      "area": {"name": "", "sha256": ""},
+      "selections": {},
+      "context": {
+        "breakdown": "none",
+        "year_initial": null,
+        "year_final": null,
+        "target_year": 2030,
+        "jurisdictions": "none",
+        "jurisdictions_path": null
+      },
+      "rate_arr_job_id": null,
+      "rate_source_period": null
+    }
+  }
+}

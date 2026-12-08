@@ -919,16 +919,28 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.time_limit.setRange(1, 3600)
         self.time_limit.setValue(600)
         form.addRow(self.tr("Maximum run time (seconds)"), self.time_limit)
-        self.value_bins = QtWidgets.QSpinBox()
-        self.value_bins.setRange(2, 1024)
-        self.value_bins.setToolTip(
+        self.cost_risk_bins = QtWidgets.QSpinBox()
+        self.cost_risk_bins.setRange(2, 1024)
+        self.cost_risk_bins.setToolTip(
             self.tr(
-                "Number of value classes per value layer when grouping pixels into "
-                "planning units. More classes follow the values more closely but "
-                "make the problem larger."
+                "Number of quantile classes used separately for cost and risk "
+                "rasters. Value-layer class counts are set in each value layer's "
+                "editor and are not affected by this setting."
             )
         )
-        form.addRow(self.tr("Value classes per layer"), self.value_bins)
+        form.addRow(self.tr("Cost/risk classes"), self.cost_risk_bins)
+        self.max_strata = QtWidgets.QSpinBox()
+        self.max_strata.setRange(1, 2_147_483_647)
+        self.max_strata.setGroupSeparatorShown(True)
+        self.max_strata.setToolTip(
+            self.tr(
+                "Stop before model construction if the actual number of planning "
+                "strata exceeds this limit. No layer is automatically coarsened. "
+                "Raise the limit only if sufficient memory is available; it is "
+                "not a guarantee that the model will fit in memory."
+            )
+        )
+        form.addRow(self.tr("Maximum planning strata"), self.max_strata)
         self.cost_path = QtWidgets.QLineEdit()
         cost_browse = QtWidgets.QPushButton(self.tr("Browse..."))
         cost_browse.clicked.connect(lambda: self._browse_raster(self.cost_path))
@@ -1014,7 +1026,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.tolerance,
             self.backend,
             self.time_limit,
-            self.value_bins,
+            self.cost_risk_bins,
+            self.max_strata,
             self.cost_path,
             self.risk_path,
             self.compactness,
@@ -1447,6 +1460,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             detail = kinds.get(layer.get("kind"), layer.get("kind", ""))
             if layer.get("unit"):
                 detail += " · " + self.tr("totals in %s") % layer["unit"]
+            detail += " · " + self.tr("up to %d classes") % layer.get("bins", 32)
             table.setItem(row, 1, QtWidgets.QTableWidgetItem(detail))
             actions = QtWidgets.QWidget()
             action_layout = QtWidgets.QHBoxLayout(actions)
@@ -1844,13 +1858,15 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.tolerance.setValue(
             100.0 * float(settings.get("objective_tolerance", 0.001))
         )
-        self.value_bins.setValue(int(settings.get("value_bins", 32)))
+        self.cost_risk_bins.setValue(int(settings.get("cost_risk_bins", 32)))
+        self.max_strata.setValue(int(settings.get("max_strata", 2_000_000)))
         self.backend.setCurrentIndex(
             max(0, self.backend.findData(settings.get("solver_backend", "scipy")))
         )
         self.time_limit.setValue(int(settings.get("max_run_seconds", 600)))
         # Keep settings that have no widget (e.g. candidate limit) when saving.
         self._settings = copy.deepcopy(settings)
+        self._settings.pop("value_bins", None)
         self.compactness.setCurrentIndex(
             max(0, self.compactness.findData(settings.get("compactness", "standard")))
         )
@@ -1938,6 +1954,19 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 )
 
     def draft_values(self):
+        for layer in self._value_layers:
+            bins = layer.get("bins", 32)
+            if (
+                isinstance(bins, bool)
+                or not isinstance(bins, int)
+                or not 2 <= bins <= 1024
+            ):
+                raise ValueError(
+                    self.tr(
+                        "Value classes for '%s' must be an integer between 2 and 1024."
+                    )
+                    % layer["name"]
+                )
         ids = [row["id"] for row in self._intervention_rows]
         if len(set(ids)) != len(ids):
             raise ValueError(self.tr("Intervention IDs must be unique."))
@@ -1974,7 +2003,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "budget": self.budget.value() if uses_budget else None,
                 "objective_combination": self.combination.currentData(),
                 "objective_tolerance": self.tolerance.value() / 100.0,
-                "value_bins": self.value_bins.value(),
+                "cost_risk_bins": self.cost_risk_bins.value(),
+                "max_strata": self.max_strata.value(),
                 "planning_unit_target_cells": 500_000,
                 "solver_backend": self.backend.currentData(),
                 "max_run_seconds": self.time_limit.value(),

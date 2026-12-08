@@ -304,6 +304,7 @@ class PlanningWorkflow(contextlib.ExitStack):
         self._create_inputs()
         self.panel = self.open_panel()
         self.panel.setup_name_edit.setText("Plan")
+        self.panel.setup_name_save_button.click()
         return self
 
     def open_panel(self):
@@ -494,6 +495,102 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsInstance(panel.setup_menu_button, QtWidgets.QToolButton)
             self.assertIsNotNone(panel.setup_menu_button.menu())
 
+    def test_setup_name_is_saved_only_on_explicit_action(self):
+        from LDMP.ldn_planning_panel import save_setups
+
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            setup_id = panel._setup()["id"]
+            original_save_setups = save_setups
+            with patch(
+                "LDMP.ldn_planning_panel.save_setups",
+                wraps=original_save_setups,
+            ) as save_mock:
+                panel.setup_name_edit.setText("Plan draft")
+                panel.setup_name_edit.setText("Plan draft 2")
+                self.assertEqual(save_mock.call_count, 0)
+                self.assertEqual(panel._setup()["task_name"], "Plan")
+                self.assertTrue(panel.setup_name_save_button.isEnabled())
+
+                panel.setup_name_save_button.click()
+
+                self.assertEqual(save_mock.call_count, 1)
+                self.assertEqual(panel._setup()["task_name"], "Plan draft 2")
+                self.assertEqual(
+                    panel.setup_combo.itemText(panel.setup_combo.findData(setup_id)),
+                    "Plan draft 2",
+                )
+                self.assertFalse(panel.setup_name_save_button.isEnabled())
+                panel.setup_name_edit.setText("Name saved with Enter")
+                panel.setup_name_edit.returnPressed.emit()
+                self.assertEqual(save_mock.call_count, 2)
+                self.assertEqual(panel._setup()["task_name"], "Name saved with Enter")
+
+    def test_pending_setup_name_survives_refresh_and_other_saves(self):
+        from LDMP.ldn_planning_panel import load_setups
+
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setup_name_edit.setText("Unsaved draft")
+            panel.refresh()
+            self.assertEqual(panel.setup_name_edit.text(), "Unsaved draft")
+            self.assertTrue(panel.setup_name_save_button.isEnabled())
+
+            self.assertTrue(panel._save())
+            saved = load_setups(workflow.settings)
+            self.assertEqual(saved["setups"][0]["task_name"], "Plan")
+            self.assertEqual(
+                panel.setup_save_status.text(), "Setup name change not saved."
+            )
+
+    def test_setup_switch_can_discard_or_cancel_pending_name(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            first_id = panel._setup()["id"]
+            panel._new_setup()
+            second_id = panel._setup()["id"]
+            panel.setup_name_edit.setText("Unsaved second name")
+
+            with patch.object(
+                QtWidgets.QMessageBox,
+                "question",
+                return_value=QtWidgets.QMessageBox.StandardButton.Cancel,
+            ):
+                panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
+            self.assertEqual(panel.data["current"], second_id)
+            self.assertEqual(panel.setup_name_edit.text(), "Unsaved second name")
+
+            with patch.object(
+                QtWidgets.QMessageBox,
+                "question",
+                return_value=QtWidgets.QMessageBox.StandardButton.Discard,
+            ):
+                panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
+            self.assertEqual(panel.data["current"], first_id)
+            second = next(item for item in panel.data["setups"] if item["id"] == second_id)
+            self.assertEqual(second["task_name"], "New setup")
+            panel.setup_name_edit.setText("Saved before switching")
+            with patch.object(
+                QtWidgets.QMessageBox,
+                "question",
+                return_value=QtWidgets.QMessageBox.StandardButton.Save,
+            ):
+                panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
+            self.assertEqual(panel.data["current"], second_id)
+            first = next(item for item in panel.data["setups"] if item["id"] == first_id)
+            self.assertEqual(first["task_name"], "Saved before switching")
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_failed_setup_name_save_keeps_draft(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setup_name_edit.setText("Retry this name")
+            with patch.object(panel, "_save", return_value=False):
+                panel.setup_name_save_button.click()
+            self.assertEqual(panel._setup()["task_name"], "Plan")
+            self.assertEqual(panel.setup_name_edit.text(), "Retry this name")
+            self.assertTrue(panel.setup_name_save_button.isEnabled())
+
     def test_background_refresh_preserves_live_scroll_position(self):
         with self.workflow() as workflow:
             panel = workflow.panel
@@ -575,6 +672,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(workflow.exceptions, [])
 
     def test_scope_preview_mask_intersects_area_and_land_filters(self):
+        from qgis.core import QgsProject
         from qgis.gui import QgsMapCanvas
 
         from LDMP.planning_regions import ScopeMaskTask, ScopePreview
@@ -639,8 +737,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 task, True, 1, lambda error, area: result.append((error, area))
             )
             self.assertIsNone(result[0][0])
-            self.assertIsNotNone(scope_preview._mask_layer)
-            renderer = scope_preview._mask_layer.renderer()
+            self.assertIsNotNone(scope_preview.mask_layer)
+            renderer = scope_preview.mask_layer.renderer()
             self.assertEqual(renderer.type(), "paletted")
             self.assertEqual(
                 [(item.value, item.label) for item in renderer.classes()],
@@ -650,6 +748,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 [label for label, _color in renderer.legendSymbologyItems()],
                 ["Eligible area"],
             )
+            # Removing the preview from the Layers panel deletes the layer.
+            QgsProject.instance().removeMapLayer(scope_preview.mask_layer.id())
+            self.assertIsNone(scope_preview.mask_layer)
             scope_preview.clear()
             self.assertFalse(output_path.exists())
             map_canvas.deleteLater()
@@ -1337,6 +1438,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(draft["goals"][0]["hectares_per_unit"], 50)
             self.assertEqual(draft["optimization_settings"]["objective"], "min_cost")
             self.assertEqual(draft["optimization_settings"]["compactness"], "standard")
+            self.assertEqual(draft["optimization_settings"]["cost_risk_bins"], 32)
+            self.assertEqual(draft["optimization_settings"]["max_strata"], 2_000_000)
             self.assertEqual(
                 draft["optimization_settings"]["compactness_slack_percent"], 5.0
             )
@@ -1351,6 +1454,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 compactness_time_limit_seconds=90,
                 compactness_mip_gap=0.05,
                 compactness_max_candidates=1000,
+                cost_risk_bins=16,
+                max_strata=750_000,
             )
             panel.scenario_editor.restore(draft)
             self.assertTrue(panel.scenario_editor.compactness_slack.isEnabled())
@@ -1361,6 +1466,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertAlmostEqual(settings["compactness_mip_gap"], 0.05)
             # Settings without a widget survive editing.
             self.assertEqual(settings["compactness_max_candidates"], 1000)
+            self.assertEqual(settings["cost_risk_bins"], 16)
+            self.assertEqual(settings["max_strata"], 750_000)
 
             panel.scenario_editor.set_scope_choices(
                 selected="missing-job:1",
@@ -1374,6 +1481,133 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 panel.scenario_editor._scope_land_cover_value()["class_legend"],
                 {"2": "Forest"},
             )
+
+    def test_country_training_setups_load_run_and_export(self):
+        setup_dir = (
+            Path(__file__).resolve().parents[1]
+            / "docs/source/for_users/training/ldn-setups"
+        )
+        nesting = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "LDMP/data/land_cover_nesting_unccd_esa.json"
+            ).read_text()
+        )
+        nesting["child"] = copy.deepcopy(nesting["parent"])
+        nesting["nesting"] = {
+            str(item["code"]): [item["code"]] for item in nesting["child"]["key"]
+        }
+        nodata = nesting["child"]["nodata"]["code"]
+        nesting["nesting"][str(nodata)] = [nodata]
+        setup_paths = sorted(setup_dir.glob("*.json"))
+        self.assertEqual(len(setup_paths), 6)
+        for setup_path in setup_paths:
+            with (
+                self.subTest(setup=setup_path.name),
+                patch(f"{__name__}.PIXEL", 0.1),
+                self.workflow() as workflow,
+            ):
+                template = json.loads(setup_path.read_text())["setup"]
+                workflow.set_area(
+                    write_aoi(workflow.inputs / "country.geojson", 0, 0, 1, 1)
+                )
+                rows = np.broadcast_to(np.arange(SIZE)[:, None], (SIZE, SIZE))
+                cover = np.where(rows < 3, 1, np.where(rows < 7, 2, 3))
+                lpd = np.where(rows % 2 == 0, 3, 4)
+                path = write_raster(
+                    workflow.inputs / "package.tif",
+                    [np.zeros((SIZE, SIZE))] * 40
+                    + [lpd]
+                    + [np.zeros((SIZE, SIZE))] * 3
+                    + [cover],
+                    gdal.GDT_Int16,
+                )
+                package = sdg_job(path, "Public package stand-in", 2001, 2015)
+                package.id = uuid.UUID(template["scope_land_cover"]["job_id"])
+                raster = next(iter(package.results.rasters.values()))
+                raster.bands = [
+                    JobBand(name="Unused training band", metadata={}) for _ in range(45)
+                ]
+                raster.bands[40] = JobBand(
+                    name=ld_config.TE_LPD_BAND_NAME,
+                    metadata={"year_initial": 2008, "year_final": 2023},
+                )
+                raster.bands[44] = JobBand(
+                    name=ld_config.LC_BAND_NAME[0],
+                    metadata={"year": 2022, "nesting": json.dumps(nesting)},
+                )
+                job_manager.write_job_metadata_file(package)
+                job_manager.import_job(package, job_manager.get_job_file_path(package))
+                workflow.panel.refresh()
+                with patch(
+                    "LDMP.ldn_planning_panel.choose_input_files",
+                    return_value=str(setup_path),
+                ):
+                    workflow.panel._import_setup()
+                panel = workflow.panel
+                self.assertEqual(
+                    panel._inputs()["area"]["sha256"], workflow.area_checksum()
+                )
+                self.assertEqual(panel._inputs()["selections"], {})
+                self.assertEqual(panel._setup()["goals"], template["goals"])
+                restored = panel.scenario_editor.draft_values()["interventions"]
+                self.assertEqual(len(restored), len(template["interventions"]))
+                for actual, expected in zip(restored, template["interventions"]):
+                    self.assertEqual({key: actual[key] for key in expected}, expected)
+
+                def configure_arr(dialog, package=package, workflow=workflow):
+                    select_job_band(
+                        dialog.combo_status,
+                        workflow.baselines["baseline"].id,
+                        dialog,
+                        "status",
+                    )
+                    dialog.chk_use_trajectory.setChecked(True)
+                    select_job_band(
+                        dialog.combo_lpd,
+                        package.id,
+                        dialog,
+                        "lpd",
+                        band_index=41,
+                    )
+
+                workflow.dialog_actions.append(configure_arr)
+                panel.step_buttons["arr"].click()
+                QtWidgets.QApplication.processEvents()
+                workflow.select_baseline("baseline")
+                before = len(workflow.submitted)
+                panel.step_buttons["scenario"].click()
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(workflow.exceptions + workflow.errors, [])
+                self.assertEqual(len(workflow.submitted), before + 1)
+                plan = workflow.submitted[-1]
+                self.assertEqual(plan.status, te_jobs.JobStatus.GENERATED_LOCALLY)
+                self.assertTrue(Path(plan.results.uri.uri).is_file())
+                allocation = report(plan)["optimization"]["allocation"]
+                settings = template["optimization_settings"]
+                if settings["budget"] is not None:
+                    self.assertLessEqual(
+                        allocation["total_cost"], settings["budget"] + 1e-6
+                    )
+                else:
+                    self.assertTrue(all(g["satisfied"] for g in allocation["goals"]))
+                if settings["objective"] == "max_benefit":
+                    self.assertGreater(allocation["objectives"][0]["value"], 0)
+                if setup_path.name == "colombia-03-budget.json":
+                    self.assertTrue(
+                        any(not g["satisfied"] for g in allocation["goals"])
+                    )
+                export_path = workflow.base_dir / "configured-setup.json"
+                with patch.object(
+                    QtWidgets.QFileDialog,
+                    "getSaveFileName",
+                    return_value=(str(export_path), ""),
+                ):
+                    panel._export_setup()
+                exported = json.loads(export_path.read_text())
+                self.assertEqual(exported["setup"]["goals"], template["goals"])
+                self.assertNotIn("id", exported["setup"])
+                self.assertEqual(workflow.exceptions + workflow.errors, [])
 
     def test_panel_runs_optimized_allocation_and_bau_evaluation(self):
         from importlib.util import find_spec
@@ -1407,6 +1641,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
 
             submit_plan_row(editor, "goal", configure_goal)
             workflow.panel.setup_name_edit.setText("Optimized test plan")
+            workflow.panel.setup_name_save_button.click()
             run_params = workflow.panel._scenario_params(check_files=True)
             self.assertEqual(len(run_params["region_source_paths"]), 1)
             self.assertIn("region_source_0", run_params["input_checksums"])
@@ -1451,6 +1686,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     dialog.kind_combo.findData("density_per_ha")
                 )
                 dialog.unit_edit.setText("t C")
+                self.assertEqual(dialog.bins.value(), 32)
+                dialog.bins.setValue(64)
                 dialog._accept()
                 return dialog.result()
 
@@ -1466,6 +1703,24 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             ):
                 editor.value_layer_table.cellWidget(0, 0).click()
             layer_id = editor.draft_values()["value_layers"][0]["id"]
+
+            def edit_value_layer(dialog):
+                self.assertEqual(dialog.bins.value(), 64)
+                dialog.bins.setValue(48)
+                dialog._accept()
+                return dialog.result()
+
+            with patch.object(
+                ldn_planning_assets.DlgValueLayer, "exec", new=edit_value_layer
+            ):
+                editor.value_layer_table.cellWidget(0, 2).findChild(
+                    QtWidgets.QToolButton, "editValueLayerButton"
+                ).click()
+            draft = editor.draft_values()
+            self.assertEqual(draft["value_layers"][0]["bins"], 48)
+            editor.restore(draft)
+            self.assertEqual(editor.draft_values()["value_layers"][0]["bins"], 48)
+            self.assertIn("48", editor.value_layer_table.item(0, 1).text())
 
             def exclude_west(dialog):
                 dialog._region_table.set_options(
@@ -1513,12 +1768,14 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIn("Maximize SOC", workflow.warnings[-1])
 
             workflow.panel.setup_name_edit.setText("Forest carbon plan")
+            workflow.panel.setup_name_save_button.click()
             run_params = workflow.panel._scenario_params(check_files=True)
             self.assertEqual(
                 run_params["value_layers"][0]["path"],
                 ldn_planning_assets.input_path(workflow.capital_input),
             )
             self.assertIn(f"value_layer_{layer_id}", run_params["input_checksums"])
+            self.assertEqual(run_params["value_layers"][0]["bins"], 48)
             self.assertEqual(run_params["exclusions"]["region_ids"], list(regions))
             workflow.panel.step_buttons["scenario"].click()
             QtWidgets.QApplication.processEvents()
@@ -1528,6 +1785,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(plan.status, te_jobs.JobStatus.GENERATED_LOCALLY)
             optimization = plan.results.data["report"]["optimization"]
             units = optimization["planning_units"]
+            self.assertEqual(units["value_bins"], {layer_id: 48})
             self.assertGreater(units["excluded_area_km2"], 0)
             limit = optimization["allocation"]["goals"][0]
             self.assertTrue(limit["satisfied"])

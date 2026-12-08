@@ -15,7 +15,15 @@ from qgis.core import (
 )
 from qgis.PyQt import QtCore, QtGui, QtWidgets
 from qgis.PyQt.QtTest import QTest
-from te_schemas.results import VectorResults
+from te_schemas.results import (
+    URI,
+    Band,
+    DataType,
+    Raster,
+    RasterFileType,
+    RasterResults,
+    VectorResults,
+)
 
 from LDMP.webmap_create_dialog import (
     CreateWebmapDialog,
@@ -155,6 +163,53 @@ class TestWebmapPublication(unittest.TestCase):
             self.assertTrue(dialog.tree.isVisibleTo(dialog))
             self.assertEqual(dialog.tree.topLevelItemCount(), 1)
             self.assertEqual(dialog.tree.topLevelItem(0).text(0), "Vector output")
+
+    @patch("LDMP.webmap_create_dialog.job_manager")
+    def test_raster_bands_use_their_owning_file_and_local_index(self, manager):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for name in ("allocation", "scenario"):
+                path = Path(directory) / f"{name}.tif"
+                data = gdal.GetDriverByName("GTiff").Create(str(path), 2, 2, 2)
+                crs = osr.SpatialReference()
+                crs.ImportFromEPSG(4326)
+                data.SetProjection(crs.ExportToWkt())
+                data.SetGeoTransform((10, 0.1, 0, 20, 0, -0.1))
+                data = None
+                paths.append(path)
+            rasters = {
+                key: Raster(
+                    uri=URI(uri=path),
+                    bands=[
+                        Band(name=f"{key} {index}", metadata={}) for index in (1, 2)
+                    ],
+                    datatype=DataType.INT16,
+                    filetype=RasterFileType.GEOTIFF,
+                )
+                for key, path in zip(("Int32", "Int16"), paths)
+            }
+            result = RasterResults(name="plan", uri=URI(uri=paths[0]), rasters=rasters)
+            job = Mock()
+            job._get_results_list.return_value = [result]
+            manager.ensure_results_loaded.return_value = True
+            dialog = CreateWebmapDialog(job=job, shares=[])
+            self.addCleanup(dialog.directory.cleanup)
+            self.assertEqual(dialog.tree.topLevelItemCount(), 4)
+
+            item = dialog.tree.topLevelItem(3)
+            with (
+                patch(
+                    "LDMP.webmap_create_dialog._raster_style", return_value={}
+                ) as style,
+                patch("LDMP.webmap_create_dialog._validate_style"),
+            ):
+                configuration = dialog._configure(item)
+
+            style.assert_called_once()
+            self.assertEqual(style.call_args.args[:2], (str(paths[1]), 2))
+            self.assertEqual(style.call_args.args[2]["name"], "Int16 2")
+            self.assertEqual(configuration["path"], str(paths[1]))
+            self.assertEqual(configuration["band"], 2)
 
     def test_select_and_rename_layer_in_single_column(self):
         dialog = CreateWebmapDialog(existing_share_id="live", shares=[PUBLISHED])

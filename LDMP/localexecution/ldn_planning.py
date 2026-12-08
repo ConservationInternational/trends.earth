@@ -28,7 +28,7 @@ from te_algorithms.gdal.land_deg.ldn_planning_report import (
     save_ldn_planning_excel,
     save_ldn_planning_json,
 )
-from te_algorithms.gdal.util import dataset_checksums, geojson_bounds
+from te_algorithms.gdal.util import checksums_match, dataset_checksums, geojson_bounds
 from te_schemas.aoi import AOI
 from te_schemas.results import (
     URI,
@@ -138,9 +138,8 @@ def compute_arr_local(
     if aoi is not None:
         params["aoi_checksum"] = area_checksum(aoi.get_geojson())
     status_checksums = dataset_checksums(params["status_layer_path"])
-    if (
-        params.get("status_input_checksums")
-        and params["status_input_checksums"] != status_checksums
+    if params.get("status_input_checksums") and not checksums_match(
+        params["status_input_checksums"], status_checksums
     ):
         raise ValueError("The ARR status input changed since this job was saved.")
     arr_path = str(job_output_path.with_suffix("")) + "_arr.tif"
@@ -346,7 +345,9 @@ def compute_plan_local(
     input_checksums = {
         key: dataset_checksums(path) for key, path in input_paths.items()
     }
-    if params.get("input_checksums") and params["input_checksums"] != input_checksums:
+    if params.get("input_checksums") and not checksums_match(
+        params["input_checksums"], input_checksums
+    ):
         raise ValueError("Plan inputs changed before optimization started.")
     arr_path = params["arr_layer_path"]
     arr_band_index = params.get("arr_band_index", 1)
@@ -472,6 +473,11 @@ def compute_plan_local(
         land_types=land_types,
         land_cover_scope=scope_land_cover,
         value_layers=value_layers,
+        value_layer_bins={
+            layer["id"]: layer.get("bins", 32)
+            for layer in value_layer_specs
+            if layer["id"] in (value_layers or {})
+        },
         exclusion_mask=exclusion_mask,
         region_masks=region_masks,
         risk_values=risk_values,
@@ -627,6 +633,11 @@ def compute_plan_local(
         extra_data=extra_data,
     )
     params["input_checksums"] = input_checksums
+    intervention_codes = optimization_report["allocation"]["intervention_codes"]
+    intervention_names = {
+        row["id"]: row.get("name") or row["id"]
+        for row in params.get("interventions", [])
+    }
 
     job.results = RasterResults(
         name="ldn-planning-plan",
@@ -644,9 +655,13 @@ def compute_plan_local(
                         name="LDN Plan - Intervention ID",
                         no_data_value=-32768,
                         metadata={
-                            "interventions": optimization_report["allocation"][
-                                "intervention_codes"
-                            ]
+                            "interventions": intervention_codes,
+                            "intervention_labels": {
+                                str(code): intervention_names.get(
+                                    intervention_id, intervention_id
+                                )
+                                for intervention_id, code in intervention_codes.items()
+                            },
                         },
                     ),
                     Band(

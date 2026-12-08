@@ -246,7 +246,7 @@ class PolygonCaptureTool(QgsMapToolCapture):
         )
 
     def keyReleaseEvent(self, event):
-        if event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape:
             self._cancelled()
             return
         super().keyReleaseEvent(event)
@@ -260,7 +260,7 @@ class ScopePreview:
         self._bands = []
         self._mask_task = None
         self._mask_path = None
-        self._mask_layer = None
+        self._mask_layer_id = None
         self._generation = 0
 
     def clear(self):
@@ -338,14 +338,21 @@ class ScopePreview:
         )
         layer.setOpacity(0.72)
         QgsProject.instance().addMapLayer(layer)
-        self._mask_layer = layer
+        self._mask_layer_id = layer.id()
         self._mask_path = task.output_path
         callback(None, task.area_km2)
 
+    @property
+    def mask_layer(self):
+        if self._mask_layer_id is None:
+            return None
+        return QgsProject.instance().mapLayer(self._mask_layer_id)
+
     def _remove_mask_layer(self):
-        if self._mask_layer is not None:
-            QgsProject.instance().removeMapLayer(self._mask_layer.id())
-            self._mask_layer = None
+        # The user may already have removed (and so deleted) the preview layer.
+        layer_id, self._mask_layer_id = self._mask_layer_id, None
+        if layer_id and QgsProject.instance().mapLayer(layer_id) is not None:
+            QgsProject.instance().removeMapLayer(layer_id)
 
     @staticmethod
     def _remove_file(path):

@@ -317,6 +317,19 @@ style_text_dict = {
     "ldn_planning_scenario_avoid_title": tr_layers.tr(
         "LDN Planning - Scenario P(avoidance) (%, {year_initial}-{year_final})"
     ),
+    "ldn_plan_arr_title": tr_layers.tr("LDN Plan - Allocated ARR class"),
+    "ldn_plan_intervention_title": tr_layers.tr("LDN Plan - Intervention"),
+    "ldn_plan_share_title": tr_layers.tr("LDN Plan - Planning unit treated share (%)"),
+    "ldn_plan_scenario_reverse_title": tr_layers.tr(
+        "LDN Plan - Scenario P(restoration) (%)"
+    ),
+    "ldn_plan_scenario_reduce_title": tr_layers.tr(
+        "LDN Plan - Scenario P(reduction) (%)"
+    ),
+    "ldn_plan_scenario_avoid_title": tr_layers.tr(
+        "LDN Plan - Scenario P(avoidance) (%)"
+    ),
+    "ldn_plan_untreated": tr_layers.tr("Untreated"),
     "ldn_planning_scenario_0": tr_layers.tr("0% (no intervention)"),
     "ldn_planning_scenario_0_20": tr_layers.tr("0-20%"),
     "ldn_planning_scenario_20_40": tr_layers.tr("20-40%"),
@@ -643,6 +656,44 @@ def _lerp_okabe(pos: float) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def _okabe_colors(count: int) -> list[str]:
+    """Return *count* colours evenly spaced through the Okabe-Ito anchors."""
+    n_anchors = len(_OKABE_ITO_RGB)
+    return [
+        _lerp_okabe(i * (n_anchors - 1) / max(count - 1, 1) if count > 1 else 0.0)
+        for i in range(count)
+    ]
+
+
+def create_interventions_color_ramp(band_info: dict):
+    """Exact categorical ramp for an LDN plan intervention-ID band.
+
+    Codes come from ``metadata["interventions"]`` (intervention ID -> code);
+    ``metadata["intervention_labels"]`` (code -> name) supplies legend labels,
+    falling back to the intervention ID.
+    """
+    metadata = band_info.get("metadata", {})
+    codes = {
+        int(code): str(intervention_id)
+        for intervention_id, code in (metadata.get("interventions") or {}).items()
+    }
+    labels = metadata.get("intervention_labels") or {}
+    result = [
+        QgsColorRampShader.ColorRampItem(-32768, QColor("#000000"), "nodata"),
+        QgsColorRampShader.ColorRampItem(
+            0, QColor("#d9d9d9"), tr_style_text("ldn_plan_untreated")
+        ),
+    ]
+    ordered = sorted(codes)
+    for code, color in zip(ordered, _okabe_colors(len(ordered))):
+        result.append(
+            QgsColorRampShader.ColorRampItem(
+                code, QColor(color), str(labels.get(str(code), codes[code]))
+            )
+        )
+    return result
+
+
 def create_land_types_color_ramp(band_info: dict):
     """Generate an exact categorical color ramp for a land types band.
 
@@ -840,6 +891,8 @@ def _create_color_ramp(
         )
     elif ramp_type == "land_types":
         result = create_land_types_color_ramp(band_info)
+    elif ramp_type == "categorical interventions":
+        result = create_interventions_color_ramp(band_info)
     elif ramp_type == "zero-centered stretch":
         # Set a colormap centred on zero, going to the max of the min and max
         # extreme value significant to three figures.

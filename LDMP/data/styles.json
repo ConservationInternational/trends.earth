@@ -1645,5 +1645,90 @@
         { "value": 100, "color": "#08519c", "label": "ldn_planning_scenario_80_100" }
       ]
     }
+  },
+  "LDN Plan - Allocated ARR class": {
+    "title": "ldn_plan_arr_title",
+    "ramp": {
+      "type": "categorical",
+      "shader": "exact",
+      "items": [
+        { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": 0, "color": "#d9d9d9", "label": "ldn_plan_untreated" },
+        { "value": 1, "color": "#1b7837", "label": "ldn_planning_arr_avoid" },
+        { "value": 2, "color": "#c2a5cf", "label": "ldn_planning_arr_reduce" },
+        { "value": 3, "color": "#762a83", "label": "ldn_planning_arr_reverse" }
+      ]
+    }
+  },
+  "LDN Plan - Intervention ID": {
+    "title": "ldn_plan_intervention_title",
+    "ramp": {
+      "type": "categorical interventions",
+      "shader": "exact"
+    }
+  },
+  "LDN Plan - Planning unit treated share (%)": {
+    "title": "ldn_plan_share_title",
+    "ramp": {
+      "type": "discrete",
+      "shader": "discrete",
+      "items": [
+        { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": 0,   "color": "#d9d9d9", "label": "ldn_plan_untreated" },
+        { "value": 20,  "color": "#fee391", "label": "ldn_planning_scenario_0_20" },
+        { "value": 40,  "color": "#fec44f", "label": "ldn_planning_scenario_20_40" },
+        { "value": 60,  "color": "#fe9929", "label": "ldn_planning_scenario_40_60" },
+        { "value": 80,  "color": "#d95f0e", "label": "ldn_planning_scenario_60_80" },
+        { "value": 100, "color": "#993404", "label": "ldn_planning_scenario_80_100" }
+      ]
+    }
+  },
+  "LDN Plan - Scenario P(restoration)": {
+    "title": "ldn_plan_scenario_reverse_title",
+    "ramp": {
+      "type": "discrete",
+      "shader": "discrete",
+      "items": [
+        { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": 0,   "color": "#edf8e9", "label": "ldn_planning_scenario_0" },
+        { "value": 20,  "color": "#c7e9c0", "label": "ldn_planning_scenario_0_20" },
+        { "value": 40,  "color": "#a1d99b", "label": "ldn_planning_scenario_20_40" },
+        { "value": 60,  "color": "#74c476", "label": "ldn_planning_scenario_40_60" },
+        { "value": 80,  "color": "#31a354", "label": "ldn_planning_scenario_60_80" },
+        { "value": 100, "color": "#006d2c", "label": "ldn_planning_scenario_80_100" }
+      ]
+    }
+  },
+  "LDN Plan - Scenario P(reduction)": {
+    "title": "ldn_plan_scenario_reduce_title",
+    "ramp": {
+      "type": "discrete",
+      "shader": "discrete",
+      "items": [
+        { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": 0,   "color": "#f2f0f7", "label": "ldn_planning_scenario_0" },
+        { "value": 20,  "color": "#dadaeb", "label": "ldn_planning_scenario_0_20" },
+        { "value": 40,  "color": "#bcbddc", "label": "ldn_planning_scenario_20_40" },
+        { "value": 60,  "color": "#9e9ac8", "label": "ldn_planning_scenario_40_60" },
+        { "value": 80,  "color": "#756bb1", "label": "ldn_planning_scenario_60_80" },
+        { "value": 100, "color": "#54278f", "label": "ldn_planning_scenario_80_100" }
+      ]
+    }
+  },
+  "LDN Plan - Scenario P(avoidance)": {
+    "title": "ldn_plan_scenario_avoid_title",
+    "ramp": {
+      "type": "discrete",
+      "shader": "discrete",
+      "items": [
+        { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": 0,   "color": "#eff3ff", "label": "ldn_planning_scenario_0" },
+        { "value": 20,  "color": "#c6dbef", "label": "ldn_planning_scenario_0_20" },
+        { "value": 40,  "color": "#9ecae1", "label": "ldn_planning_scenario_20_40" },
+        { "value": 60,  "color": "#6baed6", "label": "ldn_planning_scenario_40_60" },
+        { "value": 80,  "color": "#3182bd", "label": "ldn_planning_scenario_60_80" },
+        { "value": 100, "color": "#08519c", "label": "ldn_planning_scenario_80_100" }
+      ]
+    }
   }
 }

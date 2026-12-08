@@ -745,6 +745,54 @@ class PlanningPanelTests(unittest.TestCase):
             nodata = QColor.fromRgba(block.color(0, 1))
             self.assertEqual((nodata.name(), nodata.alpha()), ("#000000", 255))
 
+    def test_ldn_plan_result_bands_have_styles_and_intervention_legend(self):
+        from te_schemas.results import Band as JobBand
+
+        bands = [
+            JobBand(name="LDN Plan - Allocated ARR class", metadata={}),
+            JobBand(
+                name="LDN Plan - Intervention ID",
+                metadata={
+                    "interventions": {"agroforestry": 1, "grazing": 2},
+                    "intervention_labels": {"1": "Agroforestry"},
+                },
+            ),
+            JobBand(name="LDN Plan - Planning unit treated share (%)", metadata={}),
+            JobBand(name="LDN Plan - Scenario P(restoration)", metadata={}),
+            JobBand(name="LDN Plan - Scenario P(reduction)", metadata={}),
+            JobBand(name="LDN Plan - Scenario P(avoidance)", metadata={}),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.tif"
+            self._make_multiband(path, [[[2, 0, -32768]]], gdal.GDT_Int32)
+            layer = QgsRasterLayer(str(path), "plan")
+            for band in bands:
+                band_info = JobBand.Schema().dump(band)
+                self.assertIn(band.name, layers.styles)
+                self.assertTrue(
+                    layers.style_layer(
+                        str(path),
+                        layer,
+                        1,
+                        layers.styles[band.name],
+                        band_info,
+                        in_process_alg=True,
+                    ),
+                    band.name,
+                )
+                if band.name == "LDN Plan - Intervention ID":
+                    shader = layer.renderer().shader().rasterShaderFunction()
+                    legend = {
+                        int(item.value): item.label
+                        for item in shader.colorRampItemList()
+                    }
+                    self.assertEqual(
+                        legend, {0: "Untreated", 1: "Agroforestry", 2: "grazing"}
+                    )
+                    self.assertEqual(
+                        layers.get_band_title(band_info), "LDN Plan - Intervention"
+                    )
+
     def test_planning_actions_hide_panel_reports_but_keep_independent_reports(self):
         from te_schemas.jobs import JobStatus
 

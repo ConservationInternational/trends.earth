@@ -110,12 +110,12 @@ def _build_splitter_with_ok_cancel(
 
     Returns (splitter, button_box).
     """
-    splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
+    splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
     splitter.addWidget(left_content)
     splitter.addWidget(_planning_help(help_html))
 
     button_box = QtWidgets.QDialogButtonBox(
-        QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+        QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
     )
 
     main_layout = QtWidgets.QVBoxLayout(dialog)
@@ -142,7 +142,7 @@ def _resolve_admin_zones(parent: QtWidgets.QWidget) -> str | None:
         )
         return None
 
-    QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+    QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
     try:
         geojson = download.download_boundary_geojson(
             country_id, admin_level=1, shape_id=None

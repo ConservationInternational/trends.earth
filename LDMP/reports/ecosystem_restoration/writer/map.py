@@ -15,6 +15,7 @@ from qgis.core import (
 )
 
 from ..styles import SPATIAL_COLOR
+from .basemap import imagery_layer
 
 # CRS of the sites, and of the map items
 SITES_CRS = "EPSG:4326"
@@ -83,12 +84,20 @@ def set_site_map(
     item: QgsLayoutItemMap,
     geometries: list[QgsGeometry],
     extent: QgsRectangle | None,
+    year: int | None = None,
 ):
-    """Draw the polygons of the sites in the map item."""
+    """Draw the polygons of the sites in the map item, over the imagery of
+    the year when there is one."""
     layer = _sites_layer(item.id(), geometries)
     project.addMapLayer(layer, False)
+    # The first layer is drawn on top
+    layers = [layer]
+    imagery = imagery_layer(year)
+    if imagery is not None:
+        project.addMapLayer(imagery, False)
+        layers.append(imagery)
     item.setKeepLayerSet(True)
-    item.setLayers([layer])
+    item.setLayers(layers)
 
     map_crs = QgsCoordinateReferenceSystem(MAP_CRS)
     item.setCrs(map_crs)

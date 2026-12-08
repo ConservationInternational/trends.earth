@@ -30,7 +30,9 @@ def write_pdf(
     variables: dict[str, str],
     pictures: dict[str, Path],
     pdf_path: Path,
-    maps: dict[str, tuple[list[QgsGeometry], QgsRectangle | None]] | None = None,
+    maps: (
+        dict[str, tuple[list[QgsGeometry], QgsRectangle | None, int | None]] | None
+    ) = None,
 ) -> Path | None:
     """
     Export the template as PDF.

@@ -21408,7 +21408,7 @@
    </dd_properties>
   </text-style>
  </LayoutItem>
- <LayoutItem position="23.9881,1685.34,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{cfd6e2c0-917e-4df8-8ec8-194a30c87e6a}" id="Indicator_4.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.34,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="Illustrative imagery extracted from Example Report 2. Production reports should use the selected satellite dataset and actual acquisition dates." valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{cfd6e2c0-917e-4df8-8ec8-194a30c87e6a}">
+ <LayoutItem position="23.9881,1685.34,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{cfd6e2c0-917e-4df8-8ec8-194a30c87e6a}" id="Indicator_4.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.34,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="[% @te_restoration_imagery_note %]" valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{cfd6e2c0-917e-4df8-8ec8-194a30c87e6a}">
   <FrameColor red="0" green="0" alpha="255" blue="0"/>
   <BackgroundColor red="255" green="255" alpha="255" blue="255"/>
   <LayoutObject>
@@ -21610,7 +21610,7 @@
    </dd_properties>
   </text-style>
  </LayoutItem>
- <LayoutItem position="23.9881,1071.34,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{0a12e5d4-c1fc-481a-b1b4-6b90568a27de}" id="Indicator_3.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.34,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="Illustrative imagery extracted from Example Report 2. Production reports should use the selected satellite dataset and actual acquisition dates." valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{0a12e5d4-c1fc-481a-b1b4-6b90568a27de}">
+ <LayoutItem position="23.9881,1071.34,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{0a12e5d4-c1fc-481a-b1b4-6b90568a27de}" id="Indicator_3.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.34,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="[% @te_restoration_imagery_note %]" valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{0a12e5d4-c1fc-481a-b1b4-6b90568a27de}">
   <FrameColor red="0" green="0" alpha="255" blue="0"/>
   <BackgroundColor red="255" green="255" alpha="255" blue="255"/>
   <LayoutObject>
@@ -21812,7 +21812,7 @@
    </dd_properties>
   </text-style>
  </LayoutItem>
- <LayoutItem position="23.9881,457.343,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{67f376d9-d130-4b81-b9cb-c7b87d4a3545}" id="Indicator_1.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.343,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="Illustrative imagery extracted from Example Report 2. Production reports should use the selected satellite dataset and actual acquisition dates." valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{67f376d9-d130-4b81-b9cb-c7b87d4a3545}">
+ <LayoutItem position="23.9881,457.343,mm" size="163.574,9.65674,mm" background="false" outlineWidthM="0.3,mm" uuid="{67f376d9-d130-4b81-b9cb-c7b87d4a3545}" id="Indicator_1.MapNote" htmlState="0" visibility="1" frameJoinStyle="miter" frame="false" positionOnPage="23.9881,150.343,mm" itemRotation="0" opacity="1" type="65641" referencePoint="0" zValue="129" labelText="[% @te_restoration_imagery_note %]" valign="32" marginX="0" positionLock="false" blendMode="0" marginY="0" halign="4" groupUuid="" excludeFromExports="0" templateUuid="{67f376d9-d130-4b81-b9cb-c7b87d4a3545}">
   <FrameColor red="0" green="0" alpha="255" blue="0"/>
   <BackgroundColor red="255" green="255" alpha="255" blue="255"/>
   <LayoutObject>

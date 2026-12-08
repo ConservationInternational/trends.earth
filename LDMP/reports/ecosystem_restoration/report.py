@@ -22,6 +22,7 @@ from .writer.chart import (
     write_sdg_population_chart,
     write_sdg_share_chart,
 )
+from .writer.basemap import imagery_note
 from .writer.map import sites_extent
 from .writer.pdf import write_pdf
 
@@ -394,6 +395,8 @@ def _report_variables(
         "te_restoration_report_generated": dt.date.today().strftime("%Y-%m-%d"),
         # Name of the spatial input layer, e.g. IND_V20251231
         "te_restoration_spatial_data_version": spatial_data_version,
+        # Attribution of the imagery of the maps, under the maps
+        "te_restoration_imagery_note": imagery_note(list(reporting_period)),
     }
 
     # All indicators, e.g. te_restoration_global_reporting_target
@@ -542,7 +545,8 @@ def _site_maps(
     selected_sites: dict[tuple[str, int], list[dict]],
     reporting_period: tuple[int, int],
 ) -> dict:
-    """Return geometries and extend per indicator and baseline or reporting period."""
+    """Return geometries, extent and imagery year per indicator and baseline
+    or reporting period."""
     maps = {}
     for indicator_name, indicator in INDICATORS.items():
         geometries = [
@@ -554,8 +558,10 @@ def _site_maps(
         ]
         extent = sites_extent(geometries[0] + geometries[1])
         item_prefix = indicator_name.capitalize()
-        for number, year_geometries in enumerate(geometries, start=1):
-            maps[f"{item_prefix}.Map_{number}"] = (year_geometries, extent)
+        for number, (year, year_geometries) in enumerate(
+            zip(reporting_period, geometries), start=1
+        ):
+            maps[f"{item_prefix}.Map_{number}"] = (year_geometries, extent, year)
     return maps
 
 

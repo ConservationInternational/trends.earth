@@ -37,8 +37,9 @@ intervention on pasture, and an 800 ha agroforestry/agrosilvopastoral interventi
 in Santander and Boyaca. Other listed commitments concern the Sinu catchment,
 Sucre aquifer recharge areas, La Mojana, Antioquia, and Orinoquia. The exercises
 use the first three quantities to teach conservation, restoration, and
-competing demands on a budget. Each exercise uses national-level proxy areas;
-representing the projects requires their boundaries and suitability data.
+competing demands on a budget. Each exercise uses proxy areas within the
+package's coverage; representing the projects requires their boundaries and
+suitability data.
 
 The `UNCCD Kenya target dashboard
 <https://data.unccd.int/country-ldntargets?country=KEN>`_ lists neutrality by 2030
@@ -123,6 +124,11 @@ Common preparation
    required by several input selectors. Keep the selected country unchanged
    while loading and preparing its setup.
 
+   The Colombia package covers the mainland boundary used for its
+   preparation. Offshore areas outside the raster extent, including
+   San Andres and Providencia, are excluded from these exercises. Record the
+   package coverage when interpreting results.
+
 4. Download an exercise's setup. In **LDN Planning**, use the settings menu
    beside **Active setup > Load setup from file...** and select that JSON.
    The template adopts the current area on loading because it has no saved
@@ -137,10 +143,9 @@ Common preparation
    pixels become Avoid.
 
    Keep this ARR dataset for the other exercises in the same country.
-   If no matching LPD is available, an ARR classification without LPD has no
-   Reduce signal. The Reduce-only interventions in Colombia 3 and Kenya 3
-   would then have no eligible pixels: prepare the matching LPD before using
-   those exercises.
+   Colombia 3 and Kenya 3 include Reduce-only interventions. With custom risk
+   left blank, prepare the matching LPD to identify Reduce pixels for those
+   exercises.
 
 6. Select the ARR in **Prepare inputs**. Select the imported three-class
    **SDG 15.3.1 Indicator**, baseline **2001-2015**, as the baseline reference
@@ -200,8 +205,8 @@ Colombia 1: conservation at lowest cost
 eligible tree-covered land?
 
 **Policy motivation:** Colombia's 22,000 ha dry-forest conservation target.
-The setup uses national tree cover as a deliberately broader proxy; it
-cannot identify dry forest without an additional vetted dry-forest layer.
+The setup uses tree cover within the package's area as a broader proxy.
+Identifying dry forest requires an additional vetted dry-forest layer.
 
 1. Load **colombia-01-conservation.json** and complete
    :ref:`ldn_country_preparation`.
@@ -239,8 +244,8 @@ silvopastoral, and agrosilvopastoral intervention.
 1. Load **colombia-02-silvopastoral.json**, select the prepared Colombia ARR
    and baseline, and check targeting land cover.
 2. Review the intervention: **Reverse** only, **Grassland** only,
-   effectiveness **60%**, cost **5/km2**. No actual pasture suitability,
-   tenure, or silvopastoral design is inferred.
+   effectiveness **60%**, cost **5/km2**. Verify pasture suitability,
+   tenure, and silvopastoral design separately.
 3. Run the **At least 10,000 ha**, **Treated area** goal at lowest cost.
    Its nominal cost is **500** training units. At the assumed 60%
    effectiveness, 10,000 ha treated represents 6,000 ha of
@@ -419,8 +424,8 @@ restoration-area proxy and budget trade-offs.
 **Interpretation:** The restoration goal measures effectiveness-weighted
 treatment area. Calculating net gain also requires a BAU estimate of losses,
 like-for-like accounting by land type, and consideration of outcome uncertainty.
-These examples use treatment-area goals; the default packages do not provide
-the spatial risk and response assumptions required for **Net versus BAU**.
+These examples use treatment-area goals. **Net versus BAU** requires
+additional spatial risk and response assumptions.
 
 **Discussion:** What monitoring and catchment boundaries would support an
 actual LDN assessment? How does like-for-like accounting shape the roles of

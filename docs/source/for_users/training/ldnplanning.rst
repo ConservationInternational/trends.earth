@@ -27,8 +27,8 @@ Prepare for analysis
    are **Prepare inputs**, **Interventions and goals**, and **Run plan**. All
    calculations run locally.
    Sections can be collapsed independently; each run creates a separate result
-   and preserves earlier outputs. Interventions and goals replace spatial
-   targets, and the optimizer replaces manual pixel selection.
+   and preserves earlier outputs. Define interventions and goals to describe
+   the plan; the optimizer allocates eligible pixels to interventions.
 2. Set the area of interest with **Change region**. Prepare an SDG 15.3.1
    status dataset for that region using the :ref:`land degradation tutorial
    <tut_land_degradation>`. For a scenario using a reporting-period indicator
@@ -50,16 +50,15 @@ reopening QGIS.
 
 At the top of the panel, choose an **Active setup** before preparing inputs.
 The settings button beside it opens actions to create a blank setup or save
-and load setup files. Enter its **Setup name** in the field below; changes save
-automatically. The selection, name, and actions are grouped together so you
-can create or switch setups before configuring the analysis. There is no
-separate project-management step.
+and load setup files. Enter its **Setup name** in the field below, then choose
+**Save name** or press Enter. The selection, name, and actions are grouped
+together so you can create or switch setups before configuring the analysis.
 
 ARR and land-type results created from the panel are selected
 automatically in their originating setup. **Completed runs** lists completed
 plans newest first and is collapsed by default. Use **Open map** and
-**Open report** to inspect a run without changing the setup. **Create setup
-from this run...** makes a new editable setup. Independent hotspot and
+**Open report** to inspect a run without changing the setup. **Copy completed
+run to new setup...** makes a new editable setup. Independent hotspot and
 observed-counterbalancing tools remain under Experimental.
 
 .. note::
@@ -154,7 +153,7 @@ Build and run an optimized plan
    metadata and recorded input checksums. Set the years for the BAU rate and
    target year. Choose saved land types, land cover, or no breakdown, and
    optional jurisdictions. Jurisdiction polygons define regional goals and
-   reporting boundaries; they are not used as the planning units.
+   reporting boundaries. The optimizer generates the planning units.
 2. In **Interventions and goals**, review the default Avoid, Reduce, and
    Reverse interventions. The tables show compact summaries, with map, pencil
    (edit), and delete icons on each row. Click the **Add intervention...** row
@@ -209,9 +208,9 @@ Build and run an optimized plan
    goal has no data are not eligible for any intervention, so check the layer
    covers the land you want to plan. Set **Value classes** for this layer
    (default 32, range 2–1024). More classes give the optimizer finer choices,
-   at the cost of a larger model. Each layer keeps its requested count
-   independently; adding another layer does not reduce it. Layers with fewer
-   distinct values can use fewer classes. Each value layer row shows its
+   at the cost of a larger model. Each layer retains its requested count when
+   additional layers are added. Layers with fewer distinct values can use
+   fewer classes. Each value layer row shows its
    class count and has **Add to map**, edit and delete actions; a value layer
    cannot be deleted while a goal uses it.
 5. Optionally choose **Edit exclusions...** under **Exclusions** to remove areas
@@ -268,11 +267,11 @@ Build and run an optimized plan
 
    **Maximum planning strata** (default 2,000,000) is a separate resource
    guard. If the actual number of strata exceeds it, the run stops before
-   building summaries and the model. Class counts are never reduced
-   automatically. Reduce layer class counts or use a coarser planning grid,
-   or explicitly raise the guard only if enough memory is available.
-   Identifying strata also needs memory, so the guard is not a guarantee
-   that a run will fit.
+   building summaries and the model. The run preserves requested class counts.
+   Reduce layer class counts or use a coarser planning grid. Raise the guard
+   only if enough memory is available.
+   Identifying strata also needs memory; a run can exhaust available memory
+   before reaching the guard.
 
    In advanced **Compactness** settings, **Standard** (the default) chooses
    the most compact plan among plans with the same optimization-stage values.
@@ -281,18 +280,19 @@ Build and run an optimized plan
    on the run objective, this may allow more target shortfall, more cost, or
    less benefit; budgets and hard limits such as at-most targets remain in
    force. **Off** skips compactness optimization. Compactness reduces patch
-   boundary; it does not guarantee functional connectivity or identify
-   corridors. You can maximize a connectivity-importance value layer, but that
-   only favors its higher-valued locations and does not ensure the selected
-   patches connect.
+   boundary. Use additional connectivity analysis to assess connections and
+   identify corridors. Maximizing a connectivity-importance value layer
+   prioritizes higher-valued locations; assess connections between selected
+   patches separately.
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
    the allocation against BAU, and saves an allocation map and report.
    **Completed runs** lists immutable results; use **Open map** and
    **Open report** to inspect them. **Copy completed run to new setup...** makes a
-   new editable setup from the completed run. Setup edits persist in QGIS settings; JSON exports
-   configuration and dataset references, not raster data. Restore or replace
-   any unavailable referenced dataset before running. The report lists each
+   new editable setup from the completed run. Setup edits persist in QGIS
+   settings. JSON exports contain configuration and dataset references;
+   keep the referenced rasters available in Trends.Earth. Restore or replace
+   any unavailable dataset before running. The report lists each
    target's achieved amount and whether it was met, and each objective's value
    and share of its best achievable value.
 
@@ -318,8 +318,9 @@ The allocation treats the 30% of eligible forest holding the most soil carbon.
 The report shows the 30% limit as met and the captured carbon as a share of the
 best achievable.
 
-Effectiveness and cost values are assumptions. The BAU comparison is a
-projection, not observed gains or a claim that neutrality has been achieved.
+Effectiveness and cost values are assumptions. The BAU comparison projects
+future conditions and estimated treatment effects. Assessing observed gains
+and progress toward neutrality requires monitoring and like-for-like accounting.
 
 Assess observed counterbalancing
 --------------------------------

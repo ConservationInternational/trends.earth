@@ -594,8 +594,7 @@ class DlgEcosystemRestorationProgress(
             None,
             self.tr("Error"),
             self.tr(
-                "The initial year of the land cover ({}) is after its final "
-                "year ({})."
+                "The initial year of the land cover ({}) is after its final year ({})."
             ).format(initial_year, final_year),
         )
         return False

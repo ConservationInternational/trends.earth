@@ -1587,7 +1587,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 settings = template["optimization_settings"]
                 if settings["budget"] is not None:
                     self.assertLessEqual(
-                        allocation["total_cost"], settings["budget"] + 1e-6
+                        allocation["actual_cost"], settings["budget"] + 1e-6
                     )
                 else:
                     self.assertTrue(all(g["satisfied"] for g in allocation["goals"]))

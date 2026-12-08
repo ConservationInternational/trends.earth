@@ -430,7 +430,10 @@ def choose_value_source(parent=None):
 
     def import_new():
         import_dialog = DlgImportPlanningInput(dialog)
-        if import_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted and import_dialog.job:
+        if (
+            import_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+            and import_dialog.job
+        ):
             chosen["source"] = (import_dialog.job, None)
             if (
                 QtWidgets.QMessageBox.question(
@@ -444,9 +447,12 @@ def choose_value_source(parent=None):
             dialog.accept()
 
     buttons = QtWidgets.QDialogButtonBox(
-        QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        QtWidgets.QDialogButtonBox.StandardButton.Ok
+        | QtWidgets.QDialogButtonBox.StandardButton.Cancel
     )
-    buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(_tr("Choose dataset"))
+    buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(
+        _tr("Choose dataset")
+    )
     import_button = buttons.addButton(
         _tr("Import new dataset..."), QtWidgets.QDialogButtonBox.ButtonRole.ActionRole
     )
@@ -526,7 +532,8 @@ class DlgImportPlanningInput(QtWidgets.QDialog):
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
@@ -830,7 +837,9 @@ class DlgValueLayer(QtWidgets.QDialog):
         header = self.category_table.horizontalHeader()
         header.setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeMode.Stretch)
         for column in (0, 2, 3):
-            header.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+            header.setSectionResizeMode(
+                column, QtWidgets.QHeaderView.ResizeMode.ResizeToContents
+            )
         categorical_layout.addWidget(self.category_table)
         self.category_note = QtWidgets.QLabel(
             self.tr(
@@ -848,7 +857,8 @@ class DlgValueLayer(QtWidgets.QDialog):
         self._update_kind()
 
         buttons = QtWidgets.QDialogButtonBox(
-            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)

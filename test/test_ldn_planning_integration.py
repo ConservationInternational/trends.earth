@@ -567,7 +567,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             ):
                 panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(first_id))
             self.assertEqual(panel.data["current"], first_id)
-            second = next(item for item in panel.data["setups"] if item["id"] == second_id)
+            second = next(
+                item for item in panel.data["setups"] if item["id"] == second_id
+            )
             self.assertEqual(second["task_name"], "New setup")
             panel.setup_name_edit.setText("Saved before switching")
             with patch.object(
@@ -577,7 +579,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             ):
                 panel.setup_combo.setCurrentIndex(panel.setup_combo.findData(second_id))
             self.assertEqual(panel.data["current"], second_id)
-            first = next(item for item in panel.data["setups"] if item["id"] == first_id)
+            first = next(
+                item for item in panel.data["setups"] if item["id"] == first_id
+            )
             self.assertEqual(first["task_name"], "Saved before switching")
             self.assertEqual(workflow.exceptions, [])
 

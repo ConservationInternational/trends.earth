@@ -115,7 +115,8 @@ def _build_splitter_with_ok_cancel(
     splitter.addWidget(_planning_help(help_html))
 
     button_box = QtWidgets.QDialogButtonBox(
-        QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        QtWidgets.QDialogButtonBox.StandardButton.Ok
+        | QtWidgets.QDialogButtonBox.StandardButton.Cancel
     )
 
     main_layout = QtWidgets.QVBoxLayout(dialog)

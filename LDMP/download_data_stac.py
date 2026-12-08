@@ -17,11 +17,11 @@ from qgis.core import QgsNetworkAccessManager
 from qgis.PyQt import QtCore, QtNetwork, QtWidgets
 
 from . import stac_conf
+from .constants import UNBL_API_URL
 from .jobs.manager import job_manager
 from .logger import log
 
 GEOTIFF_TYPE = "image/tiff; application=geotiff"
-VSIAZ_PREFIX = "/vsiaz/"
 
 try:
     _NO_ERROR = QtNetwork.QNetworkReply.NetworkError.NoError  # PyQt6
@@ -43,17 +43,10 @@ def _stac_dataset_item(category, collection_id, stac):
         "Source": collection_id,
         "Citation": stac.get("Citation", ""),
         "stac_collection": collection_id,
-        "stac_items_url": f"{stac['collection_url'].rstrip('/')}/items",
+        "stac_items_url": f"{UNBL_API_URL.rstrip('/')}/collections/{collection_id}/items",
         "stac_style": stac["style"],
         "stac_asset_styles": stac.get("asset_styles", {}),
-        "stac_storage_domain": stac.get("storage_domain"),
     }
-
-
-def _public_href(href, storage_domain):
-    if storage_domain and href.startswith(VSIAZ_PREFIX):
-        return f"{storage_domain.rstrip('/')}/{href[len(VSIAZ_PREFIX) :]}"
-    return href
 
 
 def _set_stac_assets(dataset, items):
@@ -63,10 +56,7 @@ def _set_stac_assets(dataset, items):
         for key, asset in feature["assets"].items()
         if asset.get("type") == GEOTIFF_TYPE
     }
-    dataset["assets"] = {
-        key: _public_href(asset["href"], dataset["stac_storage_domain"])
-        for key, asset in assets.items()
-    }
+    dataset["assets"] = {key: asset["href"] for key, asset in assets.items()}
     dataset["asset_titles"] = {
         key: asset.get("title", key) for key, asset in assets.items()
     }

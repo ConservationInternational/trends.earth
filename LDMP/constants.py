@@ -2,6 +2,8 @@
 DEFAULT_API_URL = "https://api.trends.earth"
 # Deprecated: Use get_api_url() instead for configurable API URL support
 API_URL = DEFAULT_API_URL
+# UNBL STAC API, reached through unbl-proxy which adds the API key
+UNBL_API_URL = "http://localhost:8000"
 # Default timeout for API requests in seconds. This was increased from 30s
 # to accommodate slower endpoints like execution listing which perform
 # database joins. Previously blocking methods used a 10-minute network-level

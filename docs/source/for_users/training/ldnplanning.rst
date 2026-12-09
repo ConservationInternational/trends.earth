@@ -107,8 +107,7 @@ These analyses can be run independently of the optimized plan.
   combination becomes a land type. Run the task to save a reusable layer for
   the scenario breakdown or LDN counterbalancing assessment. The report in
   the dataset folder lists the area of each land type. Plan reports use
-  these land type names when saved land types are selected as the setup
-  breakdown.
+  these land type names when land types are selected in the setup.
 
   To name the classes of an input raster, save a class key next to it with
   the same file name and a ``.csv`` or ``.txt`` extension (for example
@@ -151,8 +150,10 @@ Build and run an optimized plan
    indicator, choose a separate earlier baseline; for a status input, choose
    its matching three-class baseline indicator. The panel checks period
    metadata and recorded input checksums. Set the years for the BAU rate and
-   target year. Choose saved land types, land cover, or no breakdown, and
-   optional jurisdictions. Jurisdiction polygons define regional goals and
+   target year. Results are broken down by the selected land types. Without
+   land types, you can choose a land-cover dataset for the breakdown, or
+   leave it unset for no breakdown. Choose optional jurisdictions.
+   Jurisdiction polygons define regional goals and
    reporting boundaries. The optimizer generates the planning units.
 2. In **Interventions and goals**, review the default Avoid, Reduce, and
    Reverse interventions. The tables show compact summaries, with map, pencil
@@ -268,10 +269,11 @@ Build and run an optimized plan
    keeping each within the **Objective tolerance** (default 0.1%) of its best.
    Set value-layer resolution in each layer's **Value classes** control;
    pixels within a class are still chosen using their own values. The
-   advanced **Cost/risk classes** setting (default 32) affects only cost and
-   risk rasters. The automatic planning-unit target is about 500,000 cells. Grid
+   advanced **Risk classes** setting (default 32) affects only the loss-risk
+   raster; each intervention's optional cost raster has its own **Cost
+   classes**. The automatic planning-unit target is about 500,000 cells. Grid
    units are split at goal and jurisdiction boundaries and where ARR, land
-   type, value class, risk, or cost changes. This preserves useful local
+   type, value class, or risk class changes. This preserves useful local
    choices without creating a solver variable for every raster pixel.
 
    **Maximum planning strata** (default 2,000,000) is a separate resource
@@ -282,17 +284,14 @@ Build and run an optimized plan
    Identifying strata also needs memory; a run can exhaust available memory
    before reaching the guard.
 
-   In advanced **Compactness** settings, **Standard** (the default) chooses
-   the most compact plan among plans with the same optimization-stage values.
-   **Allow bounded trade-off** lets each stage deteriorate by up to the
-   specified percentage (5% by default) before minimizing boundary. Depending
-   on the run objective, this may allow more target shortfall, more cost, or
-   less benefit; budgets and hard limits such as at-most targets remain in
-   force. **Off** skips compactness optimization. Compactness reduces patch
-   boundary. Use additional connectivity analysis to assess connections and
-   identify corridors. Maximizing a connectivity-importance value layer
-   prioritizes higher-valued locations; assess connections between selected
-   patches separately.
+   In **Compactness (advanced)**, leave **Standard (no trade-off)** selected
+   to look for more compact patches without worsening the main optimization
+   results, or choose **Off** for a quicker trial run. Use **Allow bounded
+   trade-off** only if you are willing to give up some performance on the
+   planning objectives for shorter patch boundaries. See
+   :ref:`the compactness settings <ldn_planning_compactness>` for the
+   trade-off, time limit, and optimality gap controls. Compactness is not a
+   measure of connectivity; assess connections between patches separately.
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
    the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include

@@ -45,7 +45,6 @@
       "max_run_seconds": 600,
       "threads": 0,
       "compactness": "off",
-      "cost_raster_path": null,
       "risk_raster_path": null
     },
     "inputs": {

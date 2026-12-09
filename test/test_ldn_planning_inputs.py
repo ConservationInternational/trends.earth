@@ -741,7 +741,7 @@ class PlanningPanelTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "scenario.tif"
-            self._make_multiband(path, [[[20, -32768]]])
+            self._make_multiband(path, [[[20, -32768, -1, 0]]])
             band = JobBand(
                 name="LDN Planning - Scenario P(restoration)",
                 no_data_value=-32768,
@@ -758,10 +758,21 @@ class PlanningPanelTests(unittest.TestCase):
                     in_process_alg=True,
                 )
             )
-            block = layer.renderer().block(1, layer.extent(), 2, 1)
+            block = layer.renderer().block(1, layer.extent(), 4, 1)
             self.assertEqual(QColor.fromRgba(block.color(0, 0)).name(), "#c7e9c0")
             nodata = QColor.fromRgba(block.color(0, 1))
             self.assertEqual((nodata.name(), nodata.alpha()), ("#000000", 255))
+            # Other ARR classes render as "not eligible", distinct from no data.
+            self.assertEqual(QColor.fromRgba(block.color(0, 2)).name(), "#bdbdbd")
+            self.assertEqual(QColor.fromRgba(block.color(0, 3)).name(), "#edf8e9")
+            labels = [
+                item.label
+                for item in layer.renderer()
+                .shader()
+                .rasterShaderFunction()
+                .colorRampItemList()
+            ]
+            self.assertIn("Not eligible (other ARR class)", labels)
 
     def test_default_and_dataset_loaders_render_scenario_from_owning_raster(self):
         from te_schemas.results import (

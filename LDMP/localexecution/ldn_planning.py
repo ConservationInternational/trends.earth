@@ -325,9 +325,19 @@ def compute_plan_local(
         "jurisdictions_path",
         "admin_jurisdictions_path",
         "risk_raster_path",
-        "cost_raster_path",
     )
     input_paths = {key: params[key] for key in input_keys if params.get(key)}
+    intervention_cost_paths = {
+        row["id"]: row["cost_raster_path"]
+        for row in params.get("interventions", [])
+        if row.get("cost_raster_path")
+    }
+    input_paths.update(
+        {
+            f"intervention_cost_{intervention_id}": path
+            for intervention_id, path in intervention_cost_paths.items()
+        }
+    )
     input_paths.update(
         {
             f"region_source_{index}": path
@@ -449,14 +459,14 @@ def compute_plan_local(
         if risk_nodata is not None:
             risk_values[risk_values == risk_nodata] = np.nan
     settings = params.get("optimization_settings") or {}
-    cost_path = settings.get("cost_raster_path")
-    cost_multipliers = None
-    if cost_path:
+    intervention_costs = {}
+    for intervention_id, cost_path in intervention_cost_paths.items():
         _cost_ds, cost_band = _aligned_band(cost_path, 1, arr_ds)
-        cost_multipliers = cost_band.ReadAsArray().astype(np.float64)
+        costs = cost_band.ReadAsArray().astype(np.float64)
         cost_nodata = cost_band.GetNoDataValue()
         if cost_nodata is not None:
-            cost_multipliers[cost_multipliers == cost_nodata] = np.nan
+            costs[costs == cost_nodata] = np.nan
+        intervention_costs[intervention_id] = costs
 
     if aoi is not None:
         computed_aoi_checksum = area_checksum(aoi.get_geojson())
@@ -481,7 +491,7 @@ def compute_plan_local(
         exclusion_mask=exclusion_mask,
         region_masks=region_masks,
         risk_values=risk_values,
-        cost_multipliers=cost_multipliers,
+        intervention_costs=intervention_costs,
         interventions=params.get("interventions", []),
         goals=params.get("goals", []),
         settings=settings,

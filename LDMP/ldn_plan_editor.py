@@ -556,6 +556,41 @@ class PlanRowDialog(QtWidgets.QDialog):
             form.addRow(self.tr("Effectiveness"), self.effectiveness)
             self.cost = self._spin(record.get("relative_cost_per_km2", 1.0))
             form.addRow(self.tr("Relative cost/km²"), self.cost)
+            self.cost_raster = QtWidgets.QLineEdit(record.get("cost_raster_path") or "")
+            self.cost_raster.setPlaceholderText(self.tr("None (cost multiplier of 1)"))
+            self.cost_raster.setToolTip(
+                self.tr(
+                    "Optional raster of per-pixel multipliers of the relative cost "
+                    "for this intervention. Pixels where it has no data cannot "
+                    "receive this intervention."
+                )
+            )
+            cost_browse = QtWidgets.QPushButton(self.tr("Browse..."))
+            cost_browse.clicked.connect(
+                lambda: editor._browse_raster(self.cost_raster, self)
+            )
+            cost_row = QtWidgets.QHBoxLayout()
+            cost_row.setContentsMargins(0, 0, 0, 0)
+            cost_row.addWidget(self.cost_raster)
+            cost_row.addWidget(cost_browse)
+            cost_widget = QtWidgets.QWidget()
+            cost_widget.setLayout(cost_row)
+            form.addRow(self.tr("Cost raster"), cost_widget)
+            self.cost_classes = QtWidgets.QSpinBox()
+            self.cost_classes.setRange(2, 1024)
+            self.cost_classes.setValue(int(record.get("cost_classes") or 32))
+            self.cost_classes.setToolTip(
+                self.tr(
+                    "Number of quantile classes the optimizer uses to tell cheaper "
+                    "from more expensive areas for this intervention. Costs are "
+                    "averaged within planning strata, so more classes enlarge the "
+                    "model but never add strata."
+                )
+            )
+            self.cost_classes_label = QtWidgets.QLabel(self.tr("Cost classes"))
+            form.addRow(self.cost_classes_label, self.cost_classes)
+            self.cost_raster.textChanged.connect(self._update_cost_classes)
+            self._update_cost_classes()
             self.land_cover_transition = QtWidgets.QComboBox()
             self.land_cover_transition.addItem(self.tr("No assumed transition"), None)
             available_classes = editor._land_cover_classes.get(
@@ -713,6 +748,11 @@ class PlanRowDialog(QtWidgets.QDialog):
             self._editor._scope_summary(self._scope, self._regions)
         )
 
+    def _update_cost_classes(self, *_args):
+        has_raster = bool(self.cost_raster.text().strip())
+        self.cost_classes.setEnabled(has_raster)
+        self.cost_classes_label.setEnabled(has_raster)
+
     def _update_measure(self, *_args):
         if self.unit.count():
             self._unit_selected = self.unit.currentData()
@@ -796,6 +836,8 @@ class PlanRowDialog(QtWidgets.QDialog):
                 arr_classes=self.arr_classes.checked_data(),
                 effectiveness=self.effectiveness.value() / 100.0,
                 relative_cost_per_km2=self.cost.value(),
+                cost_raster_path=self.cost_raster.text().strip() or None,
+                cost_classes=self.cost_classes.value(),
             )
             responses = copy.deepcopy(record.get("outcome_responses") or {})
             for outcome_id, _label, unit in _OUTCOME_RESPONSE_FIELDS:
@@ -1035,16 +1077,16 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.time_limit.setRange(1, 3600)
         self.time_limit.setValue(600)
         form.addRow(self.tr("Maximum run time (seconds)"), self.time_limit)
-        self.cost_risk_bins = QtWidgets.QSpinBox()
-        self.cost_risk_bins.setRange(2, 1024)
-        self.cost_risk_bins.setToolTip(
+        self.risk_bins = QtWidgets.QSpinBox()
+        self.risk_bins.setRange(2, 1024)
+        self.risk_bins.setToolTip(
             self.tr(
-                "Number of quantile classes used separately for cost and risk "
-                "rasters. Value-layer class counts are set in each value layer's "
-                "editor and are not affected by this setting."
+                "Number of quantile classes used for the loss-risk raster. "
+                "Value-layer and cost class counts are set in each value layer's "
+                "and intervention's editor and are not affected by this setting."
             )
         )
-        form.addRow(self.tr("Cost/risk classes"), self.cost_risk_bins)
+        form.addRow(self.tr("Risk classes"), self.risk_bins)
         self.max_strata = QtWidgets.QSpinBox()
         self.max_strata.setRange(1, 2_147_483_647)
         self.max_strata.setGroupSeparatorShown(True)
@@ -1057,15 +1099,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
         )
         form.addRow(self.tr("Maximum planning strata"), self.max_strata)
-        self.cost_path = QtWidgets.QLineEdit()
-        cost_browse = QtWidgets.QPushButton(self.tr("Browse..."))
-        cost_browse.clicked.connect(lambda: self._browse_raster(self.cost_path))
-        cost_row = QtWidgets.QHBoxLayout()
-        cost_row.addWidget(self.cost_path)
-        cost_row.addWidget(cost_browse)
-        cost_widget = QtWidgets.QWidget()
-        cost_widget.setLayout(cost_row)
-        form.addRow(self.tr("Optional cost raster"), cost_widget)
         self.risk_path = QtWidgets.QLineEdit()
         risk_browse = QtWidgets.QPushButton(self.tr("Browse..."))
         risk_browse.clicked.connect(lambda: self._browse_raster(self.risk_path))
@@ -1142,9 +1175,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.tolerance,
             self.backend,
             self.time_limit,
-            self.cost_risk_bins,
+            self.risk_bins,
             self.max_strata,
-            self.cost_path,
             self.risk_path,
             self.compactness,
             self.compactness_slack,
@@ -1932,9 +1964,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self._render_tables()
         self.changed.emit()
 
-    def _browse_raster(self, line_edit):
+    def _browse_raster(self, line_edit, parent=None):
         path, _filter = QtWidgets.QFileDialog.getOpenFileName(
-            self, self.tr("Select raster"), "", self.tr("Raster files (*.tif *.tiff)")
+            parent or self,
+            self.tr("Select raster"),
+            "",
+            self.tr("Raster files (*.tif *.tiff)"),
         )
         if path:
             line_edit.setText(path)
@@ -1965,6 +2000,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
 
     def restore(self, setup):
         self._regions = copy.deepcopy(setup.get("regions") or {})
+        settings = setup.get("optimization_settings") or {}
+        # Plans saved before cost rasters moved to interventions applied one
+        # shared raster to every intervention; keep that meaning.
+        legacy_cost_path = settings.get("cost_raster_path")
         self._intervention_rows = [
             {
                 **self._record_scope(row),
@@ -1975,6 +2014,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
             }
             for row in setup.get("interventions", _DEFAULT_INTERVENTIONS)
         ]
+        if legacy_cost_path:
+            legacy_classes = int(settings.get("cost_risk_bins") or 32)
+            for row in self._intervention_rows:
+                if not row.get("cost_raster_path"):
+                    row["cost_raster_path"] = legacy_cost_path
+                    row["cost_classes"] = legacy_classes
         self._goal_rows = [
             {
                 **self._record_scope(row),
@@ -2003,7 +2048,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.scope_land_cover_combo.setCurrentIndex(
             max(0, self.scope_land_cover_combo.findData(selected_cover))
         )
-        settings = setup.get("optimization_settings") or {}
         self.objective.setCurrentIndex(
             max(0, self.objective.findData(settings.get("objective", "min_cost")))
         )
@@ -2019,7 +2063,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.tolerance.setValue(
             100.0 * float(settings.get("objective_tolerance", 0.001))
         )
-        self.cost_risk_bins.setValue(int(settings.get("cost_risk_bins", 32)))
+        self.risk_bins.setValue(
+            int(settings.get("risk_bins", settings.get("cost_risk_bins", 32)))
+        )
         self.max_strata.setValue(int(settings.get("max_strata", 2_000_000)))
         self.backend.setCurrentIndex(
             max(0, self.backend.findData(settings.get("solver_backend", "scipy")))
@@ -2027,7 +2073,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.time_limit.setValue(int(settings.get("max_run_seconds", 600)))
         # Keep settings that have no widget (e.g. candidate limit) when saving.
         self._settings = copy.deepcopy(settings)
-        self._settings.pop("value_bins", None)
+        for key in ("value_bins", "cost_risk_bins", "cost_raster_path"):
+            self._settings.pop(key, None)
         self.compactness.setCurrentIndex(
             max(0, self.compactness.findData(settings.get("compactness", "standard")))
         )
@@ -2041,7 +2088,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             100.0 * float(settings.get("compactness_mip_gap", 0.02))
         )
         self._update_compactness_widgets()
-        self.cost_path.setText(settings.get("cost_raster_path") or "")
         self.risk_path.setText(settings.get("risk_raster_path") or "")
         self._render_tables()
 
@@ -2067,6 +2113,15 @@ class LDNPlanEditor(QtWidgets.QWidget):
             ):
                 raise ValueError(
                     self.tr("Intervention classes, effectiveness, or cost are invalid.")
+                )
+            cost_classes = record.get("cost_classes", 32)
+            if (
+                isinstance(cost_classes, bool)
+                or not isinstance(cost_classes, int)
+                or not 2 <= cost_classes <= 1024
+            ):
+                raise ValueError(
+                    self.tr("Intervention cost classes must be between 2 and 1024.")
                 )
             transition_to = record.get("land_cover_transition_to")
             if transition_to is not None:
@@ -2261,13 +2316,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "budget": self.budget.value() if uses_budget else None,
                 "objective_combination": self.combination.currentData(),
                 "objective_tolerance": self.tolerance.value() / 100.0,
-                "cost_risk_bins": self.cost_risk_bins.value(),
+                "risk_bins": self.risk_bins.value(),
                 "max_strata": self.max_strata.value(),
                 "planning_unit_target_cells": 500_000,
                 "solver_backend": self.backend.currentData(),
                 "max_run_seconds": self.time_limit.value(),
                 "threads": 0,
-                "cost_raster_path": self.cost_path.text().strip() or None,
                 "risk_raster_path": self.risk_path.text().strip() or None,
                 "compactness": self.compactness.currentData(),
                 "compactness_slack_percent": self.compactness_slack.value(),

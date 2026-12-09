@@ -999,15 +999,26 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 panel._inputs()["context"]["breakdown"] = stale_breakdown
                 panel.refresh()
                 self.assertEqual(panel._inputs()["context"]["breakdown"], "saved")
-                self.assertEqual(panel.breakdown_combo.currentData(), "saved")
+                self.assertTrue(panel.land_cover_combo.isHidden())
                 self.assertEqual(set(editor._land_types.values()), expected)
 
-            panel.breakdown_combo.setCurrentIndex(
-                panel.breakdown_combo.findData("none")
-            )
+            panel.combos["land_types"].setCurrentIndex(0)
             self.assertNotIn("land_types", panel._inputs()["selections"])
-            self.assertIsNone(panel.combos["land_types"].currentData())
+            self.assertEqual(panel._inputs()["context"]["breakdown"], "none")
+            self.assertFalse(panel.land_cover_combo.isHidden())
             self.assertEqual(editor._land_types, {})
+
+            band = Mock(band_index=1)
+            band.job.id = uuid.uuid4()
+            panel._land_cover_bands["cover:1"] = band
+            panel.land_cover_combo.addItem("Land cover", "cover:1")
+            with patch.object(panel, "_land_cover_class_labels", return_value={}):
+                panel.land_cover_combo.setCurrentIndex(
+                    panel.land_cover_combo.findData("cover:1")
+                )
+                self.assertEqual(panel._inputs()["context"]["breakdown"], "land_cover")
+                panel.land_cover_combo.setCurrentIndex(0)
+            self.assertEqual(panel._inputs()["context"]["breakdown"], "none")
 
     def test_file_import_copies_polygons_with_optional_stable_ids(self):
         from qgis.core import QgsVectorLayer
@@ -1384,6 +1395,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 dialog.land_cover_transition.setCurrentIndex(
                     dialog.land_cover_transition.findData(1)
                 )
+                self.assertFalse(dialog.cost_classes.isEnabled())
+                dialog.cost_raster.setText("avoid-costs.tif")
+                self.assertTrue(dialog.cost_classes.isEnabled())
+                dialog.cost_classes.setValue(12)
 
             submit_plan_row(editor, "intervention", configure_avoid, "avoid")
             avoid = next(
@@ -1391,6 +1406,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 for row in editor.draft_values()["interventions"]
                 if row["id"] == "avoid"
             )
+            self.assertEqual(avoid["cost_raster_path"], "avoid-costs.tif")
+            self.assertEqual(avoid["cost_classes"], 12)
             self.assertEqual(avoid["land_cover_transition_to"], 1)
             self.assertEqual(
                 avoid["outcome_responses"]["productivity_gain"],
@@ -1531,7 +1548,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(draft["goals"][0]["hectares_per_unit"], 50)
             self.assertEqual(draft["optimization_settings"]["objective"], "min_cost")
             self.assertEqual(draft["optimization_settings"]["compactness"], "standard")
-            self.assertEqual(draft["optimization_settings"]["cost_risk_bins"], 32)
+            self.assertEqual(draft["optimization_settings"]["risk_bins"], 32)
             self.assertEqual(draft["optimization_settings"]["max_strata"], 2_000_000)
             self.assertEqual(
                 draft["optimization_settings"]["compactness_slack_percent"], 5.0
@@ -1548,18 +1565,29 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 compactness_mip_gap=0.05,
                 compactness_max_candidates=1000,
                 cost_risk_bins=16,
+                cost_raster_path="legacy-costs.tif",
                 max_strata=750_000,
             )
+            del draft["optimization_settings"]["risk_bins"]
             panel.scenario_editor.restore(draft)
             self.assertTrue(panel.scenario_editor.compactness_slack.isEnabled())
-            settings = panel.scenario_editor.draft_values()["optimization_settings"]
+            restored = panel.scenario_editor.draft_values()
+            settings = restored["optimization_settings"]
             self.assertEqual(settings["compactness"], "slack")
             self.assertEqual(settings["compactness_slack_percent"], 12.5)
             self.assertEqual(settings["compactness_time_limit_seconds"], 90)
             self.assertAlmostEqual(settings["compactness_mip_gap"], 0.05)
             # Settings without a widget survive editing.
             self.assertEqual(settings["compactness_max_candidates"], 1000)
-            self.assertEqual(settings["cost_risk_bins"], 16)
+            # Legacy plan-wide cost settings migrate to risk classes and to
+            # every intervention's own cost raster.
+            self.assertEqual(settings["risk_bins"], 16)
+            self.assertNotIn("cost_risk_bins", settings)
+            self.assertNotIn("cost_raster_path", settings)
+            self.assertTrue(restored["interventions"])
+            for row in restored["interventions"]:
+                self.assertEqual(row["cost_raster_path"], "legacy-costs.tif")
+                self.assertEqual(row["cost_classes"], 16)
             self.assertEqual(settings["max_strata"], 750_000)
 
             panel.scenario_editor.set_scope_choices(

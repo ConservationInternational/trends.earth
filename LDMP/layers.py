@@ -327,6 +327,7 @@ style_text_dict = {
     "ldn_plan_scenario_avoid_title": tr_layers.tr("LDN Plan - Scenario P(avoid) (%)"),
     "ldn_plan_untreated": tr_layers.tr("Untreated"),
     "ldn_planning_scenario_0": tr_layers.tr("0% (no intervention)"),
+    "ldn_scenario_not_eligible": tr_layers.tr("Not eligible (other ARR class)"),
     "ldn_planning_scenario_0_20": tr_layers.tr("0-20%"),
     "ldn_planning_scenario_20_40": tr_layers.tr("20-40%"),
     "ldn_planning_scenario_40_60": tr_layers.tr("40-60%"),

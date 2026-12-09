@@ -1605,6 +1605,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#edf8e9", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#c7e9c0", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#a1d99b", "label": "ldn_planning_scenario_20_40" },
@@ -1621,6 +1622,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#f2f0f7", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#dadaeb", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#bcbddc", "label": "ldn_planning_scenario_20_40" },
@@ -1637,6 +1639,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#eff3ff", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#c6dbef", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#9ecae1", "label": "ldn_planning_scenario_20_40" },
@@ -1690,6 +1693,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#edf8e9", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#c7e9c0", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#a1d99b", "label": "ldn_planning_scenario_20_40" },
@@ -1706,6 +1710,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#f2f0f7", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#dadaeb", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#bcbddc", "label": "ldn_planning_scenario_20_40" },
@@ -1722,6 +1727,7 @@
       "shader": "discrete",
       "items": [
         { "value": -32768, "color": "#000000", "label": "nodata" },
+        { "value": -1,     "color": "#bdbdbd", "label": "ldn_scenario_not_eligible" },
         { "value": 0,   "color": "#eff3ff", "label": "ldn_planning_scenario_0" },
         { "value": 20,  "color": "#c6dbef", "label": "ldn_planning_scenario_0_20" },
         { "value": 40,  "color": "#9ecae1", "label": "ldn_planning_scenario_20_40" },

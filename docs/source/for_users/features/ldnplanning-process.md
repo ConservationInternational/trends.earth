@@ -185,7 +185,7 @@ flowchart TD
     Values["Value layers"] --> Units
     Goal["Interventions, targets and objectives"] --> Model["Build allocation model"]
     Units --> Model
-    Cost["Relative cost / optional cost raster"] --> Model
+    Cost["Relative cost / optional per-intervention cost rasters"] --> Model
     Model --> Solve["Solve with open-source HiGHS"]
     Solve --> Allocation["Allocate whole raster pixels"]
     Allocation --> BAU["Evaluate allocation against BAU"]
@@ -194,7 +194,7 @@ flowchart TD
 
 Planning units are automatically derived from the raster grid with a target of
 about 500,000 cells. Blocks are split at goal and jurisdiction boundaries and
-where ARR class, land type, value class, risk, or cost differs. Value classes
+where ARR class, land type, value class, or risk class differs. Value classes
 are quantile classes of each used value layer. Set **Value classes** in each
 value-layer editor (default 32 each); adding layers never reduces these
 counts. The model uses each class's exact value total, and the
@@ -209,8 +209,16 @@ the theoretical product of class counts. Exceeding it stops the run before
 stratum summaries and model construction, with instructions to reduce
 resolution or explicitly raise the limit; it never coarsens layers automatically.
 It is not a memory guarantee because identifying strata also needs raster
-arrays. **Cost/risk classes** independently controls cost and risk raster
-binning (default 32), without changing value-layer resolution.
+arrays. **Risk classes** independently controls loss-risk raster binning
+(default 32), without changing value-layer resolution.
+
+Each intervention may have its own cost raster of per-pixel multipliers of its
+relative cost. Cost rasters do not split strata (except where an intervention's
+raster has no data, which makes those pixels ineligible for that intervention
+only). Each stratum stores the area-weighted mean multiplier per intervention,
+and the model groups strata by quantile classes of those means, set by the
+intervention's **Cost classes** (default 32). The model therefore sees cost
+differences between grid cells, while the number of strata is unchanged.
 
 ### Compactness and connectivity
 

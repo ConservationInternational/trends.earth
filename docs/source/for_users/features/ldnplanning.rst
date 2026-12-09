@@ -129,7 +129,7 @@ classifications with less than 99% setup-area coverage.
 
 Planning units are derived automatically from the raster grid, targeting about
 500,000 cells overall. Grid blocks are split at goal-region and jurisdiction
-boundaries and wherever ARR class, land type, value class, risk, or cost
+boundaries and wherever ARR class, land type, value class, or risk class
 differs. Set **Value classes** in each value-layer editor (default 32 per
 layer). These are quantile classes; each layer keeps its own count even when
 other layers are added. Fewer classes may be populated when values repeat.
@@ -142,8 +142,8 @@ run if the actual number of strata is too large; it never silently reduces
 class counts. Reduce class counts, use a coarser planning grid, or explicitly
 raise the guard if sufficient memory is available. The limit is checked
 before stratum summaries and model construction, not before all raster
-processing, so it is not a memory guarantee. **Cost/risk classes** (default
-32) controls cost and risk rasters separately from value layers.
+processing, so it is not a memory guarantee. **Risk classes** (default 32)
+controls the bounded loss-risk raster separately from value layers.
 
 A goal with **At least** or **At most** is a *target* with an amount, in ha,
 km², % of eligible area, % of selected area, or a custom unit for area, and in
@@ -178,16 +178,54 @@ importance. **In goal order** optimizes objectives in the order of the goal
 table, keeping each within the **Objective tolerance** (default 0.1%) of its
 best before the next is considered.
 
-The default cost is relative cost per km², with an optional cost raster for
-spatial differences.
+The default cost is relative cost per km². Each intervention can also have its
+own optional **Cost raster** of per-pixel multipliers, set in the intervention
+editor, so the cost of treating a pixel is the relative cost times that
+intervention's raster value (1 without a raster). Pixels where the raster has
+no data cannot receive that intervention; other interventions are unaffected.
+Costs are averaged within planning strata rather than splitting them. The
+optimizer then distinguishes cheaper from more expensive strata using the
+intervention's **Cost classes** (default 32 quantile classes of the stratum
+averages). More classes enlarge the model but never add strata. Plans saved
+with the former plan-wide cost raster apply it to every intervention that has
+no raster of its own.
 
-Compactness is an advanced run setting. **Standard** (the default) minimizes
-the boundary of treated patches only among plans with the same target
-shortfall, cost, and objective values. **Allow bounded trade-off** lets each
-optimization stage deteriorate by up to a specified percentage (5% by default)
-to reduce boundary: depending on the objective, this may allow more target
-shortfall, more cost, or less benefit. Budgets and hard limits such as at-most
-targets remain in force. **Off** skips compactness optimization.
+.. _ldn_planning_compactness:
+
+In **Compactness (advanced)**, choose whether the optimizer should look for a
+shorter boundary around treated patches after solving the main planning
+objectives. A shorter boundary tends to favor more compact patches.
+
+* **Off** skips this extra step. Use it when patch shape is not a priority or
+  for a quicker trial run.
+* **Standard (no trade-off)** (default) looks for a shorter boundary without
+  worsening the attained target shortfall, cost, or objective values beyond
+  numerical tolerance.
+* **Allow bounded trade-off** gives the optimizer more freedom to shorten the
+  boundary. Depending on the run objective, it can accept more target
+  shortfall, higher cost, or less benefit. The budget and other hard
+  constraints, such as at-most targets, still apply.
+
+**Maximum stage trade-off** is enabled only with **Allow bounded trade-off**
+(default 5%). The percentage applies separately to each stage's attained
+value, not to the budget or the patch boundary. For example, with 15% and an
+attained cost of 100 units, compactness may raise cost to at most 115 units,
+or less if the budget is lower. A stage whose attained value is zero gets no
+extra allowance.
+
+**Compactness time limit (seconds)** and **Optimality gap** apply in both
+compactness modes, but not when compactness is **Off**:
+
+* **Compactness time limit (seconds)** (default 180) caps the time available
+  for the compactness search. If less time remains within the overall run
+  limit, the search uses that shorter limit. It can stop before reaching
+  the requested gap and still return an allocation.
+* **Optimality gap** (default 2%) is a stopping tolerance for the boundary
+  objective. The solver can stop when the relative gap between the best
+  boundary value it has found and its bound on the best possible value in
+  the compactness model is at or below this percentage. A smaller gap can
+  take longer. This setting does not allow any additional deterioration in
+  cost, shortfall, or benefit.
 
 Compactness is not connectivity. It reduces the boundary of the treated area,
 but does not test whether selected areas connect functionally, identify
@@ -231,7 +269,10 @@ effectiveness assumptions, not observed gains.
 The **Intervention** layer identifies the action allocated to each pixel. The
 scenario layers **P(reverse)**, **P(reduce)**, and **P(avoid)** show the assumed
 effectiveness (0-100%) of allocated actions in each ARR class. Untreated pixels
-in that class have value 0; other ARR classes and missing inputs are no data.
+in that class have value 0. Pixels in another ARR class are labelled **Not
+eligible (other ARR class)** (value -1), while areas outside the area of
+interest or with missing inputs are no data. Plans run before this labelling
+was added show ineligible pixels as no data; re-run the plan to separate them.
 For example, a Reverse action with 60% effectiveness appears in both the
 Intervention layer and **P(reverse)**, with value 60 in the latter. These
 probability layers are stored separately from the allocation layers, but are

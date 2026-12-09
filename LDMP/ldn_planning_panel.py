@@ -53,7 +53,6 @@ def new_setup(area=None):
             "solver_backend": "scipy",
             "max_run_seconds": 600,
             "threads": 0,
-            "cost_raster_path": None,
             "risk_raster_path": None,
         },
         "task_name": "New setup",
@@ -374,23 +373,23 @@ class PlanningPanel(QtWidgets.QWidget):
             spin.valueChanged.connect(
                 lambda _value, year_key=key: self._context_changed(year_key)
             )
-        self.breakdown_combo = QtWidgets.QComboBox()
-        for label, value in (
-            (self.tr("No land-type breakdown"), "none"),
-            (self.tr("Saved land types"), "saved"),
-            (self.tr("Land cover"), "land_cover"),
-        ):
-            self.breakdown_combo.addItem(label, value)
         breakdown_layout = QtWidgets.QFormLayout()
         breakdown_layout.setRowWrapPolicy(
             QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows
         )
         input_context_layout.addLayout(breakdown_layout)
-        breakdown_layout.addRow(self.tr("Land-type breakdown"), self.breakdown_combo)
-        self.breakdown_combo.currentIndexChanged.connect(self._context_changed)
+        # Selected land types always define the breakdown, so land cover is
+        # only offered as a breakdown when no land types are selected.
         self.land_cover_combo = QtWidgets.QComboBox()
+        self.land_cover_combo.setToolTip(
+            self.tr(
+                "Land cover dataset used to break down results when no land "
+                "types are selected."
+            )
+        )
         self._land_cover_bands = {}
-        breakdown_layout.addRow(self.tr("Land cover dataset"), self.land_cover_combo)
+        self.land_cover_label = QtWidgets.QLabel(self.tr("Land-cover breakdown"))
+        breakdown_layout.addRow(self.land_cover_label, self.land_cover_combo)
         self.land_cover_combo.currentIndexChanged.connect(
             lambda: self._band_changed(
                 "land_cover", self.land_cover_combo, self._land_cover_bands
@@ -644,18 +643,7 @@ class PlanningPanel(QtWidgets.QWidget):
             self._select_recorded_baseline(inputs)
             self._sync_baseline_years(inputs, reset=True)
         if key == "land_types":
-            if job_id:
-                inputs["context"]["breakdown"] = "saved"
-            elif inputs["context"]["breakdown"] == "saved":
-                inputs["context"]["breakdown"] = "none"
-            blocked = self.breakdown_combo.blockSignals(True)
-            self.breakdown_combo.setCurrentIndex(
-                self.breakdown_combo.findData(inputs["context"]["breakdown"])
-            )
-            self.breakdown_combo.blockSignals(blocked)
-            self.land_cover_combo.setEnabled(
-                inputs["context"]["breakdown"] == "land_cover"
-            )
+            self._sync_breakdown(inputs)
         self._save()
         if key == "land_types":
             self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
@@ -834,10 +822,31 @@ class PlanningPanel(QtWidgets.QWidget):
                 "band_index": band.band_index,
                 "area_sha256": inputs["area"].get("sha256"),
             }
+        if key == "land_cover":
+            self._sync_breakdown(inputs)
         self._save()
         if key == "land_cover":
             self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
         self._update_status()
+
+    def _sync_breakdown(self, inputs):
+        """Derive the breakdown from the selected land types or land cover."""
+        selections = inputs["selections"]
+        if selections.get("land_types"):
+            breakdown = "saved"
+        elif selections.get("land_cover"):
+            breakdown = "land_cover"
+        else:
+            breakdown = "none"
+        changed = inputs["context"]["breakdown"] != breakdown
+        inputs["context"]["breakdown"] = breakdown
+        self._update_breakdown_controls(breakdown)
+        return changed
+
+    def _update_breakdown_controls(self, breakdown):
+        visible = breakdown != "saved"
+        self.land_cover_label.setVisible(visible)
+        self.land_cover_combo.setVisible(visible)
 
     def _selected_baseline(self):
         from .calculate_ldn_planning import _status_type
@@ -864,6 +873,8 @@ class PlanningPanel(QtWidgets.QWidget):
         combo.addItem(
             self.tr("Use the classification input")
             if key == "baseline"
+            else self.tr("No land-cover breakdown")
+            if key == "land_cover"
             else self.tr("Not selected"),
             None,
         )
@@ -1365,10 +1376,7 @@ class PlanningPanel(QtWidgets.QWidget):
             return
         context = inputs["context"]
         self._set_year_controls(self._baseline_year_range(), context)
-        self.breakdown_combo.setCurrentIndex(
-            self.breakdown_combo.findData(context["breakdown"])
-        )
-        self.land_cover_combo.setEnabled(context["breakdown"] == "land_cover")
+        self._update_breakdown_controls(context["breakdown"])
         self.jurisdictions_combo.setCurrentIndex(
             self.jurisdictions_combo.findData(context["jurisdictions"])
         )
@@ -1652,7 +1660,6 @@ class PlanningPanel(QtWidgets.QWidget):
                     key: spin.value() if spin.value() != 1979 else None
                     for key, spin in self.years.items()
                 },
-                "breakdown": self.breakdown_combo.currentData(),
                 "jurisdictions": self.jurisdictions_combo.currentData(),
             }
         )
@@ -1683,18 +1690,7 @@ class PlanningPanel(QtWidgets.QWidget):
         elif self._selected_baseline() is not None and target is None:
             context["target_year"] = 2030
         self._set_year_controls(supported_years, context)
-        self.land_cover_combo.setEnabled(
-            self.breakdown_combo.currentData() == "land_cover"
-        )
-        if context["breakdown"] != "saved" and inputs["selections"].pop(
-            "land_types", None
-        ):
-            combo = self.combos["land_types"]
-            blocked = combo.blockSignals(True)
-            combo.setCurrentIndex(0)
-            combo.blockSignals(blocked)
         self._save()
-        self.scenario_editor.set_land_types(self._scope_land_type_options(inputs))
         self._update_status()
 
     def _export_setup(self):
@@ -1965,7 +1961,8 @@ class PlanningPanel(QtWidgets.QWidget):
             if land is None or self._lineage_states.get("land_types") == "stale":
                 raise ValueError(
                     self.tr(
-                        "Choose matching saved land types or explicitly choose no breakdown."
+                        "Choose matching saved land types or clear the land "
+                        "types selection."
                     )
                 )
             path, result = job_raster_path(land)
@@ -2149,9 +2146,6 @@ class PlanningPanel(QtWidgets.QWidget):
         params["risk_raster_path"] = plan["optimization_settings"].get(
             "risk_raster_path"
         )
-        params["cost_raster_path"] = plan["optimization_settings"].get(
-            "cost_raster_path"
-        )
         params.update(
             {
                 "task_name": setup["task_name"],
@@ -2172,10 +2166,18 @@ class PlanningPanel(QtWidgets.QWidget):
                     "jurisdictions_path",
                     "admin_jurisdictions_path",
                     "risk_raster_path",
-                    "cost_raster_path",
                 )
                 if params.get(key)
             }
+            params["input_checksums"].update(
+                {
+                    f"intervention_cost_{row['id']}": dataset_checksums(
+                        row["cost_raster_path"]
+                    )
+                    for row in plan["interventions"]
+                    if row.get("cost_raster_path")
+                }
+            )
             params["input_checksums"].update(
                 {
                     f"region_source_{index}": dataset_checksums(path)
@@ -2277,6 +2279,15 @@ class PlanningPanel(QtWidgets.QWidget):
         self._changing = True
         try:
             inputs = self._inputs()
+            # Older setups could keep a land-cover selection while choosing no
+            # breakdown; drop it so the derived breakdown stays unchanged.
+            if (
+                inputs is not None
+                and inputs["context"]["breakdown"] != "land_cover"
+                and not inputs["selections"].get("land_types")
+                and inputs["selections"].pop("land_cover", None)
+            ):
+                self._save()
             self._jobs = {}
             self._baseline_bands = {}
             for band in baseline_bands() if inputs is not None else []:
@@ -2357,13 +2368,7 @@ class PlanningPanel(QtWidgets.QWidget):
                     )
                 if baseline_changed:
                     self._save()
-                # A selected land-types layer always defines the breakdown;
-                # repair older setups that kept "none" or "land_cover".
-                if (
-                    inputs["selections"].get("land_types")
-                    and inputs["context"]["breakdown"] != "saved"
-                ):
-                    inputs["context"]["breakdown"] = "saved"
+                if self._sync_breakdown(inputs):
                     self._save()
             self._restore_editor(inputs)
             self.input_context_group.setEnabled(inputs is not None)

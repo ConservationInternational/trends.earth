@@ -2744,21 +2744,45 @@ def _check_dataset_overlap_raster(aoi, raster_results, dataset_name=None, job=No
 
 
 def _dataset_footprint_coverage(aoi, raster_results, job=None) -> float | None:
-    """Estimate AOI coverage from raster extents, not from valid pixel values."""
+    """Estimate exact polygon AOI coverage from raster extents."""
     extents = [extent for extent in raster_results.get_extents() if extent is not None]
     if not extents and job is not None:
         _check_dataset_overlap_raster(aoi, raster_results, job=job)
         extents = [
             extent for extent in raster_results.get_extents() if extent is not None
         ]
-    fractions = []
+    extent_geometries = []
     for extent in extents:
         geometry = _extent_as_geom(extent)
         if geometry is not None:
-            fractions.append(aoi.calc_frac_overlap(geometry))
-    if not fractions:
+            extent_geometries.append(geometry)
+    if not extent_geometries:
         return None
-    return min(sum(fractions), 1.0)
+    _, aoi_wkts = aoi.meridian_split(out_type="layer", out_format="wkt")
+    aoi_geometries = [qgis.core.QgsGeometry.fromWkt(wkt) for wkt in aoi_wkts if wkt]
+    if not aoi_geometries:
+        return None
+    area = qgis.core.QgsDistanceArea()
+    wgs84 = qgis.core.QgsCoordinateReferenceSystem("EPSG:4326")
+    area.setSourceCrs(wgs84, qgis.core.QgsProject.instance().transformContext())
+    area.setEllipsoid("WGS84")
+    total_area = sum(area.measureArea(geometry) for geometry in aoi_geometries)
+    if total_area <= 0:
+        return None
+    covered_area = 0.0
+    for aoi_geometry in aoi_geometries:
+        intersections = [
+            aoi_geometry.intersection(footprint)
+            for footprint in extent_geometries
+            if aoi_geometry.intersects(footprint)
+        ]
+        intersections = [
+            geometry for geometry in intersections if not geometry.isEmpty()
+        ]
+        if intersections:
+            union = qgis.core.QgsGeometry.unaryUnion(intersections)
+            covered_area += area.measureArea(union)
+    return min(max(covered_area / total_area, 0.0), 1.0)
 
 
 def _check_dataset_overlap_vector(aoi, vector_results):

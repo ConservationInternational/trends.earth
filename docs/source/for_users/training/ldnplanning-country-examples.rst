@@ -12,7 +12,8 @@ optimizer; additional cost and risk datasets are optional.
   and setup-file loader. See :ref:`tut_ldn_planning` for the controls.
 * **Internet access**: Required for the initial data and boundary downloads.
   Optimization runs locally.
-* **Outputs**: An editable setup, allocation map, and report for each exercise.
+* **Outputs**: An editable setup, allocation map, assumed scenario land-cover
+  band where configured, and report for each exercise.
 * **Suggested sequence**: Complete common preparation once per country, then
   start with its first exercise. Allow extra time for national raster processing;
   the solver has a 600-second limit, and the full task may take longer.
@@ -21,7 +22,8 @@ optimizer; additional cost and risk datasets are optional.
    These exercises illustrate planning with simplified assumptions. National
    commitments motivate the questions, and the modeled treatment areas are
    proxies for the commitments' outcome measures. Costs, effectiveness, budgets,
-   and geographic and land-cover scopes are illustrative. Assessing progress
+   response rates, assumed land-cover transitions, and geographic and land-cover
+   scopes are illustrative. Assessing progress
    toward national commitments requires official targets, locally verified
    data, and documented outcome measurements. Default land-cover classes are
    too broad to identify dry forest, managed pasture, native grassland,
@@ -48,11 +50,13 @@ commitments include a 16.7% net improvement in Tana River. It also lists a 16%
 net productivity increase on declining forest, shrub/grassland and cropland;
 5.1 million ha of forest-cover interventions; a cropland SOC increase of
 319,626 tonnes; halting forest conversion; and rehabilitation of abandoned
-mining and quarrying areas. The exercises address SLM, forest protection, and
-budget-limited recovery. The 16% goal measures treated area, and the 9% goal
-measures effectiveness-weighted restoration area. Assessing national
-productivity and net-improvement outcomes requires additional monitoring and
-analysis.
+mining and quarrying areas. The exercises address SLM, forest protection,
+budget-limited recovery, and outcome-response modeling. Kenya 1 includes a
+productivity-index response exercise, and Kenya 3 includes a soil-carbon
+response goal. Both response rates are training assumptions. The 16% SLM goal
+measures treated area, and the 9% goal measures effectiveness-weighted
+restoration area. National productivity and net-improvement assessment requires
+country-appropriate response data, BAU-risk estimates, and monitoring.
 
 Sources were consulted on 7 December 2026. Follow the dashboards from the
 `Colombia country page <https://www.unccd.int/countries/colombia>`_ and
@@ -79,19 +83,19 @@ Trends.Earth region unchanged.
      - A minimum area at lowest cost
    * - Colombia 2
      - :download:`Silvopastoral proxy <ldn-setups/colombia-02-silvopastoral.json>`
-     - Treated versus effectiveness-weighted area
+     - Treated area and an assumed land-cover transition
    * - Colombia 3
      - :download:`Agricultural budget <ldn-setups/colombia-03-budget.json>`
      - Shortfall when the budget cannot meet every target
    * - Kenya 1
      - :download:`SLM area proxy <ldn-setups/kenya-01-productivity.json>`
-     - Percentage denominators and outcome limitations
+     - Percentage denominators and productivity-response goals
    * - Kenya 2
      - :download:`Forest protection <ldn-setups/kenya-02-forest.json>`
      - Benefit maximization under a hard area cap; optional SOC ranking
    * - Kenya 3
      - :download:`Recovery budget <ldn-setups/kenya-03-budget.json>`
-     - Recovery and prevention with different denominators
+     - Recovery, prevention, and an SOC-response goal
 
 .. _ldn_country_preparation:
 
@@ -120,9 +124,9 @@ Common preparation
 3. Use **Change region** to select that country, all regions, with
    **geoBoundaries** boundaries and no buffer, matching the package. Check
    the country outline against the raster. A changed boundary release may
-   require a matching custom outline; at least 99% footprint coverage is
-   required by several input selectors. Keep the selected country unchanged
-   while loading and preparing its setup.
+   require a matching custom outline. Input selectors check raster-footprint
+   coverage against the AOI polygon. Keep the selected country unchanged while
+   loading and preparing its setup.
 
    The Colombia package covers the mainland boundary used for its
    preparation. Offshore areas outside the raster extent, including
@@ -176,25 +180,29 @@ Common preparation
    start without exclusions or saved regions. Only the specified land-cover
    classes are eligible; water and artificial land are excluded. **Grassland**
    is a coarse pasture/rangeland proxy. Identify native grasslands and review
-   ecological suitability before considering tree planting.
+   ecological suitability before considering tree planting. Imported or drawn
+   polygon scopes can further restrict an intervention or goal to a project
+   area, administrative unit, or catchment.
 
 9. Run **Optimize and run plan**. Under **Completed runs**, open the report
-   and allocation map. Record achieved amounts, target status, total cost,
-   unspent budget, and the solver's completion status. Check that the solver
-   completed, hard targets are feasible, and eligible area is nonzero.
-   With uniform costs, many allocations can be equally good.
+   and allocation map. Record achieved amounts, target denominators, shared
+   allocation areas, total cost, unspent budget, and the solver's completion
+   status. Colombia 2 also produces an assumed scenario land-cover band.
+   Check that the solver completed, hard targets are feasible, and eligible
+   area is nonzero. With uniform costs, many allocations can be equally good.
 
-The setups contain no ARR job IDs, baseline selections, raster paths, or value
-layers. Select ARR and baseline after each import. Land-cover filters are
-preconfigured for the specified public packages. SOC value layers, if used,
-are added locally in the optional extension below because their configuration
-includes a local source path. Save your configured setup with **Save setup to
-file...** for later use on your installation.
+The setups contain no ARR job IDs, baseline selections, or local raster paths.
+Select ARR and baseline after each import. Land-cover filters are preconfigured
+for the specified public packages. Kenya 1 and Kenya 3 include illustrative
+per-hectare response assumptions that are editable on each intervention.
+Value layers such as observed SOC stocks can be added locally; their source
+paths are installation-specific. Save your configured setup with **Save setup
+to file...** for later use on your installation.
 
 All costs below use arbitrary **training cost units per km2**. Effectiveness is
-an illustrative fraction; estimating actual productivity and carbon responses
-requires additional evidence. Compactness is **Off** in these examples to
-keep the first optimization simple.
+an illustrative fraction. Response estimates and transition destinations are
+also illustrative. Compactness is **Off** in these examples to keep the first
+optimization simple.
 
 .. _ldn_colombia_conservation:
 
@@ -245,7 +253,8 @@ silvopastoral, and agrosilvopastoral intervention.
    and baseline, and check targeting land cover.
 2. Review the intervention: **Reverse** only, **Grassland** only,
    effectiveness **60%**, cost **5/km2**. Verify pasture suitability,
-   tenure, and silvopastoral design separately.
+   tenure, and silvopastoral design separately. The setup assigns the
+   **Tree-covered** class as an assumed destination for allocated pixels.
 3. Run the **At least 10,000 ha**, **Treated area** goal at lowest cost.
    Its nominal cost is **500** training units. At the assumed 60%
    effectiveness, 10,000 ha treated represents 6,000 ha of
@@ -258,8 +267,9 @@ silvopastoral, and agrosilvopastoral intervention.
    Check both amounts in the report.
 
 **Interpretation:** The second goal illustrates sensitivity to the counting
-method. Monitoring is needed to evaluate land-cover changes and successful
-establishment.
+method. The scenario land-cover band shows the configured Grassland-to-
+Tree-covered assumption on allocated pixels. Monitoring is needed to evaluate
+land-cover changes and successful establishment.
 
 **Discussion:** What evidence supports the effectiveness assumption? Which
 native grasslands should be excluded before planning silvopastoral treatment?
@@ -313,26 +323,33 @@ Kenya 1: SLM with a percentage-of-eligible-area target
 degraded land?
 
 **Policy motivation:** Kenya's 16% net productivity improvement commitment
-for declining forest, shrub/grassland, and cropland. The exercise models a
-**treatment-area proxy**; the national commitment concerns productivity change.
+for declining forest, shrub/grassland, and cropland. The setup pairs its
+treatment-area practice goal with a separate, illustrative productivity-index
+response goal.
 
 1. Load **kenya-01-productivity.json** and complete
    :ref:`ldn_country_preparation` for Kenya.
 2. Check **SLM** applies to ARR **Reduce and Reverse**, with land cover
    **Tree-covered, Grassland, and Cropland**, 60% effectiveness and
-   cost **3/km2**.
-3. Run **At least 16% of eligible area**, **Treated area**, at lowest cost.
-   Verify the denominator in the report: eligible land is limited to the
-   intervention's ARR and land-cover classes.
+   cost **3/km2**. Its assumed productivity response is **0.1 index points
+   per treated hectare by the target year**, entered on the intervention.
+3. In the outcome goal, choose **Productivity gain (index points, by target
+   year)** and set **At least 10**. At the configured response rate, 100
+   treated hectares produce 10 index points. The setup also requires **At
+   least 16% of eligible area**, counted as **Treated area**. Run at lowest
+   cost and verify both denominators and achieved values in the report.
 4. Record eligible area ``E`` in km2. The nominal treatment is ``0.16 * E``
-   and nominal cost ``3 * 0.16 * E``. Compare with achieved treatment and cost.
+   and nominal cost ``3 * 0.16 * E`` when the area target determines the
+   allocation. The outcome goal may require additional treatment; compare both
+   achieved goals and cost.
 5. In a copy, change the unit to **% of selected area** while keeping 16%.
    Compare the target amount and feasibility; the denominator now includes
    the wider selected area, including land outside the eligible classes.
 
-**Interpretation:** The 16% result measures treated land. LPD classes describe
-land condition; estimating productivity changes requires a quantitative SLM
-response model and monitoring.
+**Interpretation:** The 16% result measures treated land. The response goal
+sums the assumed index-point response over treated hectares. Its input rate and
+target are training values; interpreting the national productivity target
+requires a validated productivity-response model and monitoring.
 
 **Discussion:** How do missing data, exclusions, or changing the selected
 area affect each denominator?
@@ -399,16 +416,21 @@ restoration-area proxy and budget trade-offs.
 
 1. Load **kenya-03-budget.json** and select the Kenya inputs.
 2. Review **Reduce** (70%, cost 2/km2) and **Reverse** (60%, cost 5/km2),
-   both restricted to Tree-covered/Grassland/Cropland.
-3. Inspect the two targets:
+   both restricted to Tree-covered/Grassland/Cropland. The setup assigns
+   expected SOC gains of **0.05 t C/ha** to Reduce and **0.2 t C/ha** to
+   Reverse by the target year.
+3. Inspect the three targets:
 
    * Restoration effectiveness-weighted area equal to **9% of selected
      area**, counting only Reverse.
    * Treatment of **16% of eligible Reduce area**, counting only Reduce.
      This percentage is an illustrative prevention assumption.
+   * At least **5,000 t C** of modeled SOC gain across Reduce and Reverse.
+     The response rates and target are illustrative.
 
 4. Run **Best progress toward targets within a budget**, budget **10,000**
-   training units. Record the achieved amounts and shortfalls.
+   training units. Record the achieved area and SOC amounts, denominators, and
+   shortfalls.
    At 60% effectiveness, a 9%-of-selected-area restoration target would
    nominally require treating 15% of selected area, all of which must also
    be eligible for Reverse.
@@ -422,10 +444,28 @@ restoration-area proxy and budget trade-offs.
    corresponding outcome analysis.
 
 **Interpretation:** The restoration goal measures effectiveness-weighted
-treatment area. Calculating net gain also requires a BAU estimate of losses,
-like-for-like accounting by land type, and consideration of outcome uncertainty.
-These examples use treatment-area goals. **Net versus BAU** requires
-additional spatial risk and response assumptions.
+treatment area. The SOC goal sums each intervention's per-hectare response over
+the allocated area. The scenario report labels the response period and reports
+shared area counted toward multiple goals.
+
+Optional extension: set a net-improvement-vs-BAU goal
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+1. Prepare a risk raster with values in the range **0 to 1**, representing the
+   assumed probability of BAU loss for each pixel. Add its path in the plan's
+   **Risk layer** setting.
+2. Add a goal for both **Reduce** and **Reverse**, set its direction to
+   **At least**, and choose **Net improvement vs BAU** as the counting method.
+   Set the amount and denominator for the intended exercise. Scope the goal by
+   land type when demonstrating like-for-like accounting.
+3. Run and inspect the goal denominator, land-type scope, achieved amount, and
+   BAU-vs-scenario projection. The report separates restoration gains and
+   risk-weighted avoided losses.
+
+The risk raster and response assumptions define the modeled BAU contribution.
+The dashboard's national net-improvement percentage needs a country-specific
+baseline, denominator, risk estimate, and outcome validation before it can be
+interpreted as a national assessment.
 
 **Discussion:** What monitoring and catchment boundaries would support an
 actual LDN assessment? How does like-for-like accounting shape the roles of

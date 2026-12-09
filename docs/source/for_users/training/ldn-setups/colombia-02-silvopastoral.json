@@ -10,6 +10,7 @@
         "arr_classes": [3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 5,
+        "land_cover_transition_to": 1,
         "land_cover_classes": [2],
         "land_cover_layer_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca:45"
       }

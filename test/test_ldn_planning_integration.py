@@ -1367,6 +1367,95 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 self.assertEqual(updated["interventions"][2]["region_ids"], ["drawn"])
                 self.assertIn("drawn", updated["regions"])
 
+    def test_intervention_outcomes_and_land_cover_transitions_round_trip(self):
+        from LDMP.ldn_plan_editor import LDNPlanEditor, PlanRowDialog
+
+        with self.workflow():
+            editor = LDNPlanEditor()
+            self.addCleanup(editor.deleteLater)
+            editor._scope_cover_key = "cover"
+            editor._land_cover_classes["cover"] = {
+                1: "Tree-covered",
+                2: "Grassland",
+            }
+
+            def configure_avoid(dialog):
+                dialog.outcome_responses["productivity_gain"].setValue(0.1)
+                dialog.land_cover_transition.setCurrentIndex(
+                    dialog.land_cover_transition.findData(1)
+                )
+
+            submit_plan_row(editor, "intervention", configure_avoid, "avoid")
+            avoid = next(
+                row
+                for row in editor.draft_values()["interventions"]
+                if row["id"] == "avoid"
+            )
+            self.assertEqual(avoid["land_cover_transition_to"], 1)
+            self.assertEqual(
+                avoid["outcome_responses"]["productivity_gain"],
+                {
+                    "value_per_ha": 0.1,
+                    "unit": "index points",
+                    "period": "by target year",
+                },
+            )
+
+            goal_record = {
+                "id": "goal-test",
+                "name": "Productivity response",
+                "intervention_ids": ["avoid"],
+                "value_layer_id": None,
+                "outcome_id": None,
+                "direction": "at_least",
+                "amount": 0,
+                "unit": "km2",
+                "weight": 1.0,
+                "counting": "treated_area",
+                **editor._record_scope({}),
+            }
+            invalid_goal = PlanRowDialog(editor, "goal", goal_record)
+            invalid_goal.intervention_choices.set_options(
+                [(row["name"], row["id"]) for row in editor._intervention_rows],
+                ["avoid", "reduce"],
+            )
+            invalid_goal.measure.setCurrentIndex(
+                invalid_goal.measure.findData("outcome:productivity_gain")
+            )
+            invalid_goal.amount.setValue(10)
+            invalid_goal.buttons.button(
+                QtWidgets.QDialogButtonBox.StandardButton.Save
+            ).click()
+            self.assertEqual(
+                invalid_goal.result(), QtWidgets.QDialog.DialogCode.Rejected
+            )
+            self.assertIn("Every selected intervention", invalid_goal.error.text())
+            invalid_goal.deleteLater()
+
+            def configure_reduce(dialog):
+                dialog.outcome_responses["productivity_gain"].setValue(0.05)
+
+            submit_plan_row(editor, "intervention", configure_reduce, "reduce")
+
+            def configure_goal(dialog):
+                dialog.intervention_choices.set_options(
+                    [(row["name"], row["id"]) for row in editor._intervention_rows],
+                    ["avoid", "reduce"],
+                )
+                dialog.measure.setCurrentIndex(
+                    dialog.measure.findData("outcome:productivity_gain")
+                )
+                dialog.amount.setValue(10)
+                self.assertFalse(dialog.counting.isEnabled())
+                self.assertEqual(dialog.counting.currentData(), "treated_area")
+
+            submit_plan_row(editor, "goal", configure_goal)
+            goal = editor.draft_values()["goals"][0]
+            self.assertEqual(goal["outcome_id"], "productivity_gain")
+            self.assertEqual(goal["unit"], "outcome")
+            self.assertEqual(goal["amount"], 10)
+            self.assertEqual(goal["counting"], "treated_area")
+
     def test_summary_tables_fit_480_pixel_editor(self):
         from qgis.PyQt import QtGui
 

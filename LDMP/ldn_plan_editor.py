@@ -1,6 +1,7 @@
 """Editable interventions, goals, and optimizer settings for LDN plans."""
 
 import copy
+import math
 import uuid
 
 from qgis.core import QgsApplication
@@ -36,6 +37,19 @@ _DEFAULT_INTERVENTIONS = [
         "relative_cost_per_km2": 1.0,
     },
 ]
+
+_OUTCOME_RESPONSE_FIELDS = (
+    (
+        "soc_gain",
+        "Soil organic carbon gain by target year (t C/ha)",
+        "t C",
+    ),
+    (
+        "productivity_gain",
+        "Productivity-index gain by target year (index points/ha)",
+        "index points",
+    ),
+)
 
 
 def _fit_dialog(dialog, width, height):
@@ -542,6 +556,48 @@ class PlanRowDialog(QtWidgets.QDialog):
             form.addRow(self.tr("Effectiveness"), self.effectiveness)
             self.cost = self._spin(record.get("relative_cost_per_km2", 1.0))
             form.addRow(self.tr("Relative cost/km²"), self.cost)
+            self.land_cover_transition = QtWidgets.QComboBox()
+            self.land_cover_transition.addItem(self.tr("No assumed transition"), None)
+            available_classes = editor._land_cover_classes.get(
+                editor._scope_cover_key, {}
+            )
+            for class_code, class_name in sorted(available_classes.items()):
+                self.land_cover_transition.addItem(str(class_name), int(class_code))
+            transition_to = record.get("land_cover_transition_to")
+            if transition_to is not None:
+                index = self.land_cover_transition.findData(int(transition_to))
+                if index < 0:
+                    self.land_cover_transition.addItem(
+                        self.tr("Unavailable: %s") % transition_to,
+                        int(transition_to),
+                    )
+                    index = self.land_cover_transition.count() - 1
+                self.land_cover_transition.setCurrentIndex(index)
+            self.land_cover_transition.setToolTip(
+                self.tr(
+                    "The scenario raster assigns this class to allocated pixels. "
+                    "The transition is an assumption and does not change the "
+                    "source land-cover dataset."
+                )
+            )
+            form.addRow(
+                self.tr("Assumed destination land cover"),
+                self.land_cover_transition,
+            )
+            self.outcome_responses = {}
+            saved_responses = record.get("outcome_responses") or {}
+            for outcome_id, label, _unit in _OUTCOME_RESPONSE_FIELDS:
+                response = saved_responses.get(outcome_id) or {}
+                response_input = self._spin(response.get("value_per_ha") or 0)
+                response_input.setToolTip(
+                    self.tr(
+                        "Expected cumulative change per treated hectare by the "
+                        "plan target year. Enter zero when no response estimate "
+                        "is available."
+                    )
+                )
+                self.outcome_responses[outcome_id] = response_input
+                form.addRow(self.tr(label), response_input)
         else:
             self.intervention_choices = ChoiceTable()
             self.intervention_choices.setMaximumHeight(140)
@@ -550,14 +606,19 @@ class PlanRowDialog(QtWidgets.QDialog):
                 record.get("intervention_ids") or [],
             )
             form.addRow(self.tr("Interventions that count"), self.intervention_choices)
-            self.measure = self._combo(
-                editor._measure_options(), record.get("value_layer_id") or ""
+            selected_measure = (
+                "outcome:" + record["outcome_id"]
+                if record.get("outcome_id")
+                else "value:" + record["value_layer_id"]
+                if record.get("value_layer_id")
+                else "area"
             )
+            self.measure = self._combo(editor._measure_options(), selected_measure)
             self.measure.setToolTip(
                 self.tr(
                     "Area counts hectares treated. A value layer counts the value "
-                    "per hectare of the treated pixels, for example tonnes of soil "
-                    "organic carbon."
+                    "per hectare of treated pixels. An outcome uses the expected "
+                    "per-hectare response entered on its interventions."
                 )
             )
             form.addRow(self.tr("Measure"), self.measure)
@@ -593,6 +654,7 @@ class PlanRowDialog(QtWidgets.QDialog):
             self.counting = self._combo(
                 editor._counting_options(), record.get("counting", "treated_area")
             )
+            self._counting_selected = self.counting.currentData()
             form.addRow(self.tr("Counting method"), self.counting)
             self.conversion = self._spin(record.get("hectares_per_unit") or 0)
             self.conversion_label = QtWidgets.QLabel(
@@ -602,6 +664,7 @@ class PlanRowDialog(QtWidgets.QDialog):
             self.measure.currentIndexChanged.connect(self._update_measure)
             self.direction.currentIndexChanged.connect(self._update_measure)
             self.unit.currentIndexChanged.connect(self._update_measure)
+            self.counting.currentIndexChanged.connect(self._counting_changed)
             self._update_measure()
         scope_group = QtWidgets.QGroupBox(self.tr("Applies to"))
         scope_layout = QtWidgets.QVBoxLayout(scope_group)
@@ -653,13 +716,36 @@ class PlanRowDialog(QtWidgets.QDialog):
     def _update_measure(self, *_args):
         if self.unit.count():
             self._unit_selected = self.unit.currentData()
-        options = self._editor._unit_options(self.measure.currentData() or None)
+        measure_id = self.measure.currentData() or "area"
+        outcome_id = (
+            measure_id.removeprefix("outcome:")
+            if measure_id.startswith("outcome:")
+            else None
+        )
+        value_layer_id = (
+            measure_id.removeprefix("value:")
+            if measure_id.startswith("value:")
+            else None
+        )
+        options = self._editor._unit_options(value_layer_id, outcome_id)
         self.unit.blockSignals(True)
         self.unit.clear()
         for label, value in options:
             self.unit.addItem(label, value)
         self.unit.setCurrentIndex(max(0, self.unit.findData(self._unit_selected)))
         self.unit.blockSignals(False)
+        is_outcome = bool(outcome_id)
+        self.counting.blockSignals(True)
+        self.counting.setEnabled(not is_outcome)
+        if is_outcome:
+            self.counting.setCurrentIndex(
+                max(0, self.counting.findData("treated_area"))
+            )
+        else:
+            selected = self.counting.findData(self._counting_selected)
+            if selected >= 0:
+                self.counting.setCurrentIndex(selected)
+        self.counting.blockSignals(False)
         is_objective = self.direction.currentData() in ("maximize", "minimize")
         for widget in (self.amount, self.amount_label, self.unit, self.unit_label):
             widget.setVisible(not is_objective)
@@ -668,6 +754,10 @@ class PlanRowDialog(QtWidgets.QDialog):
         is_custom = not is_objective and self.unit.currentData() == "custom"
         self.conversion.setVisible(is_custom)
         self.conversion_label.setVisible(is_custom)
+
+    def _counting_changed(self, *_args):
+        if self.counting.isEnabled():
+            self._counting_selected = self.counting.currentData()
 
     def _edit_scope(self):
         dialog = ScopeDialog(
@@ -707,16 +797,42 @@ class PlanRowDialog(QtWidgets.QDialog):
                 effectiveness=self.effectiveness.value() / 100.0,
                 relative_cost_per_km2=self.cost.value(),
             )
+            responses = copy.deepcopy(record.get("outcome_responses") or {})
+            for outcome_id, _label, unit in _OUTCOME_RESPONSE_FIELDS:
+                value_per_ha = self.outcome_responses[outcome_id].value()
+                if value_per_ha:
+                    responses[outcome_id] = {
+                        "value_per_ha": value_per_ha,
+                        "unit": unit,
+                        "period": "by target year",
+                    }
+                else:
+                    responses.pop(outcome_id, None)
+            record["outcome_responses"] = responses
+            record["land_cover_transition_to"] = (
+                self.land_cover_transition.currentData()
+            )
         else:
-            value_layer_id = self.measure.currentData() or None
+            measure_id = self.measure.currentData()
+            value_layer_id = (
+                measure_id.removeprefix("value:")
+                if measure_id.startswith("value:")
+                else None
+            )
+            outcome_id = (
+                measure_id.removeprefix("outcome:")
+                if measure_id.startswith("outcome:")
+                else None
+            )
             is_objective = self.direction.currentData() in ("maximize", "minimize")
             record.update(
                 intervention_ids=self.intervention_choices.checked_data(),
                 value_layer_id=value_layer_id,
+                outcome_id=outcome_id,
                 direction=self.direction.currentData(),
                 amount=None if is_objective else self.amount.value(),
                 unit=(
-                    ("value" if value_layer_id else "km2")
+                    ("value" if value_layer_id else "outcome" if outcome_id else "km2")
                     if is_objective
                     else self.unit.currentData()
                 ),
@@ -1188,12 +1304,50 @@ class LDNPlanEditor(QtWidgets.QWidget):
         )
 
     def _measure_options(self):
-        return [(self.tr("Area"), "")] + [
-            (self.tr("Value: %s") % layer["name"], layer["id"])
+        options = [(self.tr("Treated area"), "area")] + [
+            (self.tr("Value: %s") % layer["name"], "value:" + layer["id"])
             for layer in self._value_layers
         ]
 
-    def _unit_options(self, value_layer_id=None):
+        response_options = {}
+        for intervention in self._intervention_rows:
+            for outcome_id, response in (
+                intervention.get("outcome_responses") or {}
+            ).items():
+                if (
+                    isinstance(response, dict)
+                    and response.get("unit")
+                    and response.get("period")
+                ):
+                    response_options.setdefault(
+                        outcome_id,
+                        (str(response["unit"]), str(response["period"])),
+                    )
+        options.extend(
+            (
+                self.tr("Outcome: %s (%s, %s)")
+                % (outcome_id.replace("_", " ").title(), unit, period),
+                "outcome:" + outcome_id,
+            )
+            for outcome_id, (unit, period) in sorted(response_options.items())
+        )
+        return options
+
+    def _unit_options(self, value_layer_id=None, outcome_id=None):
+        if outcome_id:
+            response = next(
+                (
+                    (row.get("outcome_responses") or {}).get(outcome_id)
+                    for row in self._intervention_rows
+                    if outcome_id in (row.get("outcome_responses") or {})
+                ),
+                {},
+            )
+            unit = response.get("unit") or self.tr("outcome units")
+            return [
+                (str(unit), "outcome"),
+                (self.tr("% of eligible outcome potential"), "percent_outcome"),
+            ]
         if value_layer_id:
             layer = self._value_layer(value_layer_id) or {}
             return [
@@ -1213,9 +1367,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
         counting = {value: label for label, value in self._counting_options()}
         layer_id = record.get("value_layer_id")
         layer = self._value_layer(layer_id) if layer_id else None
+        outcome_id = record.get("outcome_id")
         measure = (
             (layer or {}).get("name", self.tr("Unavailable: %s") % layer_id)
             if layer_id
+            else outcome_id.replace("_", " ").title()
+            if outcome_id
             else self.tr("area")
         )
         direction = record["direction"]
@@ -1224,13 +1381,16 @@ class LDNPlanEditor(QtWidgets.QWidget):
             if float(record.get("weight", 1.0)) != 1.0:
                 detail += " " + self.tr("(weight %g)") % float(record["weight"])
         else:
-            units = {value: label for label, value in self._unit_options(layer_id)}
+            units = {
+                value: label
+                for label, value in self._unit_options(layer_id, outcome_id)
+            }
             detail = "{} {:g} {}".format(
                 directions.get(direction, direction),
                 float(record.get("amount") or 0),
                 units.get(record["unit"], record["unit"]),
             )
-            if layer_id:
+            if layer_id or outcome_id:
                 detail += " " + self.tr("of %s") % measure
         return detail + " · " + counting.get(record["counting"], record["counting"])
 
@@ -1277,7 +1437,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         return [
             (self.tr("Treated area"), "treated_area"),
             (self.tr("Effective area"), "effective_area"),
-            (self.tr("Net vs BAU"), "net_bau"),
+            (self.tr("Net improvement vs BAU"), "net_bau"),
         ]
 
     def _summary_table(self, kind):
@@ -1824,6 +1984,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "amount": 0,
                 "unit": "km2",
                 "value_layer_id": None,
+                "outcome_id": None,
                 "weight": 1.0,
                 "counting": "treated_area",
                 "intervention_ids": [],
@@ -1907,6 +2068,50 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 raise ValueError(
                     self.tr("Intervention classes, effectiveness, or cost are invalid.")
                 )
+            transition_to = record.get("land_cover_transition_to")
+            if transition_to is not None:
+                available_classes = self._land_cover_classes.get(
+                    self._scope_cover_key, {}
+                )
+                if transition_to not in available_classes:
+                    raise ValueError(
+                        self.tr(
+                            "Choose an available destination class from the selected "
+                            "land-cover layer."
+                        )
+                    )
+                if transition_to in set(
+                    map(int, record.get("land_cover_classes") or ())
+                ):
+                    raise ValueError(
+                        self.tr(
+                            "The destination class must differ from the selected "
+                            "source land-cover classes."
+                        )
+                    )
+            for outcome_id, response in (record.get("outcome_responses") or {}).items():
+                if outcome_id not in {row[0] for row in _OUTCOME_RESPONSE_FIELDS}:
+                    raise ValueError(
+                        self.tr("Intervention outcome '%s' is unsupported.")
+                        % outcome_id
+                    )
+                try:
+                    value_per_ha = float(response.get("value_per_ha", -1))
+                except (AttributeError, TypeError, ValueError):
+                    value_per_ha = -1
+                if (
+                    not isinstance(response, dict)
+                    or not math.isfinite(value_per_ha)
+                    or value_per_ha < 0
+                    or not response.get("unit")
+                    or not response.get("period")
+                ):
+                    raise ValueError(
+                        self.tr(
+                            "Intervention outcome responses need a non-negative "
+                            "value, unit, and reporting period."
+                        )
+                    )
         else:
             name = record["name"]
             ids = {item["id"] for item in self._intervention_rows}
@@ -1929,19 +2134,72 @@ class LDNPlanEditor(QtWidgets.QWidget):
             ):
                 raise ValueError(self.tr("Objective weights must be positive."))
             layer_id = record.get("value_layer_id")
+            outcome_id = record.get("outcome_id")
+            if layer_id and outcome_id:
+                raise ValueError(
+                    self.tr("Choose either a value layer or an outcome measure.")
+                )
             if layer_id and self._value_layer(layer_id) is None:
                 raise ValueError(
                     self.tr("Goal '%s' uses a value layer that no longer exists.")
                     % name
                 )
-            valid_units = (
-                ("value", "percent_value")
-                if layer_id
-                else ("ha", "km2", "percent_eligible", "percent_region", "custom")
-            )
+            if outcome_id:
+                selected_interventions = [
+                    item
+                    for item in self._intervention_rows
+                    if item["id"] in record["intervention_ids"]
+                ]
+                responses = [
+                    (item.get("outcome_responses") or {}).get(outcome_id)
+                    for item in selected_interventions
+                ]
+                defined_responses = [response for response in responses if response]
+                if len(defined_responses) != len(selected_interventions):
+                    raise ValueError(
+                        self.tr("Every selected intervention needs an '%s' response.")
+                        % outcome_id
+                    )
+                if (
+                    len(
+                        {
+                            (response.get("unit"), response.get("period"))
+                            for response in defined_responses
+                        }
+                    )
+                    != 1
+                ):
+                    raise ValueError(
+                        self.tr(
+                            "Selected intervention responses need matching units "
+                            "and reporting periods."
+                        )
+                    )
+                if record["counting"] != "treated_area":
+                    raise ValueError(
+                        self.tr(
+                            "Outcome responses are specified per treated hectare "
+                            "and require treated-area counting."
+                        )
+                    )
+                valid_units = ("outcome", "percent_outcome")
+            elif layer_id:
+                valid_units = ("value", "percent_value")
+            else:
+                valid_units = (
+                    "ha",
+                    "km2",
+                    "percent_eligible",
+                    "percent_region",
+                    "custom",
+                )
             if record["unit"] not in valid_units:
                 raise ValueError(self.tr("Goal unit is invalid."))
-            if record["counting"] not in ("treated_area", "effective_area", "net_bau"):
+            if record["counting"] not in (
+                "treated_area",
+                "effective_area",
+                "net_bau",
+            ):
                 raise ValueError(self.tr("Goal counting method is invalid."))
             if (
                 record["unit"] == "custom"

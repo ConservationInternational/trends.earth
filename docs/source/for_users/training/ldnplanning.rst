@@ -160,10 +160,13 @@ Build and run an optimized plan
    at the end of the table to open an editor, or click a pencil icon (or
    double-click a row) to edit an existing intervention. In the resizable
    editor, select eligible ARR classes, effectiveness (percent), and relative
-   cost per km². **Save** applies and automatically saves the row; **Cancel**
-   discards its edits, including newly imported or drawn areas. Costs can
-   use any consistent relative or monetary unit; an optional cost raster can
-   describe spatial variation.
+   cost per km². Optionally enter expected SOC or productivity-index change
+   per treated hectare by the target year, and choose an assumed destination
+   land-cover class for allocated pixels. These response rates and transitions
+   are scenario assumptions. **Save** applies and automatically saves the row;
+   **Cancel** discards its edits, including newly imported or drawn areas.
+   Costs can use any consistent relative or monetary unit; an optional cost
+   raster can describe spatial variation.
 3. Choose **Land cover for targeting** if goals or interventions should filter
    by land-cover class. Its class labels come from the selected dataset's
    legend. In the row editor, open **Choose areas and filters...** under
@@ -219,23 +222,29 @@ Build and run an optimized plan
    eligible area" leave excluded land out.
 6. Use the **Add goal...** row to add at least one goal. In its editor,
    enter a name, choose the interventions that count, and set its **Applies
-   to** scope. Choose the **Measure**, either **Area** or a value layer, and a
-   direction:
+   to** scope. Choose the **Measure**: **Area**, a value layer, or an outcome
+   response configured on the selected interventions. Outcome responses
+   require every selected intervention to have the same unit and reporting
+   period, and use treated-area counting. Then choose a direction:
 
    * **At least** or **At most** makes a *target*: enter an amount and unit.
      Area units include hectares, km², % of eligible area, % of selected area,
-     and a custom unit; value units are the layer's unit or % of eligible value.
+     and a custom unit; value units are the layer's unit or % of eligible value;
+     outcome units are the response unit or % of eligible response capacity.
    * **Maximize** or **Minimize** makes an *objective*, which has no amount.
      Set its **Weight** if several objectives are combined as a weighted sum.
 
-   Goals can count treated area or effectiveness-weighted area. Goals are
-   numbered; use the up and down arrows to change their order, which matters
-   when objectives are combined in goal order. Use a net-versus-BAU goal only when the
-   relevant bounded-risk assumptions are available; otherwise interpret BAU
-   outcomes as exploratory projections. The hectares-per-unit conversion is
-   displayed only for custom units and must be positive. Delete rows with
-   their delete icon; an intervention cannot be deleted while any goal uses
-   it, so first edit or delete those goals.
+   Goals can count treated area or effectiveness-weighted area. **Net
+   improvement vs BAU** counts Reverse by effectiveness and Avoid/Reduce by
+   effectiveness multiplied by the supplied per-pixel BAU loss-risk
+   probability. Provide a bounded risk raster for Avoid/Reduce goals using
+   this method. Its results are area-equivalent scenario estimates; interpret
+   them with the selected baseline, denominator, risk assumptions, and land
+   type scope. Goals are numbered; use the up and down arrows to change their
+   order, which matters when objectives are combined in goal order. The
+   hectares-per-unit conversion is displayed only for custom units and must
+   be positive. Delete rows with their delete icon; an intervention cannot be
+   deleted while any goal uses it, so first edit or delete those goals.
 7. In **Run settings**, choose the **Objective**:
 
    * **Meet all targets at lowest cost**: every target is met at minimum cost;
@@ -286,7 +295,10 @@ Build and run an optimized plan
    patches separately.
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
-   the allocation against BAU, and saves an allocation map and report.
+   the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include
+   an assumed scenario land-cover band. Outcome goals and the report identify
+   units, periods, denominators, achieved amounts, and areas shared across
+   goals.
    **Completed runs** lists immutable results; use **Open map** and
    **Open report** to inspect them. **Copy completed run to new setup...** makes a
    new editable setup from the completed run. Setup edits persist in QGIS

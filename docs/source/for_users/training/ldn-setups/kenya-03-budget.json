@@ -10,6 +10,13 @@
         "arr_classes": [2],
         "effectiveness": 0.7,
         "relative_cost_per_km2": 2,
+        "outcome_responses": {
+          "soc_gain": {
+            "value_per_ha": 0.05,
+            "unit": "t C",
+            "period": "by target year"
+          }
+        },
         "land_cover_classes": [1, 2, 3],
         "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
       },
@@ -19,6 +26,13 @@
         "arr_classes": [3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 5,
+        "outcome_responses": {
+          "soc_gain": {
+            "value_per_ha": 0.2,
+            "unit": "t C",
+            "period": "by target year"
+          }
+        },
         "land_cover_classes": [1, 2, 3],
         "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
       }
@@ -45,6 +59,18 @@
         "counting": "treated_area",
         "weight": 1,
         "value_layer_id": null
+      },
+      {
+        "id": "soc-response",
+        "name": "Illustrative SOC gain by target year",
+        "intervention_ids": ["reduce", "reverse"],
+        "direction": "at_least",
+        "amount": 5000,
+        "unit": "outcome",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null,
+        "outcome_id": "soc_gain"
       }
     ],
     "value_layers": [],

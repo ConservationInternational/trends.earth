@@ -589,6 +589,8 @@ def compute_plan_local(
         land_type_path=params.get("land_type_path"),
         land_type_band_index=params.get("land_type_band_index", 1),
         land_type_labels=land_type_labels,
+        land_cover_path=params.get("scope_land_cover_path"),
+        land_cover_band_index=params.get("scope_land_cover_band_index", 1),
         zones_path=params.get("jurisdictions_path"),
         risk_path=risk_path,
         aoi=aoi,
@@ -688,7 +690,28 @@ def compute_plan_local(
                         name="LDN Plan - Scenario P(avoidance)",
                         metadata={"scenario_p_avoid": True},
                     ),
-                ],
+                ]
+                + (
+                    [
+                        Band(
+                            name="LDN Plan - Assumed scenario land cover",
+                            metadata={
+                                "scenario_land_cover_transition": True,
+                                "class_legend": (
+                                    (params.get("scope_land_cover") or {}).get(
+                                        "class_legend"
+                                    )
+                                    or {}
+                                ),
+                            },
+                        )
+                    ]
+                    if any(
+                        row.get("land_cover_transition_to") is not None
+                        for row in params.get("interventions", [])
+                    )
+                    else []
+                ),
                 datatype=DataType.INT16,
                 filetype=RasterFileType.GEOTIFF,
             ),

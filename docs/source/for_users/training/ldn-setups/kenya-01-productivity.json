@@ -10,6 +10,13 @@
         "arr_classes": [2, 3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 3,
+        "outcome_responses": {
+          "productivity_gain": {
+            "value_per_ha": 0.1,
+            "unit": "index points",
+            "period": "by target year"
+          }
+        },
         "land_cover_classes": [1, 2, 3],
         "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
       }
@@ -25,6 +32,18 @@
         "counting": "treated_area",
         "weight": 1,
         "value_layer_id": null
+      },
+      {
+        "id": "productivity-response",
+        "name": "Illustrative productivity-index response",
+        "intervention_ids": ["slm"],
+        "direction": "at_least",
+        "amount": 10,
+        "unit": "outcome",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null,
+        "outcome_id": "productivity_gain"
       }
     ],
     "value_layers": [],

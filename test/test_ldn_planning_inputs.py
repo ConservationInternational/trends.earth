@@ -45,6 +45,20 @@ def make_raster(path, values):
 
 
 class PlanningDatasetTests(unittest.TestCase):
+    def test_dataset_footprint_coverage_uses_exact_aoi_polygons(self):
+        from LDMP.data_io import _dataset_footprint_coverage
+
+        aoi = Mock()
+        aoi.meridian_split.return_value = (
+            False,
+            ["MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 0, 3 0, 3 1, 2 1, 2 0)))"],
+        )
+        result = SimpleNamespace(get_extents=lambda: [(0, 0, 1, 1)])
+
+        coverage = _dataset_footprint_coverage(aoi, result)
+
+        self.assertAlmostEqual(coverage, 0.5, places=2)
+
     def test_value_source_picker_filters_by_aoi_coverage(self):
         from te_schemas.results import RasterResults, VectorResults
 

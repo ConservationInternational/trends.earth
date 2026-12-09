@@ -2091,16 +2091,20 @@ class PlanningPanel(QtWidgets.QWidget):
                 )
         elif context["jurisdictions"] == "admin":
             params["admin_jurisdictions_path"] = params.get("jurisdictions_path")
-        if any(
+        needs_land_cover = any(
             row.get("land_cover_classes")
             for row in [*plan["interventions"], *plan["goals"], plan["exclusions"]]
-        ):
+        ) or any(
+            row.get("land_cover_transition_to") is not None
+            for row in plan["interventions"]
+        )
+        if needs_land_cover:
             scope_cover = plan.get("scope_land_cover")
             if not scope_cover:
                 raise ValueError(
                     self.tr(
-                        "Select the land-cover layer used by goal scopes and "
-                        "exclusions."
+                        "Select the land-cover layer used by scopes, exclusions, "
+                        "or scenario transitions."
                     )
                 )
             cover_key = f"{scope_cover['job_id']}:{scope_cover['band_index']}"
@@ -2108,8 +2112,8 @@ class PlanningPanel(QtWidgets.QWidget):
             if cover_band is None:
                 raise ValueError(
                     self.tr(
-                        "The land-cover layer used by goal scopes or exclusions is "
-                        "unavailable."
+                        "The land-cover layer used by scopes, exclusions, or "
+                        "scenario transitions is unavailable."
                     )
                 )
             params["scope_land_cover_path"] = str(cover_band.path)

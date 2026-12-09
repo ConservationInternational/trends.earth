@@ -339,7 +339,42 @@ class ScopePreview:
         QgsProject.instance().addMapLayer(layer)
         self._mask_layer_id = layer.id()
         self._mask_path = task.output_path
+        self._connect_mask_signals()
         callback(None, task.area_km2)
+
+    def _connect_mask_signals(self):
+        self.canvas.layersChanged.connect(self._sync_bands_with_mask)
+        QgsProject.instance().layerWillBeRemoved.connect(self._mask_layer_removed)
+
+    def _disconnect_mask_signals(self):
+        for signal, slot in (
+            (self.canvas.layersChanged, self._sync_bands_with_mask),
+            (QgsProject.instance().layerWillBeRemoved, self._mask_layer_removed),
+        ):
+            try:
+                signal.disconnect(slot)
+            except (TypeError, RuntimeError):
+                pass
+
+    def _sync_bands_with_mask(self):
+        # The outline belongs to the eligible-area layer, so hide it whenever
+        # that layer is switched off in the Layers panel.
+        layer = self.mask_layer
+        if layer is None:
+            return
+        visible = layer in self.canvas.layers()
+        for band in self._bands:
+            band.setVisible(visible)
+
+    def _mask_layer_removed(self, layer_id):
+        if layer_id != self._mask_layer_id:
+            return
+        self._mask_layer_id = None
+        self._disconnect_mask_signals()
+        for band in self._bands:
+            self.canvas.scene().removeItem(band)
+        self._bands.clear()
+        self.canvas.refresh()
 
     @property
     def mask_layer(self):
@@ -350,6 +385,7 @@ class ScopePreview:
     def _remove_mask_layer(self):
         # The user may already have removed (and so deleted) the preview layer.
         layer_id, self._mask_layer_id = self._mask_layer_id, None
+        self._disconnect_mask_signals()
         if layer_id and QgsProject.instance().mapLayer(layer_id) is not None:
             QgsProject.instance().removeMapLayer(layer_id)
 

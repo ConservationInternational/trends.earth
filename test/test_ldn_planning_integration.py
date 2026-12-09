@@ -734,6 +734,8 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertGreater(task.area_km2, 0)
             map_canvas = QgsMapCanvas()
             scope_preview = ScopePreview(map_canvas)
+            self.assertTrue(scope_preview.show([region]))
+            self.assertEqual(len(scope_preview._bands), 1)
             scope_preview._mask_task = task
             scope_preview._generation = 1
             result = []
@@ -752,9 +754,18 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 [label for label, _color in renderer.legendSymbologyItems()],
                 ["Eligible area"],
             )
+            # The outline follows the eligible-area layer's canvas visibility.
+            band = scope_preview._bands[0]
+            map_canvas.setLayers([scope_preview.mask_layer])
+            self.assertTrue(band.isVisible())
+            map_canvas.setLayers([])
+            self.assertFalse(band.isVisible())
+            map_canvas.setLayers([scope_preview.mask_layer])
+            self.assertTrue(band.isVisible())
             # Removing the preview from the Layers panel deletes the layer.
             QgsProject.instance().removeMapLayer(scope_preview.mask_layer.id())
             self.assertIsNone(scope_preview.mask_layer)
+            self.assertEqual(scope_preview._bands, [])
             scope_preview.clear()
             self.assertFalse(output_path.exists())
             map_canvas.deleteLater()
@@ -1872,7 +1883,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     [(row["name"], row["id"]) for row in editor._intervention_rows],
                     everywhere,
                 )
-                dialog.measure.setCurrentIndex(dialog.measure.findData(layer_id))
+                measure_index = dialog.measure.findData("value:" + layer_id)
+                self.assertGreaterEqual(measure_index, 0)
+                dialog.measure.setCurrentIndex(measure_index)
                 dialog.direction.setCurrentIndex(dialog.direction.findData("maximize"))
                 self.assertTrue(dialog.amount.isHidden())
                 self.assertFalse(dialog.weight.isHidden())

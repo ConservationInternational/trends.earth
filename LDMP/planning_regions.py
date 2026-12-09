@@ -160,9 +160,9 @@ def jurisdiction_regions_from_layer(layer, path, key_field, name_field=None):
         name = str(feature[name_field]) if name_field and feature[name_field] else key
         region_id = (
             "file-"
-            + hashlib.sha256(
-                f"{source_path}:{key_field}:{key}".encode("utf-8")
-            ).hexdigest()[:12]
+            + hashlib.sha256(f"{source_path}:{key_field}:{key}".encode()).hexdigest()[
+                :12
+            ]
         )
         regions[region_id] = {
             "id": region_id,
@@ -186,8 +186,7 @@ def jurisdiction_regions_from_geojson(geojson, country):
         if key in (None, ""):
             continue
         region_id = (
-            "admin-"
-            + hashlib.sha256(f"{country}:{key}".encode("utf-8")).hexdigest()[:12]
+            "admin-" + hashlib.sha256(f"{country}:{key}".encode()).hexdigest()[:12]
         )
         regions[region_id] = {
             "id": region_id,
@@ -511,8 +510,10 @@ class ScopeMaskTask(QgsTask):
             region_masks = {}
             for region_id in self.config.get("region_ids") or []:
                 region = (self.config.get("regions") or {}).get(region_id)
-                if not isinstance(region, dict):
+                if region is None:
                     raise ValueError(f"Planning region {region_id!r} is unavailable.")
+                if not isinstance(region, dict):
+                    raise TypeError(f"Planning region {region_id!r} is malformed.")
                 from .localexecution.ldn_planning import _planning_region_mask
 
                 fallback_path = (

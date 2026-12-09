@@ -430,8 +430,10 @@ def compute_plan_local(
     }
     for region_id in requested_region_ids:
         region = regions.get(region_id)
-        if not isinstance(region, dict):
+        if region is None:
             raise ValueError(f"Planning region {region_id!r} is unavailable.")
+        if not isinstance(region, dict):
+            raise TypeError(f"Planning region {region_id!r} is malformed.")
         boundary_path = (
             params.get("admin_jurisdictions_path")
             if region.get("source") == "admin"

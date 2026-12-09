@@ -282,9 +282,29 @@ def set_version(c, modules=False, gee=False, version=None):
     #   - git+https://github.com/.../trends.earth-algorithms.git@master
     #   - git+https://github.com/.../trends.earth-algorithms.git
     #   - git+https://github.com/.../trends.earth-algorithms.git#egg=te_algorithms[api]
+    #   - git+https://github.com/.../trends.earth-algorithms.git@feature-branch
     requirements_txt_regex = re.compile(
-        "((trends.earth-schemas.git)|(trends.earth-algorithms.git))(@[.0-9a-z]*)?(#egg=[a-z_\\[\\]]+)?"
+        r"((trends\.earth-schemas\.git)|(trends\.earth-algorithms\.git))"
+        r"(@[-./0-9A-Za-z_]*)?(#egg=[a-z_\[\]]+)?"
     )
+
+    def dependency_ref_subst(ref):
+        # Releases always pin the tag. Development builds use master, but keep
+        # feature-branch pins so branch builds get the matching dependencies.
+        def subst(match):
+            current_ref = match.group(4)
+            if (
+                ref != "@master"
+                or current_ref is None
+                or current_ref == "@master"
+                or re.fullmatch(
+                    r"@v[0-9]+(\.[0-9]+)*([.-]?(dev|post|rc)[0-9]*)*", current_ref
+                )
+            ):
+                current_ref = ref
+            return match.group(1) + current_ref + (match.group(5) or "")
+
+        return subst
 
     if gee:
         # For GEE scripts, strip any dev/post/rc suffixes and use only the main version
@@ -363,11 +383,15 @@ def set_version(c, modules=False, gee=False, version=None):
                         _replace(
                             filepath,
                             requirements_txt_regex,
-                            r"\g<1>@v" + v_gee_clean + r"\g<5>",
+                            dependency_ref_subst("@v" + v_gee_clean),
                         )
                     else:
                         # Development release - use master branch
-                        _replace(filepath, requirements_txt_regex, r"\g<1>@master\g<5>")
+                        _replace(
+                            filepath,
+                            requirements_txt_regex,
+                            dependency_ref_subst("@master"),
+                        )
                 elif file == "__init__.py":
                     print(f"Setting version to {v_gee_clean} in {filepath}")
                     init_version_regex = re.compile(
@@ -403,11 +427,15 @@ def set_version(c, modules=False, gee=False, version=None):
             _replace(
                 requirements_file,
                 requirements_txt_regex,
-                r"\g<1>@v" + version_to_write + r"\g<5>",
+                dependency_ref_subst("@v" + version_to_write),
             )
         else:
             # Development release - use master branch
-            _replace(requirements_file, requirements_txt_regex, r"\g<1>@master\g<5>")
+            _replace(
+                requirements_file,
+                requirements_txt_regex,
+                dependency_ref_subst("@master"),
+            )
 
     if modules:
         for module in c.plugin.ext_libs.local_modules:
@@ -1062,10 +1090,7 @@ def plugin_setup(c, clean=True, link=False, pip="pip"):
             "numpy.libs",
             "scipy",
             "scipy.libs",
-        } or (
-            (name.startswith("numpy-") or name.startswith("scipy-"))
-            and name.endswith(".dist-info")
-        )
+        } or (name.startswith(("numpy-", "scipy-")) and name.endswith(".dist-info"))
         if is_scientific_package:
             if package.is_dir():
                 shutil.rmtree(package)

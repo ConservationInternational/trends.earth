@@ -19,11 +19,11 @@ RUN set -eux; \
     fi
 
 # Older pip versions do not handle pyproject-only git requirements, and some
-# QGIS images have distutils-installed packages (e.g. blinker) that pip cannot
-# uninstall, hence --ignore-installed.
+# QGIS images have distro-installed packages (e.g. blinker, or typing_extensions
+# pulled in by python3-scipy) that pip cannot uninstall, hence --ignore-installed.
 RUN python3 -m pip install --ignore-installed --upgrade pip setuptools packaging
 
 COPY requirements-testing.txt /tmp/requirements-testing.txt
-RUN python3 -m pip install --ignore-installed blinker \
+RUN python3 -m pip install --ignore-installed blinker typing_extensions \
     && python3 -m pip install -r /tmp/requirements-testing.txt pytest python-dotenv coverage \
     && rm /tmp/requirements-testing.txt

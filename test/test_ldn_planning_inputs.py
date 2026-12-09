@@ -715,7 +715,11 @@ class PlanningPanelTests(unittest.TestCase):
                     "Byte": Raster(
                         uri=URI(uri=coverage_path),
                         bands=[
-                            JobBand(name=f"coverage {key}", metadata={})
+                            JobBand(
+                                name=f"coverage {key}",
+                                metadata={},
+                                add_to_map=False,
+                            )
                             for key in ("avoid", "reduce", "reverse")
                         ],
                         datatype=DataType.BYTE,
@@ -758,6 +762,117 @@ class PlanningPanelTests(unittest.TestCase):
             self.assertEqual(QColor.fromRgba(block.color(0, 0)).name(), "#c7e9c0")
             nodata = QColor.fromRgba(block.color(0, 1))
             self.assertEqual((nodata.name(), nodata.alpha()), ("#000000", 255))
+
+    def test_default_and_dataset_loaders_render_scenario_from_owning_raster(self):
+        from te_schemas.results import (
+            URI,
+            DataType,
+            Raster,
+            RasterFileType,
+            RasterResults,
+        )
+        from te_schemas.results import Band as JobBand
+
+        from LDMP.jobs.mvc import DatasetEditorWidget
+
+        with tempfile.TemporaryDirectory() as directory:
+            allocation_path = Path(directory) / "allocation.tif"
+            scenario_path = Path(directory) / "scenario.tif"
+            self._make_multiband(
+                allocation_path,
+                [
+                    [[3, 0, 2, 0, 1, 0]],
+                    [[1, 0, 2, 0, 3, 0]],
+                    [[100, 0, 100, 0, 100, 0]],
+                ],
+                gdal.GDT_Int32,
+            )
+            self._make_multiband(
+                scenario_path,
+                [
+                    [[60, 0, -32768, -32768, -32768, -32768]],
+                    [[-32768, -32768, 40, 0, -32768, -32768]],
+                    [[-32768, -32768, -32768, -32768, 80, 0]],
+                ],
+                gdal.GDT_Int16,
+            )
+            result = RasterResults(
+                name="ldn-planning-plan",
+                uri=URI(uri=allocation_path),
+                rasters={
+                    "Int32": Raster(
+                        uri=URI(uri=allocation_path),
+                        bands=[
+                            JobBand(name=name, metadata={})
+                            for name in (
+                                "LDN Plan - Allocated ARR class",
+                                "LDN Plan - Intervention ID",
+                                "LDN Plan - Planning unit treated share (%)",
+                            )
+                        ],
+                        datatype=DataType.INT32,
+                        filetype=RasterFileType.GEOTIFF,
+                    ),
+                    "Int16": Raster(
+                        uri=URI(uri=scenario_path),
+                        bands=[
+                            JobBand(
+                                name=f"LDN Plan - Scenario P({outcome})",
+                                metadata={},
+                                add_to_map=outcome != "avoidance",
+                            )
+                            for outcome in ("restoration", "reduction", "avoidance")
+                        ],
+                        datatype=DataType.INT16,
+                        filetype=RasterFileType.GEOTIFF,
+                    ),
+                },
+            )
+            job = SimpleNamespace(
+                id="job",
+                results=result,
+                _get_results_list=lambda: [result],
+            )
+            widget = SimpleNamespace(job=job, _is_error_recode_job=lambda: False)
+            for name, loader in (
+                ("automatic", lambda: job_manager.display_default_job_results(job)),
+                ("dataset", lambda: DatasetEditorWidget.load_rasters_layers(widget)),
+            ):
+                with (
+                    self.subTest(loader=name),
+                    patch.object(
+                        job_manager, "ensure_results_loaded", return_value=True
+                    ),
+                    patch("LDMP.jobs.manager.layers.add_layer") as add_layer,
+                ):
+                    loader()
+                    calls = add_layer.call_args_list
+                    self.assertEqual(
+                        [(call.args[0], call.args[1]) for call in calls],
+                        [(str(allocation_path), index) for index in (1, 2, 3)]
+                        + [(str(scenario_path), index) for index in (1, 2)],
+                    )
+                    path, index, info = calls[3].args
+                    layer = QgsRasterLayer(path, "reverse")
+                    self.assertTrue(
+                        layers.style_layer(
+                            path,
+                            layer,
+                            index,
+                            layers.styles[info["name"]],
+                            info,
+                            in_process_alg=True,
+                        )
+                    )
+                    block = layer.renderer().block(1, layer.extent(), 6, 1)
+                    self.assertEqual(
+                        QColor.fromRgba(block.color(0, 0)).name(), "#74c476"
+                    )
+                    self.assertEqual(
+                        layers.get_band_title(info),
+                        "LDN Plan - Scenario P(reverse) (%)",
+                    )
+                    del block, layer
 
     def test_ldn_plan_result_bands_have_styles_and_intervention_legend(self):
         from te_schemas.results import Band as JobBand

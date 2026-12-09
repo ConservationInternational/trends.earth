@@ -281,7 +281,7 @@ style_text_dict = {
         "Reduce (at-risk land - apply SLM to slow degradation)"
     ),
     "ldn_planning_arr_reverse": tr_layers.tr(
-        "Reverse (degraded land - restore to generate counterbalancing gains)"
+        "Reverse (degraded land - reverse degradation to generate counterbalancing gains)"
     ),
     # LDN Planning - Degradation Hotspots (% of zone degraded)
     "ldn_planning_hotspots_title": tr_layers.tr(
@@ -309,26 +309,22 @@ style_text_dict = {
     "ldn_arr_no_signal": tr_layers.tr("Configured risk inputs: no risk signal"),
     # LDN Planning - Scenario probability surfaces
     "ldn_planning_scenario_reverse_title": tr_layers.tr(
-        "LDN Planning - Scenario P(restoration) (%, {year_initial}-{year_final})"
+        "LDN Planning - Scenario P(reverse) (%, {year_initial}-{year_final})"
     ),
     "ldn_planning_scenario_reduce_title": tr_layers.tr(
-        "LDN Planning - Scenario P(reduction) (%, {year_initial}-{year_final})"
+        "LDN Planning - Scenario P(reduce) (%, {year_initial}-{year_final})"
     ),
     "ldn_planning_scenario_avoid_title": tr_layers.tr(
-        "LDN Planning - Scenario P(avoidance) (%, {year_initial}-{year_final})"
+        "LDN Planning - Scenario P(avoid) (%, {year_initial}-{year_final})"
     ),
     "ldn_plan_arr_title": tr_layers.tr("LDN Plan - Allocated ARR class"),
     "ldn_plan_intervention_title": tr_layers.tr("LDN Plan - Intervention"),
     "ldn_plan_share_title": tr_layers.tr("LDN Plan - Planning unit treated share (%)"),
     "ldn_plan_scenario_reverse_title": tr_layers.tr(
-        "LDN Plan - Scenario P(restoration) (%)"
+        "LDN Plan - Scenario P(reverse) (%)"
     ),
-    "ldn_plan_scenario_reduce_title": tr_layers.tr(
-        "LDN Plan - Scenario P(reduction) (%)"
-    ),
-    "ldn_plan_scenario_avoid_title": tr_layers.tr(
-        "LDN Plan - Scenario P(avoidance) (%)"
-    ),
+    "ldn_plan_scenario_reduce_title": tr_layers.tr("LDN Plan - Scenario P(reduce) (%)"),
+    "ldn_plan_scenario_avoid_title": tr_layers.tr("LDN Plan - Scenario P(avoid) (%)"),
     "ldn_plan_untreated": tr_layers.tr("Untreated"),
     "ldn_planning_scenario_0": tr_layers.tr("0% (no intervention)"),
     "ldn_planning_scenario_0_20": tr_layers.tr("0-20%"),

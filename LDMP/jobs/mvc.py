@@ -1204,17 +1204,8 @@ class DatasetEditorWidget(QtWidgets.QWidget, WidgetDatasetItemUi):
             # For generic jobs, load rasters directly from this job's results
             manager.job_manager.ensure_results_loaded(self.job)
             for result in self.job._get_results_list():
-                if isinstance(result, RasterResults) and result.uri.uri.suffix in [
-                    ".tif",
-                    ".vrt",
-                ]:
-                    for band_index, band in enumerate(result.get_bands(), start=1):
-                        if band.add_to_map:
-                            layers.add_layer(
-                                str(result.uri.uri),
-                                band_index,
-                                JobBand.Schema().dump(band),
-                            )
+                if isinstance(result, RasterResults):
+                    manager.job_manager.display_raster_result(result)
 
     def _load_raster(self, jobs, name):
         if name in self.job.params:

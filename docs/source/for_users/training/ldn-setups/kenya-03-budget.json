@@ -22,7 +22,7 @@
       },
       {
         "id": "reverse",
-        "name": "Restore degraded land",
+        "name": "Reverse degradation on degraded land",
         "arr_classes": [3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 5,
@@ -40,7 +40,7 @@
     "goals": [
       {
         "id": "recovery-area",
-        "name": "Effective restoration equal to 9 percent of selected area (proxy)",
+        "name": "Effective reverse area equal to 9 percent of selected area (proxy)",
         "intervention_ids": ["reverse"],
         "direction": "at_least",
         "amount": 9,

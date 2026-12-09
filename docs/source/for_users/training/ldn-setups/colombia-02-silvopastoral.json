@@ -2,11 +2,11 @@
   "format": "trends-earth-ldn-planning-setup",
   "version": 1,
   "setup": {
-    "task_name": "COL 02 - Silvopastoral restoration proxy (training)",
+    "task_name": "COL 02 - Silvopastoral reverse proxy (training)",
     "interventions": [
       {
         "id": "restore-pasture",
-        "name": "Restore degraded grassland (pasture proxy)",
+        "name": "Reverse degradation on grassland (pasture proxy)",
         "arr_classes": [3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 5,

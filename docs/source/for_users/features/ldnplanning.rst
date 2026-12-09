@@ -9,7 +9,7 @@ Background
 Land Degradation Neutrality (LDN) aims to maintain or enhance the amount and
 quality of land-based natural capital. Planning for LDN considers the response
 hierarchy of **Avoid**, **Reduce**, and **Reverse**: protect land from
-degradation, reduce ongoing degradation, and restore degraded land.
+degradation, reduce ongoing degradation, and reverse degradation on degraded land.
 
 The experimental LDN Planning tools in Trends.Earth combine SDG 15.3.1 data,
 planner-defined interventions and goals, and an open-source optimizer to
@@ -197,11 +197,45 @@ locations highlighted by the surface; the optimizer does not calculate
 connectivity between the selected locations. See
 :ref:`ldn_planning_process` for details and limitations.
 
+The optimizer uses the open-source HiGHS solver through SciPy by default. If
+the optional ``highspy`` package is installed in the Python environment used
+by QGIS, the **Solver** setting also offers **HiGHS via highspy (parallel)**,
+which can use several processor threads and stop a run more promptly when it
+is cancelled. Installing ``highspy`` does not change the solver automatically;
+select it for each plan. A plan saved with this solver will not run on a
+computer without ``highspy``. To install it, close QGIS and then:
+
+* **Windows:** open **OSGeo4W Shell** from the QGIS folder of the Start menu
+  (right-click it and choose **Run as administrator** if QGIS is installed in
+  ``Program Files``) and run ``python -m pip install highspy``.
+* **macOS:** in Terminal, run the Python bundled with QGIS, for example
+  ``/Applications/QGIS.app/Contents/MacOS/bin/python3 -m pip install --user highspy``.
+  Adjust the path if QGIS is installed elsewhere or the application has a
+  different name, such as ``QGIS-LTR.app``.
+* **Linux:** for QGIS installed from distribution or QGIS packages, run
+  ``python3 -m pip install --user highspy``. If pip reports an
+  "externally-managed-environment" error, add ``--break-system-packages``,
+  which installs only into your user directory when used with ``--user``. For
+  the Flatpak, run
+  ``flatpak run --command=pip3 org.qgis.qgis install --user highspy``.
+
+Restart QGIS. If the installation succeeded, **HiGHS via highspy (parallel)**
+appears in the **Solver** list.
+
 Goals can measure treated area, effectiveness-weighted area, or net results
 against BAU when the required outcome assumptions are available. Each plan
 creates an allocation map and evaluates it against the BAU projection in the
 same run. Projected effects are estimates based on the input data and
 effectiveness assumptions, not observed gains.
+
+The **Intervention** layer identifies the action allocated to each pixel. The
+scenario layers **P(reverse)**, **P(reduce)**, and **P(avoid)** show the assumed
+effectiveness (0-100%) of allocated actions in each ARR class. Untreated pixels
+in that class have value 0; other ARR classes and missing inputs are no data.
+For example, a Reverse action with 60% effectiveness appears in both the
+Intervention layer and **P(reverse)**, with value 60 in the latter. These
+probability layers are stored separately from the allocation layers, but are
+loaded together when opening a completed plan's maps.
 
 Choose a setup at the top of the panel before preparing inputs. Its name field
 is directly below the selector; use **Save name** or press Enter to save a

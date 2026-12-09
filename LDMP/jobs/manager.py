@@ -2104,38 +2104,37 @@ class JobManager(QtCore.QObject):
         # Handle list of results
         for result in job._get_results_list():
             if isinstance(result, RasterResults):
-                if result.uri.uri.suffix in [".tif", ".vrt"]:
-                    for band_index, band in enumerate(result.get_bands(), start=1):
-                        if band.add_to_map:
-                            layers.add_layer(
-                                str(result.uri.uri),
-                                band_index,
-                                JobBand.Schema().dump(band),
-                            )
+                self.display_raster_result(result)
             elif isinstance(result, VectorResults):
                 layer_path = result.uri.uri
                 layers.add_vector_layer(str(layer_path), result.name)
 
     def display_selected_job_results(self, job: Job, band_numbers):
         # For now, only handle raster results with band selection.
+        raster_result = job.get_first_result_by_type(RasterResults)
+        if raster_result is not None:
+            self.display_raster_result(raster_result, band_numbers)
+
+    def display_raster_result(self, raster_result: RasterResults, band_numbers=None):
         # Band numbers are global across every raster in the result (matching
         # RasterResults.get_bands()); each band must be loaded from its own
         # owning raster file with its band index local to that file. Results
         # can carry several rasters, so the main result URI is not necessarily
         # the owner.
-        raster_result = job.get_first_result_by_type(RasterResults)
-        if raster_result is None:
-            return
         global_band = 0
         for raster in raster_result.rasters.values():
             for local_index, band in enumerate(raster.bands, start=1):
                 global_band += 1
-                if global_band not in band_numbers:
+                if band_numbers is None:
+                    if not band.add_to_map:
+                        continue
+                elif global_band not in band_numbers:
                     continue
                 uri = raster.uri or raster_result.uri
                 if uri is None or uri.uri is None:
                     log(
-                        f"No raster file for band {global_band} of job {job.id}; "
+                        f"No raster file for band {global_band} of "
+                        f"result {raster_result.name}; "
                         "cannot add it to the map"
                     )
                     continue

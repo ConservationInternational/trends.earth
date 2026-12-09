@@ -38,7 +38,7 @@ conservation of 22,000 ha by 2030, a 10,000 ha agroforestry/silvopastoral
 intervention on pasture, and an 800 ha agroforestry/agrosilvopastoral intervention
 in Santander and Boyaca. Other listed commitments concern the Sinu catchment,
 Sucre aquifer recharge areas, La Mojana, Antioquia, and Orinoquia. The exercises
-use the first three quantities to teach conservation, restoration, and
+use the first three quantities to teach avoiding and reversing degradation, and
 competing demands on a budget. Each exercise uses proxy areas within the
 package's coverage; representing the projects requires their boundaries and
 suitability data.
@@ -55,7 +55,7 @@ budget-limited recovery, and outcome-response modeling. Kenya 1 includes a
 productivity-index response exercise, and Kenya 3 includes a soil-carbon
 response goal. Both response rates are training assumptions. The 16% SLM goal
 measures treated area, and the 9% goal measures effectiveness-weighted
-restoration area. National productivity and net-improvement assessment requires
+reverse area. National productivity and net-improvement assessment requires
 country-appropriate response data, BAU-risk estimates, and monitoring.
 
 Sources were consulted on 7 December 2026. Follow the dashboards from the
@@ -240,8 +240,8 @@ funded? Would excluding existing conservation areas change the question?
 
 .. _ldn_colombia_silvopastoral:
 
-Colombia 2: silvopastoral restoration and effectiveness
---------------------------------------------------------
+Colombia 2: silvopastoral Reverse actions and effectiveness
+-----------------------------------------------------------
 
 **Question:** How does counting treatment versus assumed effective treatment
 change the land and cost needed?
@@ -282,7 +282,7 @@ Colombia 3: an agricultural portfolio under a tight budget
 **Question:** Which targets can be approached when the available budget is
 smaller than their combined treatment cost?
 
-**Policy motivation:** Colombia's agricultural SLM and pasture-restoration
+**Policy motivation:** Colombia's agricultural SLM and degraded-pasture
 commitments. The 800 ha goal is a national training analogue of the
 Santander/Boyaca project and uses a nationwide proxy area.
 
@@ -290,10 +290,10 @@ Santander/Boyaca project and uses a nationwide proxy area.
 2. Inspect both interventions:
 
    * **SLM**: Reduce on Grassland/Cropland, 70% effectiveness, cost 2/km2.
-   * **Restoration**: Reverse on Grassland, 60%, cost 5/km2.
+   * **Reverse**: Reverse on Grassland, 60%, cost 5/km2.
 
 3. Inspect the treated-area targets: **800 ha SLM** and **10,000 ha
-   restoration**. The run objective is **Best progress toward targets within
+   reverse**. The run objective is **Best progress toward targets within
    a budget**, with a **300** training-unit budget.
 4. Run. The nominal combined cost of meeting both targets is **516**
    training units, so both cannot be fully met within 300. Check the budget
@@ -407,12 +407,12 @@ and a defensible incremental SOC response model.
 Kenya 3: recovery and prevention under a budget
 ------------------------------------------------
 
-**Question:** How does a limited budget balance assumed restoration outcomes
+**Question:** How does a limited budget balance assumed reverse outcomes
 against treatment of land at risk?
 
 **Policy motivation:** Kenya's national 9% net improvement commitment and
 catchment-based LDN planning. This national screening exercise explores a 9%
-restoration-area proxy and budget trade-offs.
+reverse-area proxy and budget trade-offs.
 
 1. Load **kenya-03-budget.json** and select the Kenya inputs.
 2. Review **Reduce** (70%, cost 2/km2) and **Reverse** (60%, cost 5/km2),
@@ -421,7 +421,7 @@ restoration-area proxy and budget trade-offs.
    Reverse by the target year.
 3. Inspect the three targets:
 
-   * Restoration effectiveness-weighted area equal to **9% of selected
+   * Reverse effectiveness-weighted area equal to **9% of selected
      area**, counting only Reverse.
    * Treatment of **16% of eligible Reduce area**, counting only Reduce.
      This percentage is an illustrative prevention assumption.
@@ -431,7 +431,7 @@ restoration-area proxy and budget trade-offs.
 4. Run **Best progress toward targets within a budget**, budget **10,000**
    training units. Record the achieved area and SOC amounts, denominators, and
    shortfalls.
-   At 60% effectiveness, a 9%-of-selected-area restoration target would
+   At 60% effectiveness, a 9%-of-selected-area reverse target would
    nominally require treating 15% of selected area, all of which must also
    be eligible for Reverse.
 5. Compare a second run with twice the budget. Check total cost remains
@@ -443,7 +443,7 @@ restoration-area proxy and budget trade-offs.
    analyses. Kenya's 16.7% Tana commitment concerns a net outcome and requires
    corresponding outcome analysis.
 
-**Interpretation:** The restoration goal measures effectiveness-weighted
+**Interpretation:** The reverse goal measures effectiveness-weighted
 treatment area. The SOC goal sums each intervention's per-hectare response over
 the allocated area. The scenario report labels the response period and reports
 shared area counted toward multiple goals.
@@ -459,7 +459,7 @@ Optional extension: set a net-improvement-vs-BAU goal
    Set the amount and denominator for the intended exercise. Scope the goal by
    land type when demonstrating like-for-like accounting.
 3. Run and inspect the goal denominator, land-type scope, achieved amount, and
-   BAU-vs-scenario projection. The report separates restoration gains and
+   BAU-vs-scenario projection. The report separates reverse gains and
    risk-weighted avoided losses.
 
 The risk raster and response assumptions define the modeled BAU contribution.
@@ -469,7 +469,7 @@ interpreted as a national assessment.
 
 **Discussion:** What monitoring and catchment boundaries would support an
 actual LDN assessment? How does like-for-like accounting shape the roles of
-prevention and restoration across land types?
+Avoid, Reduce, and Reverse actions across land types?
 
 Troubleshooting and recording a training result
 -----------------------------------------------

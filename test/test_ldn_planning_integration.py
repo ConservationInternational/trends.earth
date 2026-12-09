@@ -754,14 +754,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 [label for label, _color in renderer.legendSymbologyItems()],
                 ["Eligible area"],
             )
-            # The outline follows the eligible-area layer's canvas visibility.
-            band = scope_preview._bands[0]
-            map_canvas.setLayers([scope_preview.mask_layer])
-            self.assertTrue(band.isVisible())
-            map_canvas.setLayers([])
-            self.assertFalse(band.isVisible())
-            map_canvas.setLayers([scope_preview.mask_layer])
-            self.assertTrue(band.isVisible())
+            self.assertEqual(scope_preview._bands, [])
             # Removing the preview from the Layers panel deletes the layer.
             QgsProject.instance().removeMapLayer(scope_preview.mask_layer.id())
             self.assertIsNone(scope_preview.mask_layer)
@@ -769,6 +762,44 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             scope_preview.clear()
             self.assertFalse(output_path.exists())
             map_canvas.deleteLater()
+
+    def test_scope_preview_keeps_outline_when_no_area_is_eligible(self):
+        from qgis.gui import QgsMapCanvas
+
+        from LDMP.planning_regions import ScopePreview
+
+        with self.workflow() as workflow:
+            path = write_raster(
+                workflow.inputs / "empty_scope_preview.tif",
+                [np.zeros((SIZE, SIZE), dtype=np.int16)],
+                gdal.GDT_Int16,
+                nodata=0,
+            )
+            region = {
+                "id": "test-west",
+                "kind": "polygon",
+                "source": "drawn",
+                "wkt_geometry": "POLYGON ((0 0.9, 0.05 0.9, 0.05 1, 0 1, 0 0.9))",
+                "geometry_crs": "EPSG:4326",
+            }
+            canvas = QgsMapCanvas()
+            self.addCleanup(canvas.deleteLater)
+            preview = ScopePreview(canvas)
+            self.assertTrue(preview.show([region]))
+            task = Mock(
+                output_path=str(path),
+                area_km2=0,
+                error=None,
+                isCanceled=Mock(return_value=False),
+            )
+            preview._mask_task = task
+            preview._generation = 1
+
+            preview._mask_finished(task, True, 1, lambda *_args: None)
+
+            self.assertEqual(len(preview._bands), 1)
+            self.assertTrue(preview._bands[0].isVisible())
+            preview.clear()
 
     def test_file_jurisdictions_use_stable_feature_keys(self):
         from qgis.core import QgsFeature, QgsField, QgsGeometry, QgsVectorLayer

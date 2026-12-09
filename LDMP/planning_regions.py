@@ -271,9 +271,7 @@ class ScopePreview:
         if task is None:
             self._remove_file(self._mask_path)
             self._mask_path = None
-        for band in self._bands:
-            self.canvas.scene().removeItem(band)
-        self._bands.clear()
+        self._clear_bands()
 
     def start_mask(self, config, finished):
         self._cancel_mask()
@@ -340,7 +338,15 @@ class ScopePreview:
         self._mask_layer_id = layer.id()
         self._mask_path = task.output_path
         self._connect_mask_signals()
+        if task.area_km2 > 0:
+            self._clear_bands()
+            self.canvas.refresh()
         callback(None, task.area_km2)
+
+    def _clear_bands(self):
+        for band in self._bands:
+            self.canvas.scene().removeItem(band)
+        self._bands.clear()
 
     def _connect_mask_signals(self):
         self.canvas.layersChanged.connect(self._sync_bands_with_mask)
@@ -371,9 +377,7 @@ class ScopePreview:
             return
         self._mask_layer_id = None
         self._disconnect_mask_signals()
-        for band in self._bands:
-            self.canvas.scene().removeItem(band)
-        self._bands.clear()
+        self._clear_bands()
         self.canvas.refresh()
 
     @property

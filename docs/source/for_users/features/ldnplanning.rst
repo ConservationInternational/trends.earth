@@ -227,6 +227,21 @@ compactness modes, but not when compactness is **Off**:
   take longer. This setting does not allow any additional deterioration in
   cost, shortfall, or benefit.
 
+A plan is produced only if the main planning optimization (shortfall, cost,
+and benefit) finishes optimally. Otherwise the run fails. The compactness
+search can stop early, so the **LDN Plan** sheet of the plan's Excel workbook
+reports how it ended:
+
+* **Compactness method**: ``milp`` means the compactness solver's allocation
+  was used. ``greedy`` or ``tie_rule`` means a simpler allocation was kept
+  because the solver did not run, found no solution, or did not improve on it.
+* **Compactness solver status**: ``optimal`` means the solver reached the
+  requested gap. ``feasible_limit`` means it stopped at the time limit with a
+  usable but less certain solution. ``not run`` means the search was skipped.
+* **Compactness optimality gap achieved (%)** and **target (%)**: compare
+  these to see how close the solver came to the best possible boundary.
+* **Compactness note** explains the outcome in words.
+
 Compactness is not connectivity. It reduces the boundary of the treated area,
 but does not test whether selected areas connect functionally, identify
 corridors, or guarantee a connected patch. A connectivity-importance surface

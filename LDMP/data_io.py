@@ -145,6 +145,7 @@ class Band:
     path: Path
     band_index: int
     band_info: JobBand
+    aoi_coverage: float | None = None
 
     def get_name_info(self):
         if self.job.task_name:
@@ -2306,6 +2307,7 @@ def _get_usable_bands(
     filter_value: str | None = None,
     aoi=None,
     prod_mode=None,
+    min_aoi_coverage: float = 0.99,
 ) -> list[Band]:
     result = []
 
@@ -2313,9 +2315,7 @@ def _get_usable_bands(
         job: Job
         is_available = job.status in (JobStatus.DOWNLOADED, JobStatus.GENERATED_LOCALLY)
         is_of_interest = (selected_job_id is None) or (job.id == selected_job_id)
-        is_valid_type = job.is_raster()
-
-        if not (is_available and is_of_interest and is_valid_type):
+        if not (is_available and is_of_interest):
             continue
 
         # Quick bbox pre-filter using cached extent — avoids loading
@@ -2348,8 +2348,9 @@ def _get_usable_bands(
                 continue
 
         # Load data only after all the pre-filtering
+        if not job_manager.ensure_results_loaded(job) or not job.is_raster():
+            continue
         job_manager.ensure_params_loaded(job)
-        job_manager.ensure_results_loaded(job)
 
         # Full prod_mode check (handles edge cases the cache can't cover)
         params = job.params or {}
@@ -2406,10 +2407,11 @@ def _get_usable_bands(
                 matches_name = band_info.name == band_name or band_name == "any"
             if not matches_name:
                 continue
-            if aoi is not None and not _check_dataset_overlap_raster(
-                aoi, raster_result, job.visible_name, job
-            ):
-                continue
+            coverage = None
+            if aoi is not None:
+                coverage = _dataset_footprint_coverage(aoi, raster_result, job)
+                if coverage is None or coverage < min_aoi_coverage:
+                    continue
             if (
                 filter_field
                 and filter_value
@@ -2423,6 +2425,7 @@ def _get_usable_bands(
                     path=raster_result.uri.uri,
                     band_index=band_index,
                     band_info=band_info,
+                    aoi_coverage=coverage,
                 )
             )
 
@@ -2505,6 +2508,8 @@ class WidgetDataIOSelectTELayerBase(QtWidgets.QWidget):
         """
         if not self.layer_list:
             return LayerValidationStatus.NO_REGION
+        if self.comboBox_layers.currentIndex() < 0:
+            return LayerValidationStatus.NO_LAYERS
         current_text = self.comboBox_layers.currentText()
         if current_text == self.NO_REGION_MESSAGE:
             return LayerValidationStatus.NO_REGION
@@ -2736,6 +2741,64 @@ def _check_dataset_overlap_raster(aoi, raster_results, dataset_name=None, job=No
         return False
 
     return frac >= 0.99
+
+
+def _dataset_footprint_coverage(aoi, raster_results, job=None) -> float | None:
+    """Estimate exact polygon AOI coverage from raster extents."""
+    extents = [extent for extent in raster_results.get_extents() if extent is not None]
+    if not extents and job is not None:
+        _check_dataset_overlap_raster(aoi, raster_results, job=job)
+        extents = [
+            extent for extent in raster_results.get_extents() if extent is not None
+        ]
+    extent_geometries = []
+    for extent in extents:
+        geometry = _extent_as_geom(extent)
+        if geometry is not None:
+            extent_geometries.append(geometry)
+    if not extent_geometries:
+        return None
+    cache_key = tuple(geometry.asWkt() for geometry in extent_geometries)
+    if cache_key in aoi._raster_coverage_cache:
+        return aoi._raster_coverage_cache[cache_key]
+    area = qgis.core.QgsDistanceArea()
+    wgs84 = qgis.core.QgsCoordinateReferenceSystem("EPSG:4326")
+    area.setSourceCrs(wgs84, qgis.core.QgsProject.instance().transformContext())
+    area.setEllipsoid("WGS84")
+    if aoi._raster_coverage_geometry is None:
+        _, aoi_wkts = aoi.meridian_split(out_type="layer", out_format="wkt")
+        aoi_geometries = [qgis.core.QgsGeometry.fromWkt(wkt) for wkt in aoi_wkts if wkt]
+        total_area = sum(area.measureArea(geometry) for geometry in aoi_geometries)
+        aoi._raster_coverage_geometry = (aoi_geometries, total_area)
+    aoi_geometries, total_area = aoi._raster_coverage_geometry
+    if total_area <= 0:
+        return None
+    # Raster footprints are rectangles, so bounding-box containment is exact.
+    if all(
+        any(
+            footprint.boundingBox().contains(geometry.boundingBox())
+            for footprint in extent_geometries
+        )
+        for geometry in aoi_geometries
+    ):
+        aoi._raster_coverage_cache[cache_key] = 1.0
+        return 1.0
+    covered_area = 0.0
+    for aoi_geometry in aoi_geometries:
+        intersections = [
+            aoi_geometry.intersection(footprint)
+            for footprint in extent_geometries
+            if aoi_geometry.intersects(footprint)
+        ]
+        intersections = [
+            geometry for geometry in intersections if not geometry.isEmpty()
+        ]
+        if intersections:
+            union = qgis.core.QgsGeometry.unaryUnion(intersections)
+            covered_area += area.measureArea(union)
+    coverage = min(max(covered_area / total_area, 0.0), 1.0)
+    aoi._raster_coverage_cache[cache_key] = coverage
+    return coverage
 
 
 def _check_dataset_overlap_vector(aoi, vector_results):

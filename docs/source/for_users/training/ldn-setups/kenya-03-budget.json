@@ -1,0 +1,111 @@
+{
+  "format": "trends-earth-ldn-planning-setup",
+  "version": 1,
+  "setup": {
+    "task_name": "KEN 03 - Recovery and prevention portfolio (training)",
+    "interventions": [
+      {
+        "id": "reduce",
+        "name": "Reduce risk with SLM",
+        "arr_classes": [2],
+        "effectiveness": 0.7,
+        "relative_cost_per_km2": 2,
+        "outcome_responses": {
+          "soc_gain": {
+            "value_per_ha": 0.05,
+            "unit": "t C",
+            "period": "by target year"
+          }
+        },
+        "land_cover_classes": [1, 2, 3],
+        "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
+      },
+      {
+        "id": "reverse",
+        "name": "Reverse degradation on degraded land",
+        "arr_classes": [3],
+        "effectiveness": 0.6,
+        "relative_cost_per_km2": 5,
+        "outcome_responses": {
+          "soc_gain": {
+            "value_per_ha": 0.2,
+            "unit": "t C",
+            "period": "by target year"
+          }
+        },
+        "land_cover_classes": [1, 2, 3],
+        "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
+      }
+    ],
+    "goals": [
+      {
+        "id": "recovery-area",
+        "name": "Effective reverse area equal to 9 percent of selected area (proxy)",
+        "intervention_ids": ["reverse"],
+        "direction": "at_least",
+        "amount": 9,
+        "unit": "percent_region",
+        "counting": "effective_area",
+        "weight": 1,
+        "value_layer_id": null
+      },
+      {
+        "id": "prevention-area",
+        "name": "Treat 16 percent of eligible Reduce area (training assumption)",
+        "intervention_ids": ["reduce"],
+        "direction": "at_least",
+        "amount": 16,
+        "unit": "percent_eligible",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null
+      },
+      {
+        "id": "soc-response",
+        "name": "Illustrative SOC gain by target year",
+        "intervention_ids": ["reduce", "reverse"],
+        "direction": "at_least",
+        "amount": 5000,
+        "unit": "outcome",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null,
+        "outcome_id": "soc_gain"
+      }
+    ],
+    "value_layers": [],
+    "exclusions": {},
+    "regions": {},
+    "scope_land_cover": {
+      "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
+      "band_index": 45,
+      "band_name": "Land cover",
+      "class_legend": {"1": "Tree-covered", "2": "Grassland", "3": "Cropland", "4": "Wetland", "5": "Artificial", "6": "Bare land", "7": "Water body"}
+    },
+    "comparison_job_id": null,
+    "optimization_settings": {
+      "objective": "best_progress",
+      "budget": 10000,
+      "planning_unit_target_cells": 500000,
+      "solver_backend": "scipy",
+      "max_run_seconds": 600,
+      "threads": 0,
+      "compactness": "off",
+      "risk_raster_path": null
+    },
+    "inputs": {
+      "area": {"name": "", "sha256": ""},
+      "selections": {},
+      "context": {
+        "breakdown": "none",
+        "year_initial": null,
+        "year_final": null,
+        "target_year": 2030,
+        "jurisdictions": "none",
+        "jurisdictions_path": null
+      },
+      "rate_arr_job_id": null,
+      "rate_source_period": null
+    }
+  }
+}

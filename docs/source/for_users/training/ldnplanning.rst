@@ -1,0 +1,342 @@
+.. _tut_ldn_planning:
+
+Land Degradation Neutrality Planning
+====================================
+
+* **Objective**: Develop and compare LDN plans using open-source
+  optimization.
+* **Internet access**: Required to download administrative boundaries or
+  remote datasets; local analyses run on your computer.
+
+.. note::
+   Refer to :ref:`background_ldn_planning` for the data requirements,
+   methodology, and interpretation of the results.
+   For downloadable setups and six guided exercises using public national
+   datasets, see :ref:`tut_ldn_country_examples`.
+
+.. only:: html
+
+   Use the :ref:`ldn_planning_process` diagrams to see how the tools connect,
+   including how goals, value layers, and planning units work together.
+
+Prepare for analysis
+--------------------
+
+1. Open the **LDN Planning** tab in Trends.Earth, after **Datasets** and before
+   **News**. An editable setup is created automatically. The three sections
+   are **Prepare inputs**, **Interventions and goals**, and **Run plan**. All
+   calculations run locally.
+   Sections can be collapsed independently; each run creates a separate result
+   and preserves earlier outputs. Define interventions and goals to describe
+   the plan; the optimizer allocates eligible pixels to interventions.
+2. Set the area of interest with **Change region**. Prepare an SDG 15.3.1
+   status dataset for that region using the :ref:`land degradation tutorial
+   <tut_land_degradation>`. For a scenario using a reporting-period indicator
+   or status input for ARR, also prepare its baseline indicator dataset.
+3. Use the **Completed runs** section to inspect output maps and reports. The
+   **Datasets** tab remains available for loading outputs and opening report
+   folders.
+
+The setup records the current area geometry when it is created. If the
+current area changes, return to the setup area or explicitly adopt the new
+area in the panel. Review affected selections and update or rerun results as
+needed. Setup selections are stored in QGIS settings; the datasets themselves
+remain in the usual Trends.Earth data directory. Each plan remembers its
+area fingerprint, selected datasets, value layers, exclusions, interventions,
+goals, name, years, and optimizer settings. Switching setups restores those selections. The current region
+is a global Trends.Earth setting, so switch it back manually if it differs
+from the restored scenario area. Working edits persist when switching tabs or
+reopening QGIS.
+
+At the top of the panel, choose an **Active setup** before preparing inputs.
+The settings button beside it opens actions to create a blank setup or save
+and load setup files. Enter its **Setup name** in the field below, then choose
+**Save name** or press Enter. The selection, name, and actions are grouped
+together so you can create or switch setups before configuring the analysis.
+
+ARR and land-type results created from the panel are selected
+automatically in their originating setup. **Completed runs** lists completed
+plans newest first and is collapsed by default. Use **Open map** and
+**Open report** to inspect a run without changing the setup. **Copy completed
+run to new setup...** makes a new editable setup. Independent hotspot and
+observed-counterbalancing tools remain under Experimental.
+
+.. note::
+   If a selection list has no layers, check the current region and complete
+   the required preceding analysis. Some lists contain compatible saved
+   Trends.Earth datasets for the selected region.
+
+Classify Avoid / Reduce / Reverse
+---------------------------------
+
+1. In **Prepare inputs**, select **Classify land...**. Select an SDG 15.3.1
+   indicator or status layer. Its recorded band type determines whether it
+   uses the **3-class indicator** or **7-class expanded status** encoding.
+2. Optionally select a Land Productivity Dynamics (LPD) layer. This 5-class
+   layer provides an early-warning signal for land that is not yet classified
+   as degraded by the overall SDG 15.3.1 status. For pixels that are not
+   degraded overall, LPD class 3 (stable but stressed) is assigned to Reduce;
+   the other valid LPD classes do not provide this Reduce signal.
+3. Optionally choose a custom risk raster, band, and threshold. Values above
+   the threshold indicate a Reduce (at-risk) pixel.
+4. Run the task. Inspect the ARR classification with **Map** and open the
+   assignment-reason band from **Datasets**. In the absence of risk and
+   productivity inputs, every valid pixel that is not degraded overall defaults
+   to Avoid. Supplying LPD, a custom risk raster, or both changes this process:
+   degraded overall pixels remain Reverse regardless of the optional inputs;
+   non-degraded pixels are Reduce when the LPD supplies class 3 or the custom
+   risk value exceeds the threshold, and are Avoid when the supplied inputs
+   are valid but provide no at-risk signal. If any supplied optional input is
+   missing for a non-degraded pixel, the pixel remains unclassified so missing
+   data are not interpreted as no risk. Consider the assignment-reason band
+   when reviewing the result.
+
+Explore hotspots and define land types
+--------------------------------------
+
+These analyses can be run independently of the optimized plan.
+
+* **Degradation Hotspot Prioritization**: Select a status layer and choose
+  first-level administrative units, a polygon file, or a regular fishnet
+  grid. Run the task and inspect the ranked zones and report. Rank 1 has the
+  highest degraded fraction. The encoding is taken from the selected band
+  type. Hotspot calculations use the full status raster extent and supplied
+  zones, so choose inputs that cover the area you intend to assess.
+* **Define land types...**: Add one or more categorical rasters representing
+  land potential, such as land cover and soil classes. Each unique
+  combination becomes a land type. Run the task to save a reusable layer for
+  the scenario breakdown or LDN counterbalancing assessment. The report in
+  the dataset folder lists the area of each land type. Plan reports use
+  these land type names when land types are selected in the setup.
+
+  To name the classes of an input raster, save a class key next to it with
+  the same file name and a ``.csv`` or ``.txt`` extension (for example
+  ``ecoregions.tif`` and ``ecoregions.csv``). The dialog shows which key was
+  found for each raster and how many classes it names. Format the key as
+  follows:
+
+  * One class per row. The **first column** is the integer class value used
+    in the raster and the **second column** is the class name. Other columns
+    are ignored.
+  * An optional header row is allowed, and column names can be anything. A
+    header row is recognised because its first cell is not a number.
+  * Separate columns with commas, tabs, semicolons, ``|`` or spaces. With
+    spaces, everything after the class value is the name.
+  * Put names that contain the separator in double quotes, for example
+    ``27,"São Tomé, Príncipe, and Annobón forests"``. Spreadsheet programs
+    add these quotes automatically when saving as CSV. In a key with only two
+    columns, unquoted commas in names are also accepted.
+  * Each class value can have only one name. Lines starting with ``#`` are
+    ignored, and QGIS colour-map exports can be used directly.
+
+  For example:
+
+  .. code-block:: text
+
+     value,name,biome
+     1,Albertine Rift montane forests,Tropical moist forests
+     27,"São Tomé, Príncipe, and Annobón forests",Tropical moist forests
+
+  Land type names join the class names of each input with " / ", for example
+  "Albertine Rift montane forests / Sandy loam". Classes without a name keep
+  their numeric value. The names appear in the land-types map legend, the
+  reports, and the **Land types** tab of **Applies to**.
+
+Build and run an optimized plan
+-------------------------------
+
+1. In **Prepare inputs**, choose an ARR classification and a compatible
+   baseline indicator. The ARR input supplies the BAU rate. For a later-period
+   indicator, choose a separate earlier baseline; for a status input, choose
+   its matching three-class baseline indicator. The panel checks period
+   metadata and recorded input checksums. Set the years for the BAU rate and
+   target year. Results are broken down by the selected land types. Without
+   land types, you can choose a land-cover dataset for the breakdown, or
+   leave it unset for no breakdown. Choose optional jurisdictions.
+   Jurisdiction polygons define regional goals and
+   reporting boundaries. The optimizer generates the planning units.
+2. In **Interventions and goals**, review the default Avoid, Reduce, and
+   Reverse interventions. The tables show compact summaries, with map, pencil
+   (edit), and delete icons on each row. Click the **Add intervention...** row
+   at the end of the table to open an editor, or click a pencil icon (or
+   double-click a row) to edit an existing intervention. In the resizable
+   editor, select eligible ARR classes, effectiveness (percent), and relative
+   cost per km². Optionally enter expected SOC or productivity-index change
+   per treated hectare by the target year, and choose an assumed destination
+   land-cover class for allocated pixels. These response rates and transitions
+   are scenario assumptions. **Save** applies and automatically saves the row;
+   **Cancel** discards its edits, including newly imported or drawn areas.
+   Costs can use any consistent relative or monetary unit; an optional cost
+   raster can describe spatial variation.
+3. Choose **Land cover for targeting** if goals or interventions should filter
+   by land-cover class. Its class labels come from the selected dataset's
+   legend. In the row editor, open **Choose areas and filters...** under
+   **Applies to** and select any combination of
+   areas, land types, and land-cover classes. Selected areas are combined
+   together; the land filters narrow that area. Draw a polygon, use
+   **Import areas from file...**, select features from a project layer, or
+   add administrative units. Imported polygons are copied into the setup.
+   When importing, optionally choose a name field and an ID field; with an ID
+   field, importing an updated version of the file later replaces the areas
+   with matching IDs. Areas are listed alphabetically and land-cover classes
+   show their legend colours. For a country-level
+   administrative setup area (ADM0), its ADM1 units are loaded automatically
+   when this dialog opens. The **Areas**, **Land types**, and **Land cover**
+   tabs each contain a searchable, scrollable selection table, so long lists
+   do not enlarge the window. Filtering a table does not discard selections.
+   Use **Add areas...** to import or draw areas or retry loading administrative
+   units if a download fails. Rename saved areas as
+   needed; remove an area only after removing it from every goal,
+   intervention, and exclusion that uses it. **Show on map** highlights the
+   row's eligible pixels and reports their area.
+4. Optionally add **Value layers** for goals that measure something other than
+   area, such as soil organic carbon or a biodiversity score. Click **Add value
+   layer...** and choose a band of a Trends.Earth dataset (land cover is listed
+   separately) or a previously imported planning input, or choose **Import new
+   dataset...** to copy a raster or polygon file into managed Trends.Earth
+   storage with its values, bands and nodata preserved. The list shows datasets
+   whose bounding footprints cover at least 99% of the current area. In the
+   value-layer dialog, give the layer a name, choose the raster band or numeric
+   field, and choose what the **Values are**:
+
+   * **Amount per hectare** (for example t C/ha), with the **Unit of totals**
+     (t C). **Show value range...** reports the observed range and a compact
+     histogram.
+   * **Score per hectare**, a unitless index.
+   * **Categories with a value per hectare**: choose **Discover categories from
+     data** (for land cover, classes come from the band's stored legend), then
+     enter a value per hectare for each category, or use **Set all values...**.
+     Check **No data** for categories that should count as missing.
+
+   Values are multiplied by pixel area. Pixels where a value layer used by any
+   goal has no data are not eligible for any intervention, so check the layer
+   covers the land you want to plan. Set **Value classes** for this layer
+   (default 32, range 2–1024). More classes give the optimizer finer choices,
+   at the cost of a larger model. Each layer retains its requested count when
+   additional layers are added. Layers with fewer distinct values can use
+   fewer classes. Each value layer row shows its
+   class count and has **Add to map**, edit and delete actions; a value layer
+   cannot be deleted while a goal uses it.
+5. Optionally choose **Edit exclusions...** under **Exclusions** to remove areas
+   or land-cover classes, such as protected areas or urban land, from the whole
+   plan. Exclusions apply to every intervention and goal. Targets in "% of
+   eligible area" leave excluded land out.
+6. Use the **Add goal...** row to add at least one goal. In its editor,
+   enter a name, choose the interventions that count, and set its **Applies
+   to** scope. Choose the **Measure**: **Area**, a value layer, or an outcome
+   response configured on the selected interventions. Outcome responses
+   require every selected intervention to have the same unit and reporting
+   period, and use treated-area counting. Then choose a direction:
+
+   * **At least** or **At most** makes a *target*: enter an amount and unit.
+     Area units include hectares, km², % of eligible area, % of selected area,
+     and a custom unit; value units are the layer's unit or % of eligible value;
+     outcome units are the response unit or % of eligible response capacity.
+   * **Maximize** or **Minimize** makes an *objective*, which has no amount.
+     Set its **Weight** if several objectives are combined as a weighted sum.
+
+   Goals can count treated area or effectiveness-weighted area. **Net
+   improvement vs BAU** counts Reverse by effectiveness and Avoid/Reduce by
+   effectiveness multiplied by the supplied per-pixel BAU loss-risk
+   probability. Provide a bounded risk raster for Avoid/Reduce goals using
+   this method. Its results are area-equivalent scenario estimates; interpret
+   them with the selected baseline, denominator, risk assumptions, and land
+   type scope. Goals are numbered; use the up and down arrows to change their
+   order, which matters when objectives are combined in goal order. The
+   hectares-per-unit conversion is displayed only for custom units and must
+   be positive. Delete rows with their delete icon; an intervention cannot be
+   deleted while any goal uses it, so first edit or delete those goals.
+7. In **Run settings**, choose the **Objective**:
+
+   * **Meet all targets at lowest cost**: every target is met at minimum cost;
+     objectives then choose among the cheapest plans.
+   * **Most benefit**: every target is met and the objectives are optimized
+     first, then cost. It needs at least one objective goal. The **Budget** is
+     optional; without one, an at-most target should limit how much land is
+     treated. A hint below the objective warns if neither limits the plan.
+   * **Best progress toward targets within a budget**: requires a positive
+     **Budget**; at-least targets are approached as closely as the budget
+     allows, then objectives are optimized, then cost.
+
+   With a budget, objectives come before cost: any budget left after the
+   targets is spent on the objectives, and cost is minimized among equally
+   good plans, so money is never spent without adding benefit. Choose the
+   lowest-cost objective for the cheapest plan; the report shows unspent budget.
+
+   With two or more objective goals, **Combine objectives** appears. **Weighted
+   sum** scales each objective by its best achievable value and applies the
+   goal weights. **In goal order** optimizes objectives in goal-table order,
+   keeping each within the **Objective tolerance** (default 0.1%) of its best.
+   Set value-layer resolution in each layer's **Value classes** control;
+   pixels within a class are still chosen using their own values. The
+   advanced **Risk classes** setting (default 32) affects only the loss-risk
+   raster; each intervention's optional cost raster has its own **Cost
+   classes**. The automatic planning-unit target is about 500,000 cells. Grid
+   units are split at goal and jurisdiction boundaries and where ARR, land
+   type, value class, or risk class changes. This preserves useful local
+   choices without creating a solver variable for every raster pixel.
+
+   **Maximum planning strata** (default 2,000,000) is a separate resource
+   guard. If the actual number of strata exceeds it, the run stops before
+   building summaries and the model. The run preserves requested class counts.
+   Reduce layer class counts or use a coarser planning grid. Raise the guard
+   only if enough memory is available.
+   Identifying strata also needs memory; a run can exhaust available memory
+   before reaching the guard.
+
+   Leave **Prefer compact intervention areas** selected to favor larger
+   patches. For a quicker trial run, uncheck it. The collapsed
+   **Advanced compactness settings** can adjust the cost/benefit trade-off,
+   whether neighboring interventions combine into one patch, and the time
+   limit. See :ref:`the compactness settings <ldn_planning_compactness>` for
+   details. Compactness is not a measure of connectivity; assess connections
+   between patches separately.
+8. Check the setup name in the top **Plan setup** group, then choose
+   **Optimize and run plan**. The job allocates the interventions, evaluates
+   the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include
+   an assumed scenario land-cover band. Outcome goals and the report identify
+   units, periods, denominators, achieved amounts, and areas shared across
+   goals.
+   **Completed runs** lists immutable results; use **Open map** and
+   **Open report** to inspect them. **Copy completed run to new setup...** makes a
+   new editable setup from the completed run. Setup edits persist in QGIS
+   settings. JSON exports contain configuration and dataset references;
+   keep the referenced rasters available in Trends.Earth. Restore or replace
+   any unavailable dataset before running. The report lists each
+   target's achieved amount and whether it was met, and each objective's value
+   and share of its best achievable value.
+
+Example: most soil carbon on 30% of forest
+------------------------------------------
+
+To reduce degradation on 30% of forest while protecting as much soil organic
+carbon as possible:
+
+1. Choose a land-cover dataset as **Land cover for targeting**.
+2. Add a value layer **Soil organic carbon** from a soil organic carbon dataset,
+   with values as **Amount per hectare** and unit **t C**.
+3. Edit an intervention (for example Avoid or Reduce) so it applies to the
+   forest land-cover class.
+4. Add a goal **Treat at most 30%**: **Area**, **At most**, 30 **% of eligible
+   area**, applying to forest.
+5. Add a goal **Maximize SOC**: **Value: Soil organic carbon**, **Maximize**,
+   applying to forest.
+6. Optionally exclude protected areas under **Exclusions**.
+7. Choose **Most benefit** and run the plan.
+
+The allocation treats the 30% of eligible forest holding the most soil carbon.
+The report shows the 30% limit as met and the captured carbon as a share of the
+best achievable.
+
+Effectiveness and cost values are assumptions. The BAU comparison projects
+future conditions and estimated treatment effects. Assessing observed gains
+and progress toward neutrality requires monitoring and like-for-like accounting.
+
+Assess observed counterbalancing
+--------------------------------
+
+To assess observed gains and losses, open **Experimental > LDN
+Counterbalancing**, select a 7-class expanded status layer and a saved layer
+from **Define Land Types**, and run the assessment. Inspect results for each
+land type. This assessment uses observed status data; scenario outputs
+describe projected effects.

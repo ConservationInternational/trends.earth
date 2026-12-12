@@ -1,0 +1,66 @@
+{
+  "format": "trends-earth-ldn-planning-setup",
+  "version": 1,
+  "setup": {
+    "task_name": "COL 02 - Silvopastoral reverse proxy (training)",
+    "interventions": [
+      {
+        "id": "restore-pasture",
+        "name": "Reverse degradation on grassland (pasture proxy)",
+        "arr_classes": [3],
+        "effectiveness": 0.6,
+        "relative_cost_per_km2": 5,
+        "land_cover_transition_to": 1,
+        "land_cover_classes": [2],
+        "land_cover_layer_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca:45"
+      }
+    ],
+    "goals": [
+      {
+        "id": "restoration-area",
+        "name": "Treat at least 10000 ha of degraded grassland",
+        "intervention_ids": ["restore-pasture"],
+        "direction": "at_least",
+        "amount": 10000,
+        "unit": "ha",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null
+      }
+    ],
+    "value_layers": [],
+    "exclusions": {},
+    "regions": {},
+    "scope_land_cover": {
+      "job_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca",
+      "band_index": 45,
+      "band_name": "Land cover",
+      "class_legend": {"1": "Tree-covered", "2": "Grassland", "3": "Cropland", "4": "Wetland", "5": "Artificial", "6": "Bare land", "7": "Water body"}
+    },
+    "comparison_job_id": null,
+    "optimization_settings": {
+      "objective": "min_cost",
+      "budget": null,
+      "planning_unit_target_cells": 500000,
+      "solver_backend": "scipy",
+      "max_run_seconds": 600,
+      "threads": 0,
+      "compactness": "off",
+      "risk_raster_path": null
+    },
+    "inputs": {
+      "area": {"name": "", "sha256": ""},
+      "selections": {},
+      "context": {
+        "breakdown": "none",
+        "year_initial": null,
+        "year_final": null,
+        "target_year": 2030,
+        "jurisdictions": "none",
+        "jurisdictions_path": null
+      },
+      "rate_arr_job_id": null,
+      "rate_source_period": null
+    }
+  }
+}

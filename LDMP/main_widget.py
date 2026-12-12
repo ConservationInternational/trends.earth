@@ -178,7 +178,8 @@ class RemoteStateRefreshWorker(UpdateWorker):
 class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
     _SUB_INDICATORS_TAB_PAGE: int = 0
     _DATASETS_TAB_PAGE: int = 1
-    _NEWS_TAB_PAGE: int = 2
+    _PLANNING_TAB_PAGE: int = 2
+    _NEWS_TAB_PAGE: int = 3
 
     iface: qgis.gui.QgisInterface
     refreshing_filesystem_cache: bool
@@ -220,6 +221,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         self.scheduler_paused = False
         self._pending_cache_refresh = False
         self.setupUi(self)
+        self.setup_planning_tab()
 
         # Initialize the news tab
         self._setup_news_tab()
@@ -637,6 +639,14 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
 
         super().closeEvent(event)
 
+    def setup_planning_tab(self):
+        from .ldn_planning_panel import PlanningPanel
+
+        self.planning_panel = PlanningPanel(self, self)
+        self.tabWidget.insertTab(
+            self._PLANNING_TAB_PAGE, self.planning_panel, self.tr("LDN Planning")
+        )
+
     def _setup_news_tab(self) -> None:
         """Initialize the news tab with news widgets."""
         from .news import NewsClient
@@ -958,6 +968,10 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         action_import_population_dataset.triggered.connect(
             self.import_population_dataset
         )
+        action_import_planning_input = self.import_menu.addAction(
+            self.tr("Import custom LDN planning dataset...")
+        )
+        action_import_planning_input.triggered.connect(self.import_planning_input)
         self.import_dataset_pb.setMenu(self.import_menu)
         self.import_dataset_pb.setIcon(
             QtGui.QIcon(os.path.join(ICON_PATH, "mActionSharingImport.svg"))
@@ -990,12 +1004,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         # to avoid accumulating duplicate signal connections.
         self.lineEdit_search.valueChanged.connect(self.filter_changed)
 
-        self.error_recode_menu = QtWidgets.QMenu()
-        action_create_error_recode = self.error_recode_menu.addAction(
-            self.tr("Create false positive/negative layer")
-        )
-        action_create_error_recode.triggered.connect(self.create_error_recode)
-        self.create_layer_pb.setMenu(self.error_recode_menu)
+        self.create_layer_pb.clicked.connect(self.create_error_recode)
         # self.create_layer_pb.setIcon(
         #    QtGui.QIcon(os.path.join(ICON_PATH, "cloud-download.svg")))
 
@@ -1558,6 +1567,13 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
     def import_population_dataset(self, action: QtWidgets.QAction):
         log("import_population_dataset called")
         dialogue = DlgDataIOImportPopulation(self)
+        dialogue.exec()
+
+    def import_planning_input(self, action: QtWidgets.QAction = None):
+        log("import_planning_input called")
+        from .ldn_planning_assets import DlgImportPlanningInput
+
+        dialogue = DlgImportPlanningInput(self)
         dialogue.exec()
 
 

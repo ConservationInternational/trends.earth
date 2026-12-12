@@ -1,0 +1,303 @@
+(ldn_planning_process)=
+
+# LDN Planning process diagrams
+
+These diagrams explain the planning tools' inputs, decisions, and outputs.
+For operating instructions, see the [planning tutorial](../training/ldnplanning.rst);
+for interpretation, see the [feature guide](ldnplanning.rst).
+
+## Overview: from setup inputs to optimized plans
+
+The three panel sections take a user from raster inputs to an optimized plan.
+Interventions, goals, value layers and exclusions define what is planned.
+
+```mermaid
+flowchart TD
+    Region["Choose region"] --> Prepare["1. Prepare inputs"]
+    Prepare --> Design["2. Interventions and goals"]
+    Design --> Run["3. Run plan"]
+    Run --> Results["Completed runs: maps and reports"]
+```
+
+The workflow is **ARR eligibility → exclusions → targets → objective →
+allocation**. Goals replace spatial targets, and the optimizer replaces manual
+pixel selection. A goal is either a *target* (at least or at most an amount of
+area or value) or an *objective* (maximize or minimize area or value). Value
+layers such as soil organic carbon let goals measure what the treated land
+holds, not just its area. Shared baseline, land-type, and
+jurisdiction settings belong in **Prepare inputs**. Completed runs are
+immutable, and setup edits do not change past outputs.
+
+The **Plan setup** selector and settings button are at the top of the panel,
+with the setup name directly below. Choose or create the setup before preparing
+its inputs; changes are saved automatically.
+
+## Shared intervention and goal scopes
+
+Each intervention and goal has a compact summary row with map, edit and delete
+actions. Use the final **Add intervention...** or **Add goal...** row to create
+a record. The edit action opens a resizable dialog; only **Save** commits edits.
+Within it, **Choose areas and filters...** opens the **Applies to** editor.
+Areas, land types and land-cover classes use searchable, scrollable tables in
+separate tabs. Country-level administrative setup areas automatically offer
+their ADM1 units. Selected regions are
+combined as a union; land-type and optional land-cover class selections are
+intersected with that area. Users choose readable labels rather than entering
+codes. Areas can be drawn on the map, imported from a polygon file, selected
+from project layers, or added as administrative units. Imported polygons are
+copied into the setup, so it does not depend on the source file; an optional
+ID field lets a later import of an updated file replace the matching areas.
+Areas are listed alphabetically and land-cover classes show their legend
+colours. Land-type choices update as soon as a land-type result is selected.
+The **Show on map** button previews the exact eligible pixels
+on the ARR grid, reports their area, and clears temporary preview data when the
+scope or setup changes. Search fields filter long area, land-type, and land-cover
+lists. Saved areas can be renamed, while removal is disabled as long as a goal
+or intervention references the area.
+
+## Prepare inputs: classify Avoid / Reduce / Reverse
+
+ARR identifies where each response is eligible. The status band's metadata
+determines its encoding. Optional risk and productivity inputs inform the
+classification; the assignment-reason band records the basis for each assignment.
+
+```mermaid
+flowchart TD
+    Status["SDG 15.3.1 data"] --> Classify["Classify land"]
+    Optional["Optional risk and<br/>productivity inputs"] --> Classify
+    Classify --> Map["Avoid / Reduce / Reverse map"]
+    Map --> Review["Inspect map and assignment reasons"]
+```
+
+The overall SDG 15.3.1 status is assessed first. Overall degraded pixels are
+Reverse regardless of the optional datasets. For pixels that are not degraded
+overall:
+
+- When neither a Land Productivity Dynamics (LPD) layer nor a custom risk
+  raster is supplied, valid pixels default to Avoid.
+- When an LPD layer is supplied, class 3 ("stable but stressed") is an
+  early-warning at-risk signal and is assigned to Reduce.
+- When a custom risk raster is supplied, values above the selected threshold
+  are assigned to Reduce.
+- When both inputs are supplied, a pixel can be Reduce from either signal,
+  but both supplied inputs must have valid values. A missing value in any
+  supplied optional input leaves a non-degraded pixel unclassified.
+- Valid non-degraded pixels with no at-risk signal are assigned to Avoid.
+
+Assess local risk separately when no optional risk or productivity input is
+supplied. The assignment-reason band distinguishes these default and at-risk
+assignments from missing-input cases.
+
+## Prepare inputs: define land types
+
+Land types group land with similar potential for reporting and like-for-like
+accounting. This is an optional preparation tool.
+
+```mermaid
+flowchart TD
+    Inputs["Choose categorical rasters"] --> Combine["Combine classes into land types"]
+    Combine --> Map["Inspect land-type map"]
+    Map --> Use["Use for land-type reporting"]
+```
+
+Land types can be used in intervention and goal scopes, scenario breakdowns, or
+observed counterbalancing. Keep their definitions consistent when comparing scenarios.
+Assess gains and losses separately within each land type.
+
+## Value layers: what a goal can measure
+
+A value layer gives every pixel a value per hectare. It is defined once per
+plan in **Interventions and goals > Value layers**, from a band of any
+Trends.Earth dataset or from an imported raster or polygon dataset. Importing
+a dataset preserves its values; the value layer states how to read them.
+
+```mermaid
+flowchart TD
+    Data["Trends.Earth dataset or imported<br/>raster / polygon data"] --> Define["Define value layer"]
+    Define --> Kind{"Values are"}
+    Kind --> Amount["Amount per hectare<br/>(e.g. t C/ha)"]
+    Kind --> Score["Score per hectare<br/>(unitless index)"]
+    Kind --> Classes["Categories with a value<br/>per hectare"]
+    Amount --> Goal["Use in goals"]
+    Score --> Goal
+    Classes --> Goal
+```
+
+For categories, such as land-cover classes, the dialog lists every class,
+using the band's stored legend for land cover, and each class gets a value per
+hectare. Classes can also be marked **No data**. The optimizer multiplies values
+by pixel area, so goal totals are in the layer's unit (for example t C).
+
+Pixels where a value layer used by a goal has no data are **ineligible** for
+every intervention: a goal is never met or maximized on land whose value is
+unknown. The run report gives the area removed this way. Value layers that no
+goal uses do not affect the plan.
+
+## Exclusions
+
+**Exclusions** remove areas or land-cover classes, such as protected areas or
+urban land, from the whole plan. They apply to every intervention and goal.
+Excluded land is not eligible, so targets in "% of eligible area" leave it out;
+targets in "% of selected area" still include it in the region's area.
+
+## Interventions, goals, and optimizer
+
+Interventions identify an action, eligible ARR classes and land types,
+effectiveness, and relative cost per km². Goals define what is measured (area
+or a value layer), the direction, the region, and the accounting method for one
+or more interventions:
+
+| Direction | Kind | Example |
+| --- | --- | --- |
+| At least | Target | At least 2,000 km² of effective Reverse treatment in a region |
+| At most | Target | Treat at most 30% of eligible forest |
+| Maximize | Objective | Capture as much soil organic carbon as possible |
+| Minimize | Objective | Treat as little erosion-prone land as possible |
+
+The run objective decides how targets and objectives are traded:
+
+| Objective | Targets | Order of optimization | Budget |
+| --- | --- | --- | --- |
+| Meet all targets at lowest cost (default) | Must be met | Cost, then objectives | None |
+| Most benefit | Must be met | Objectives, then cost | Optional |
+| Best progress toward targets within a budget | As close as possible | Target shortfall, then objectives, then cost | Required |
+
+*Most benefit* needs at least one objective goal; an at-most target or a budget
+limits how much land it treats. In budget mode, objectives come before cost
+because the budget is money available to spend: once targets are as close as
+possible, the rest of the budget is used to increase the objectives, and cost is
+then minimized among equally good plans. A plan never spends money that adds
+no benefit, and the report shows any unspent budget.
+
+With two or more objective goals, choose how they combine:
+
+- **Weighted sum**: each objective is scaled by its best achievable value, so
+  goals in different units are comparable, and the weights set their relative
+  importance.
+- **In goal order**: objectives are optimized in the order of the goal table,
+  each kept within the **objective tolerance** (default 0.1%) of its best before
+  the next is considered. Use the arrows in the goal table to reorder goals.
+
+```mermaid
+flowchart TD
+    ARR["ARR eligibility"] --> Units["Derive raster-based planning units"]
+    Exclusions["Plan exclusions and<br/>value-layer nodata"] --> Units
+    Values["Value layers"] --> Units
+    Goal["Interventions, targets and objectives"] --> Model["Build allocation model"]
+    Units --> Model
+    Cost["Relative cost / optional per-intervention cost rasters"] --> Model
+    Model --> Solve["Solve with open-source HiGHS"]
+    Solve --> Allocation["Allocate whole raster pixels"]
+    Allocation --> BAU["Evaluate allocation against BAU"]
+    BAU --> Results["Map, goal diagnostics, and report"]
+```
+
+Planning units are automatically derived from the raster grid with a target of
+about 500,000 cells. Blocks are split at goal and jurisdiction boundaries and
+where ARR class, land type, value class, or risk class differs. Value classes
+are quantile classes of each used value layer. Set **Value classes** in each
+value-layer editor (default 32 each); adding layers never reduces these
+counts. The model uses each class's exact value total, and the
+pixel writer ranks pixels within a class by their own values. This gives
+the solver regional and local choices without making an entire administrative
+level-1 polygon one unit or creating one variable per pixel.
+
+More classes give finer choices but can create more combinations across layers.
+The separate advanced **Maximum planning strata** guard (default 2,000,000)
+checks actual strata, including grid, scope, land-type, and other splits—not
+the theoretical product of class counts. Exceeding it stops the run before
+stratum summaries and model construction, with instructions to reduce
+resolution or explicitly raise the limit; it never coarsens layers automatically.
+It is not a memory guarantee because identifying strata also needs raster
+arrays. **Risk classes** independently controls loss-risk raster binning
+(default 32), without changing value-layer resolution.
+
+Each intervention may have its own cost raster of per-pixel multipliers of its
+relative cost. Cost rasters do not split strata (except where an intervention's
+raster has no data, which makes those pixels ineligible for that intervention
+only). Each stratum stores the area-weighted mean multiplier per intervention,
+and the model groups strata by quantile classes of those means, set by the
+intervention's **Cost classes** (default 32). The model therefore sees cost
+differences between grid cells, while the number of strata is unchanged.
+
+### Compactness and connectivity
+
+**Prefer compact intervention areas** is checked by default. It favors fewer,
+larger treated patches while keeping targets and hard constraints in force.
+Uncheck it to skip compactness, for example during a quicker trial run.
+
+The collapsed **Advanced compactness settings** group is disabled when the
+checkbox is off. Its defaults are **Automatic** balance, a **10%** maximum
+cost-or-benefit loss, no combining of different interventions into one patch,
+and an **Automatic** time limit. Choose **More efficient** to give up less
+cost or benefit, or **More compact** to favor larger patches. The loss limit
+can be adjusted from 0 to 50%; it caps the change relative to the best
+non-compact plan and does not relax target shortfall. Enable **Allow patches
+to combine different interventions** when neighboring areas with different
+actions should count as one patch. The automatic time limit uses a share of the
+overall run time limit; **Restore defaults** resets the checkbox and compactness
+settings. The report summarizes the compactness trade-off and changes in
+boundary and patch statistics.
+
+If the plan has more than about 3,000,000 candidate combinations of planning
+area and intervention, or the time limit runs out first, the exact compactness
+solve is skipped and a faster approximate grouping is used. Goals, budgets and
+limits are still met, but areas may be more scattered. The plan's result
+summary then shows **Exact compactness solve skipped**, and the report explains
+why.
+
+Compactness is not functional connectivity. It does not evaluate paths,
+corridors, or whether selected areas connect to habitat or to each other. A
+connectivity-importance surface can be used as a value layer with a maximize
+goal, but this only favors locations valued by that surface; it does not
+guarantee connected patches. Connectivity-dependent requirements need a
+connectivity model or constraint, not just a compactness objective.
+
+### Example: most soil carbon on 30% of forest
+
+1. Add a value layer **Soil organic carbon** (amount per hectare, unit t C).
+2. Add an intervention scoped to the forest land-cover class.
+3. Add a goal: **Area**, **At most**, 30 **% of eligible area**, scoped to forest.
+4. Add a goal: **Value: Soil organic carbon**, **Maximize**, scoped to forest.
+5. Optionally exclude protected areas, choose **Most benefit**, and run.
+
+The plan treats the 30% of eligible forest with the most soil carbon.
+
+The run allocates whole pixels and reports any difference between fractional
+optimization amounts and realizable pixel totals. The same run evaluates the
+allocation against BAU. This projection depends on data and effectiveness
+assumptions; it is not an observed assessment. **Completed runs** opens the
+allocation map and report. **Copy completed run to new setup...** copies settings
+to a new editable setup from that run; JSON setup files contain references and settings,
+not raster data.
+
+## Independent tool: degradation hotspots
+
+Hotspots rank geographic zones by observed degradation fraction. This independent
+analysis can complement ARR-based intervention ranking and scenarios.
+
+```mermaid
+flowchart TD
+    Status["SDG land condition"] --> Rank["Rank zones by degraded fraction"]
+    Zones["Administrative units, polygons,<br/>or a grid"] --> Rank
+    Rank --> Result["Inspect hotspot map and report"]
+```
+
+The hotspot analysis uses the full status raster extent and the supplied zones.
+Choose inputs that cover the intended analysis area. Rank 1 has the highest
+degraded fraction.
+
+## Independent tool: observed counterbalancing
+
+Observed counterbalancing uses measured status changes. Scenario results
+provide a separate view of projected intervention benefits.
+
+```mermaid
+flowchart TD
+    Status["Observed status changes"] --> Balance["Compare gains and losses<br/>within each land type"]
+    Types["Land-type definitions"] --> Balance
+    Balance --> Report["Inspect counterbalancing report"]
+```
+
+Assess gains and losses within each land type. Scenario expected gains and
+avoided losses describe possible future effects.

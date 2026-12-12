@@ -178,6 +178,11 @@ def validate_vector_path() -> tuple[Path, str]:
 class AOI:
     def __init__(self, crs_dst):
         self.crs_dst = crs_dst
+        self._meridian_split_cache = {}
+        self._calc_frac_overlap_cache = {}
+        self._raster_coverage_cache = {}
+        self._raster_coverage_geometry = None
+        self._geojson_checksum = None
 
     def get_crs_dst_wkt(self):
         return self.crs_dst.toWkt()
@@ -213,6 +218,7 @@ class AOI:
                 f"type: {lyr.wkbType()}"
             )
         self.l = _transform_layer(lyr, self.crs_dst, datatype=self.datatype, wrap=wrap)
+        self._clear_geometry_caches()
         invalidate_aoi_cache()
 
     def update_from_geojson(
@@ -241,7 +247,15 @@ class AOI:
         if not lyr.isValid():
             raise RuntimeError("Failed to add geojson to temporary layer.")
         self.l = _transform_layer(lyr, self.crs_dst, datatype=self.datatype, wrap=wrap)
+        self._clear_geometry_caches()
         invalidate_aoi_cache()
+
+    def _clear_geometry_caches(self):
+        self._meridian_split_cache.clear()
+        self._calc_frac_overlap_cache.clear()
+        self._raster_coverage_cache.clear()
+        self._raster_coverage_geometry = None
+        self._geojson_checksum = None
 
     def get_unary_geometry(self):
         "Calculate a single feature that is the union of all the features in layer"
@@ -278,6 +292,10 @@ class AOI:
             raise ValueError(f'Unrecognized out_type "{out_type}"')
         if out_format not in ["geojson", "wkt"]:
             raise ValueError(f'Unrecognized out_format "{out_format}"')
+
+        cache_key = (out_type, out_format, warn)
+        if cache_key in self._meridian_split_cache:
+            return self._meridian_split_cache[cache_key]
 
         union = self.get_unary_geometry()
 
@@ -320,10 +338,12 @@ class AOI:
             # from both hemispheres is not significantly smaller than that of
             # the original polygon.
             log("AOI being processed in one piece (does not cross 180th meridian)")
-            return (False, [pieces_union_txt])
+            result = (False, [pieces_union_txt])
         else:
             log("AOI crosses 180th meridian - splitting AOI into two geojsons.")
-            return (True, pieces_txt)
+            result = (True, pieces_txt)
+        self._meridian_split_cache[cache_key] = result
+        return result
 
     def get_aligned_output_bounds(self, f):
         wkts = self.meridian_split(out_format="wkt", warn=False)[1]
@@ -482,6 +502,7 @@ class AOI:
         else:
             self.l = l_buffered
             self.datatype = "polygon"
+            self._clear_geometry_caches()
         return True
 
     def isValid(self):
@@ -493,6 +514,9 @@ class AOI:
 
         Used to calculate "within" with a tolerance
         """
+        if geom in self._calc_frac_overlap_cache:
+            return self._calc_frac_overlap_cache[geom]
+
         _, aoi_wkts = self.meridian_split(out_type="extent", out_format="wkt")
 
         # Handle case of a point with zero area
@@ -501,6 +525,7 @@ class AOI:
         if in_geom_area == 0:
             aoi_geom = ogr.CreateGeometryFromWkt(aoi_wkts)
             if aoi_geom.Within(in_geom):
+                self._calc_frac_overlap_cache[geom] = 1
                 return 1
 
         total_aoi_area = 0
@@ -514,13 +539,15 @@ class AOI:
             # Calculate the area of this piece of the AOI that the input geom covers
             area_covered += aoi_geom.Intersection(in_geom).GetArea()
         try:
-            return area_covered / total_aoi_area
+            result = area_covered / total_aoi_area
         except ZeroDivisionError:
             log(
                 f"Got ZeroDivisionError processing aoi wkts {aoi_wkts}. "
                 "Returning 0 for area of overlap"
             )
-            return 0
+            result = 0
+        self._calc_frac_overlap_cache[geom] = result
+        return result
 
     def calc_disjoint(self, geom):
         """

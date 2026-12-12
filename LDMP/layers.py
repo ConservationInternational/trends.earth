@@ -270,6 +270,69 @@ style_text_dict = {
     "counterbalancing_spatial_units_title": tr_layers.tr(
         "LDN Counterbalancing - Spatial Units ({year_initial}-{year_final})"
     ),
+    # LDN Planning - Avoid/Reduce/Reverse
+    "ldn_planning_arr_title": tr_layers.tr(
+        "LDN Planning - Avoid/Reduce/Reverse ({year_initial}-{year_final})"
+    ),
+    "ldn_planning_arr_avoid": tr_layers.tr(
+        "Avoid (healthy land - protect from future degradation)"
+    ),
+    "ldn_planning_arr_reduce": tr_layers.tr(
+        "Reduce (at-risk land - apply SLM to slow degradation)"
+    ),
+    "ldn_planning_arr_reverse": tr_layers.tr(
+        "Reverse (degraded land - reverse degradation to generate counterbalancing gains)"
+    ),
+    # LDN Planning - Degradation Hotspots (% of zone degraded)
+    "ldn_planning_hotspots_title": tr_layers.tr(
+        "LDN Planning - Degradation Hotspots (% of zone degraded, {year_initial}-{year_final})"
+    ),
+    "ldn_planning_hotspots_0_10": tr_layers.tr("0-10% degraded"),
+    "ldn_planning_hotspots_10_25": tr_layers.tr("10-25% degraded"),
+    "ldn_planning_hotspots_25_50": tr_layers.tr("25-50% degraded"),
+    "ldn_planning_hotspots_50_75": tr_layers.tr("50-75% degraded"),
+    "ldn_planning_hotspots_75_90": tr_layers.tr("75-90% degraded"),
+    "ldn_planning_hotspots_90_100": tr_layers.tr("90-100% degraded"),
+    # LDN Planning - Analysis Zones
+    "ldn_planning_zones_title": tr_layers.tr("LDN Planning - Land Types"),
+    "ldn_arr_reason_title": tr_layers.tr("LDN Planning - ARR assignment reason"),
+    "ldn_planning_input_title": tr_layers.tr("LDN Planning input - {description}"),
+    "ldn_arr_unknown_status": tr_layers.tr("Unknown status"),
+    "ldn_arr_degraded": tr_layers.tr("Degraded status"),
+    "ldn_arr_stressed": tr_layers.tr("Stressed productivity"),
+    "ldn_arr_risk": tr_layers.tr("Risk above threshold"),
+    "ldn_arr_stressed_risk": tr_layers.tr(
+        "Stressed productivity and risk above threshold"
+    ),
+    "ldn_arr_default": tr_layers.tr("No risk source: default Avoid"),
+    "ldn_arr_missing_input": tr_layers.tr("Required risk input missing"),
+    "ldn_arr_no_signal": tr_layers.tr("Configured risk inputs: no risk signal"),
+    # LDN Planning - Scenario probability surfaces
+    "ldn_planning_scenario_reverse_title": tr_layers.tr(
+        "LDN Planning - Scenario P(reverse) (%, {year_initial}-{year_final})"
+    ),
+    "ldn_planning_scenario_reduce_title": tr_layers.tr(
+        "LDN Planning - Scenario P(reduce) (%, {year_initial}-{year_final})"
+    ),
+    "ldn_planning_scenario_avoid_title": tr_layers.tr(
+        "LDN Planning - Scenario P(avoid) (%, {year_initial}-{year_final})"
+    ),
+    "ldn_plan_arr_title": tr_layers.tr("LDN Plan - Allocated ARR class"),
+    "ldn_plan_intervention_title": tr_layers.tr("LDN Plan - Intervention"),
+    "ldn_plan_share_title": tr_layers.tr("LDN Plan - Planning unit treated share (%)"),
+    "ldn_plan_scenario_reverse_title": tr_layers.tr(
+        "LDN Plan - Scenario P(reverse) (%)"
+    ),
+    "ldn_plan_scenario_reduce_title": tr_layers.tr("LDN Plan - Scenario P(reduce) (%)"),
+    "ldn_plan_scenario_avoid_title": tr_layers.tr("LDN Plan - Scenario P(avoid) (%)"),
+    "ldn_plan_untreated": tr_layers.tr("Untreated"),
+    "ldn_planning_scenario_0": tr_layers.tr("0% (no intervention)"),
+    "ldn_scenario_not_eligible": tr_layers.tr("Not eligible (other ARR class)"),
+    "ldn_planning_scenario_0_20": tr_layers.tr("0-20%"),
+    "ldn_planning_scenario_20_40": tr_layers.tr("20-40%"),
+    "ldn_planning_scenario_40_60": tr_layers.tr("40-60%"),
+    "ldn_planning_scenario_60_80": tr_layers.tr("60-80%"),
+    "ldn_planning_scenario_80_100": tr_layers.tr("80-100%"),
     "sdg_progress_title": tr_layers.tr(
         "SDG 15.3.1 Progress ({baseline_year_initial}-{baseline_year_final} vs {progress_year_initial}-{progress_year_final})"
     ),
@@ -565,6 +628,99 @@ def create_categorical_transitions_color_ramp_from_legend(nesting):
     return create_categorical_color_ramp(nesting.child.get_transitions_ramp_items())
 
 
+# Okabe-Ito colorblind-safe anchor colors (black is reserved for nodata).
+_OKABE_ITO_RGB: list[tuple[int, int, int]] = [
+    (230, 159, 0),  # Orange
+    (86, 180, 233),  # Sky blue
+    (0, 158, 115),  # Bluish green
+    (240, 228, 66),  # Yellow
+    (0, 114, 178),  # Blue
+    (213, 94, 0),  # Vermillion
+    (204, 121, 167),  # Reddish purple
+]
+
+
+def _lerp_okabe(pos: float) -> str:
+    """Return a hex colour string for *pos* in [0, len(_OKABE_ITO_RGB) - 1].
+
+    Linearly interpolates between adjacent Okabe-Ito anchor colours.
+    """
+    anchors = _OKABE_ITO_RGB
+    idx = min(int(pos), len(anchors) - 2)
+    t = pos - idx
+    c1, c2 = anchors[idx], anchors[idx + 1]
+    r, g, b = (round(c1[k] + t * (c2[k] - c1[k])) for k in range(3))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def _okabe_colors(count: int) -> list[str]:
+    """Return *count* colours evenly spaced through the Okabe-Ito anchors."""
+    n_anchors = len(_OKABE_ITO_RGB)
+    return [
+        _lerp_okabe(i * (n_anchors - 1) / max(count - 1, 1) if count > 1 else 0.0)
+        for i in range(count)
+    ]
+
+
+def create_interventions_color_ramp(band_info: dict):
+    """Exact categorical ramp for an LDN plan intervention-ID band.
+
+    Codes come from ``metadata["interventions"]`` (intervention ID -> code);
+    ``metadata["intervention_labels"]`` (code -> name) supplies legend labels,
+    falling back to the intervention ID.
+    """
+    metadata = band_info.get("metadata", {})
+    codes = {
+        int(code): str(intervention_id)
+        for intervention_id, code in (metadata.get("interventions") or {}).items()
+    }
+    labels = metadata.get("intervention_labels") or {}
+    result = [
+        QgsColorRampShader.ColorRampItem(-32768, QColor("#000000"), "nodata"),
+        QgsColorRampShader.ColorRampItem(
+            0, QColor("#d9d9d9"), tr_style_text("ldn_plan_untreated")
+        ),
+    ]
+    ordered = sorted(codes)
+    for code, color in zip(ordered, _okabe_colors(len(ordered))):
+        result.append(
+            QgsColorRampShader.ColorRampItem(
+                code, QColor(color), str(labels.get(str(code), codes[code]))
+            )
+        )
+    return result
+
+
+def create_land_types_color_ramp(band_info: dict):
+    """Generate an exact categorical color ramp for a land types band.
+
+    Linearly interpolates through the Okabe-Ito anchor colours to produce
+    exactly *n_land_types* evenly-spaced colours.  For n_land_types == 1 the
+    first anchor colour is used; for n_land_types == len(_OKABE_ITO_RGB) the
+    anchors are returned exactly.  A nodata item (value 0, black) is prepended
+    so ``style_layer`` can strip it and register it as a QGIS user-nodata
+    range.
+    """
+    metadata = band_info.get("metadata", {})
+    n_land_types = metadata.get("n_land_types", 1)
+    labels = metadata.get("land_type_labels") or {}
+    n_anchors = len(_OKABE_ITO_RGB)
+
+    result = [QgsColorRampShader.ColorRampItem(0, QColor("#000000"), "nodata")]
+    for i in range(n_land_types):
+        # Evenly space n_land_types positions across [0, n_anchors - 1].
+        pos = (
+            i * (n_anchors - 1) / max(n_land_types - 1, 1) if n_land_types > 1 else 0.0
+        )
+        hex_color = _lerp_okabe(pos)
+        result.append(
+            QgsColorRampShader.ColorRampItem(
+                i + 1, QColor(hex_color), labels.get(str(i + 1), str(i + 1))
+            )
+        )
+    return result
+
+
 def create_categorical_with_dynamic_ramp_color_ramp(style_config, band_info):
     ramp_items = style_config["ramp"]["items"]
     result = []
@@ -716,7 +872,7 @@ def _create_color_ramp(
 ):
     ramp_type = style_config["ramp"]["type"]
 
-    if ramp_type == "categorical":
+    if ramp_type in ("categorical", "discrete"):
         result = create_categorical_color_ramp(style_config["ramp"]["items"])
     elif ramp_type == "categorical from legend":
         result = create_categorical_color_ramp_from_legend(
@@ -730,6 +886,10 @@ def _create_color_ramp(
         result = create_categorical_with_dynamic_ramp_color_ramp(
             style_config, band_info
         )
+    elif ramp_type == "land_types":
+        result = create_land_types_color_ramp(band_info)
+    elif ramp_type == "categorical interventions":
+        result = create_interventions_color_ramp(band_info)
     elif ramp_type == "zero-centered stretch":
         # Set a colormap centred on zero, going to the max of the min and max
         # extreme value significant to three figures.
@@ -941,7 +1101,9 @@ def style_layer(
             # Capture the nodata colour from the ramp item before stripping it,
             # so it can be written into the QML renderer's nodataColor attribute.
             nodata_items = [item for item in color_ramp if item.value == no_data_value]
-            if nodata_items:
+            if style.get("ramp", {}).get("nodata transparent", False):
+                nodata_color = ""
+            elif nodata_items:
                 nodata_color = nodata_items[0].color.name()
             else:
                 # For stretch ramps the nodata item is stored at a scaled value;
@@ -1101,17 +1263,18 @@ def _try_load_vector_layer(layer_path: str, name: str) -> "QgsVectorLayer":
     layer = _load_vector_sublayer(layer_path)
     if layer is not None:
         if layer.isValid():
-            found = False
             layers = QgsProject.instance().mapLayers()
+            new_src = layer.source().split("|")[0]
             for lyr in layers.values():
-                if lyr.source().split("|")[0] == layer.source().split("|")[0]:
-                    found = True
-            if not found:
-                layer.setName(name)
-                QgsProject.instance().addMapLayer(layer)
-                return layer
-            else:
-                return layer  # Layer already exists
+                if lyr.source().split("|")[0] == new_src:
+                    # Return the *existing* project layer, not the temp one,
+                    # so callers that set custom properties (e.g. job_id) or
+                    # start editing affect the layer that is actually loaded.
+                    return lyr
+            # No existing layer — add the new one.
+            layer.setName(name)
+            QgsProject.instance().addMapLayer(layer)
+            return layer
     else:
         found = False
         layers = QgsProject.instance().mapLayers()

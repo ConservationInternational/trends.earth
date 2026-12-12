@@ -222,14 +222,29 @@ differences between grid cells, while the number of strata is unchanged.
 
 ### Compactness and connectivity
 
-The advanced **Compactness** setting minimizes the boundary of treated patches.
-**Standard** is the default and preserves every optimization-stage value; it
-chooses only among equally good plans. **Allow bounded trade-off** lets each
-stage deteriorate by up to a user-set percentage (5% by default) before
-minimizing boundary.
-This can permit more target shortfall, more cost, or less benefit, depending on
-the stage order, but hard constraints such as budgets and at-most targets still
-apply. **Off** skips this optimization.
+**Prefer compact intervention areas** is checked by default. It favors fewer,
+larger treated patches while keeping targets and hard constraints in force.
+Uncheck it to skip compactness, for example during a quicker trial run.
+
+The collapsed **Advanced compactness settings** group is disabled when the
+checkbox is off. Its defaults are **Automatic** balance, a **10%** maximum
+cost-or-benefit loss, no combining of different interventions into one patch,
+and an **Automatic** time limit. Choose **More efficient** to give up less
+cost or benefit, or **More compact** to favor larger patches. The loss limit
+can be adjusted from 0 to 50%; it caps the change relative to the best
+non-compact plan and does not relax target shortfall. Enable **Allow patches
+to combine different interventions** when neighboring areas with different
+actions should count as one patch. The automatic time limit uses a share of the
+overall run time limit; **Restore defaults** resets the checkbox and compactness
+settings. The report summarizes the compactness trade-off and changes in
+boundary and patch statistics.
+
+If the plan has more than about 3,000,000 candidate combinations of planning
+area and intervention, or the time limit runs out first, the exact compactness
+solve is skipped and a faster approximate grouping is used. Goals, budgets and
+limits are still met, but areas may be more scattered. The plan's result
+summary then shows **Exact compactness solve skipped**, and the report explains
+why.
 
 Compactness is not functional connectivity. It does not evaluate paths,
 corridors, or whether selected areas connect to habitat or to each other. A

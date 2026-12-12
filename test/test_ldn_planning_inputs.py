@@ -45,19 +45,73 @@ def make_raster(path, values):
 
 
 class PlanningDatasetTests(unittest.TestCase):
+    def coverage_aoi(self, wkt):
+        from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry
+
+        from LDMP.areaofinterest import AOI
+
+        aoi = AOI(QgsCoordinateReferenceSystem("EPSG:4326"))
+        aoi.update_from_geojson(json.loads(QgsGeometry.fromWkt(wkt).asJson()))
+        return aoi
+
     def test_dataset_footprint_coverage_uses_exact_aoi_polygons(self):
         from LDMP.data_io import _dataset_footprint_coverage
 
-        aoi = Mock()
-        aoi.meridian_split.return_value = (
-            False,
-            ["MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 0, 3 0, 3 1, 2 1, 2 0)))"],
+        aoi = self.coverage_aoi(
+            "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 0, 3 0, 3 1, 2 1, 2 0)))"
         )
         result = SimpleNamespace(get_extents=lambda: [(0, 0, 1, 1)])
 
         coverage = _dataset_footprint_coverage(aoi, result)
 
         self.assertAlmostEqual(coverage, 0.5, places=2)
+
+    def test_footprint_coverage_reuses_measurements_and_invalidates_with_geometry(self):
+        from qgis.core import QgsDistanceArea
+
+        from LDMP.data_io import _dataset_footprint_coverage
+        from LDMP.ldn_planning_panel import _cached_area_checksum
+
+        aoi = self.coverage_aoi("POLYGON ((0 0, 2 0, 2 1, 0 1, 0 0))")
+        original_checksum = _cached_area_checksum(aoi)
+        result = SimpleNamespace(get_extents=lambda: [(0, 0, 1, 1)])
+        measurement = Mock(wraps=QgsDistanceArea())
+        with patch("LDMP.data_io.qgis.core.QgsDistanceArea", return_value=measurement):
+            self.assertAlmostEqual(_dataset_footprint_coverage(aoi, result), 0.5, 2)
+            self.assertEqual(measurement.measureArea.call_count, 2)
+            for _ in range(10):
+                self.assertAlmostEqual(_dataset_footprint_coverage(aoi, result), 0.5, 2)
+            self.assertEqual(measurement.measureArea.call_count, 2)
+            # A different footprint reuses the AOI's geodesic area.
+            tiled = SimpleNamespace(
+                get_extents=lambda: [(0, 0, 0.75, 1), (0.25, 0, 1, 1)]
+            )
+            self.assertAlmostEqual(_dataset_footprint_coverage(aoi, tiled), 0.5, 2)
+            self.assertEqual(measurement.measureArea.call_count, 3)
+            aoi.update_from_geojson(
+                {
+                    "type": "Polygon",
+                    "coordinates": [[[0, 0], [4, 0], [4, 1], [0, 1], [0, 0]]],
+                }
+            )
+            self.assertAlmostEqual(_dataset_footprint_coverage(aoi, result), 0.25, 2)
+            self.assertEqual(measurement.measureArea.call_count, 5)
+            self.assertNotEqual(_cached_area_checksum(aoi), original_checksum)
+
+    def test_covering_footprints_do_not_remeasure_the_whole_polygon(self):
+        from qgis.core import QgsDistanceArea
+
+        from LDMP.data_io import _dataset_footprint_coverage
+
+        aoi = self.coverage_aoi("POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))")
+        measurement = Mock(wraps=QgsDistanceArea())
+        with patch("LDMP.data_io.qgis.core.QgsDistanceArea", return_value=measurement):
+            for padding in range(10):
+                result = SimpleNamespace(
+                    get_extents=lambda p=padding: [(-p, -p, 1 + p, 1 + p)]
+                )
+                self.assertEqual(_dataset_footprint_coverage(aoi, result), 1.0)
+            self.assertEqual(measurement.measureArea.call_count, 1)
 
     def test_value_source_picker_filters_by_aoi_coverage(self):
         from te_schemas.results import RasterResults, VectorResults
@@ -424,6 +478,8 @@ class PlanningDatasetTests(unittest.TestCase):
                 str(Path(directory) / "settings.ini"), QtCore.QSettings.Format.IniFormat
             )
             panel = PlanningPanel(Mock(), settings=settings)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
             panel._inputs()["selections"] = {
                 "land_types": {"job_id": "land", "area_sha256": "area-a"}
             }
@@ -434,6 +490,7 @@ class PlanningDatasetTests(unittest.TestCase):
             for job in (land, arr):
                 manager.relevant_jobs.append(job)
                 manager.processed_local_job.emit(job)
+                QtWidgets.QApplication.processEvents()
                 QtWidgets.QApplication.processEvents()
             self.assertEqual(panel.combos["land_types"].currentText(), "land")
             self.assertEqual(
@@ -1027,6 +1084,7 @@ class PlanningPanelTests(unittest.TestCase):
                 params={"aoi_checksum": "area-a"},
             )
         ]
+        signals.relevant_jobs = jobs
 
         @functools.lru_cache(maxsize=1)
         def cached_baselines():
@@ -1050,6 +1108,8 @@ class PlanningPanelTests(unittest.TestCase):
                 str(Path(directory) / "settings.ini"), QtCore.QSettings.Format.IniFormat
             )
             panel = PlanningPanel(Mock(), settings=settings)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
             panel.refresh()
             panel.baseline_combo.setCurrentIndex(
                 panel.baseline_combo.findData("baseline-1:1")
@@ -1078,6 +1138,7 @@ class PlanningPanelTests(unittest.TestCase):
                 )
                 jobs.append(job)
                 signal.emit(job)
+                QtWidgets.QApplication.processEvents()
                 QtWidgets.QApplication.processEvents()
                 self.assertGreaterEqual(
                     panel.baseline_combo.findData(f"baseline-{suffix}:1"), 0

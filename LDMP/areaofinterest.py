@@ -180,6 +180,9 @@ class AOI:
         self.crs_dst = crs_dst
         self._meridian_split_cache = {}
         self._calc_frac_overlap_cache = {}
+        self._raster_coverage_cache = {}
+        self._raster_coverage_geometry = None
+        self._geojson_checksum = None
 
     def get_crs_dst_wkt(self):
         return self.crs_dst.toWkt()
@@ -250,6 +253,9 @@ class AOI:
     def _clear_geometry_caches(self):
         self._meridian_split_cache.clear()
         self._calc_frac_overlap_cache.clear()
+        self._raster_coverage_cache.clear()
+        self._raster_coverage_geometry = None
+        self._geojson_checksum = None
 
     def get_unary_geometry(self):
         "Calculate a single feature that is the union of all the features in layer"

@@ -23,8 +23,9 @@ map, optimization diagnostics, and a BAU comparison. **Completed runs** opens
 maps and reports without changing the active setup.
 
 ARR classification, land-type definition, and plan execution are accessed from
-this tab. Independent hotspot and observed-counterbalancing
-tools remain available under Experimental.
+this tab. Use the region selector at the top of the tab to set the analysis
+area before opening the ARR or land-types dialog. Independent hotspot and
+observed-counterbalancing tools remain available under Experimental.
 
 .. note::
    Refer to the :ref:`tut_ldn_planning` for instructions on using these tools.
@@ -91,7 +92,9 @@ Other inputs depend on the analysis:
   later import of an updated file replace the matching areas. Areas are
   listed alphabetically, and land-cover classes show their legend colours.
   **Show on map** highlights a row's
-  eligible pixels and reports their area. Search fields help find areas, land types,
+  eligible pixels and reports their calculated area. Rows without selected
+  areas still respect any ARR, land-type, and land-cover filters.
+  Search fields help find areas, land types,
   and land-cover classes. Saved areas can be renamed; an area cannot be
   removed while a goal, intervention, or exclusion still references it.
 * The business-as-usual (BAU) rate uses the SDG band used to create ARR.
@@ -138,8 +141,8 @@ using their own values. Administrative level-1 boundaries can define goals or
 reporting regions, but are never used as single, coarse planning units.
 
 The advanced **Maximum planning strata** setting (default 2,000,000) stops the
-run if the actual number of strata is too large; it never silently reduces
-class counts. Reduce class counts, use a coarser planning grid, or explicitly
+run if the actual number of strata is too large. Reduce class counts, use a
+coarser planning grid, or explicitly
 raise the guard if sufficient memory is available. The limit is checked
 before stratum summaries and model construction, not before all raster
 processing, so it is not a memory guarantee. **Risk classes** (default 32)
@@ -192,55 +195,40 @@ no raster of its own.
 
 .. _ldn_planning_compactness:
 
-In **Compactness (advanced)**, choose whether the optimizer should look for a
-shorter boundary around treated patches after solving the main planning
-objectives. A shorter boundary tends to favor more compact patches.
+The **Prefer compact intervention areas** checkbox is selected by default.
+Compactness favors fewer, larger patches while preserving goals and hard
+constraints. Uncheck it for a quicker run when patch shape is not a priority.
 
-* **Off** skips this extra step. Use it when patch shape is not a priority or
-  for a quicker trial run.
-* **Standard (no trade-off)** (default) looks for a shorter boundary without
-  worsening the attained target shortfall, cost, or objective values beyond
-  numerical tolerance.
-* **Allow bounded trade-off** gives the optimizer more freedom to shorten the
-  boundary. Depending on the run objective, it can accept more target
-  shortfall, higher cost, or less benefit. The budget and other hard
-  constraints, such as at-most targets, still apply.
+The collapsed **Advanced compactness settings** group lets you adjust the
+trade-off:
 
-**Maximum stage trade-off** is enabled only with **Allow bounded trade-off**
-(default 5%). The percentage applies separately to each stage's attained
-value, not to the budget or the patch boundary. For example, with 15% and an
-attained cost of 100 units, compactness may raise cost to at most 115 units,
-or less if the budget is lower. A stage whose attained value is zero gets no
-extra allowance.
+* **Balance** (default **Automatic**) controls how strongly the optimizer
+  favors compactness relative to cost or benefit. Choose **More efficient**
+  to give up less cost or benefit, or **More compact** to favor larger patches.
+* **Maximum cost or benefit given up** (default 10%, range 0–50%) is an upper
+  limit on how much worse that result may be than the best non-compact plan.
+  The actual change can be smaller. Goals and budgets remain in force.
+* **Allow patches to combine different interventions** is off by default.
+  Turn it on when adjacent areas assigned different interventions should count
+  together as one patch.
+* **Time limit** defaults to **Automatic**, which uses a share of the overall
+  run time limit. Set a number of seconds to cap the compactness search
+  directly; if it runs out of time, the best plan found so far is used.
+  **Restore defaults** returns these controls to their recommended values.
 
-**Compactness time limit (seconds)** and **Optimality gap** apply in both
-compactness modes, but not when compactness is **Off**:
+A plan report summarizes the compactness result, including the trade-off and
+changes in boundary and patch statistics.
 
-* **Compactness time limit (seconds)** (default 180) caps the time available
-  for the compactness search. If less time remains within the overall run
-  limit, the search uses that shorter limit. It can stop before reaching
-  the requested gap and still return an allocation.
-* **Optimality gap** (default 2%) is a stopping tolerance for the boundary
-  objective. The solver can stop when the relative gap between the best
-  boundary value it has found and its bound on the best possible value in
-  the compactness model is at or below this percentage. A smaller gap can
-  take longer. This setting does not allow any additional deterioration in
-  cost, shortfall, or benefit.
+For very large plans (more than about 3,000,000 candidate combinations of
+planning area and intervention), or when the time limit runs out first, the
+exact compactness solve is skipped. A faster approximate method then groups
+the intervention areas, which may leave them more scattered. Goals, budgets
+and limits are still met. When this happens, the plan's result summary shows
+**Exact compactness solve skipped**, and the report gives the reason under
+**Warning** and **Exact compactness solve**. To get an exact solve, plan a
+smaller area or, if the time limit was the reason, increase the **Time limit**
+under **Advanced compactness settings**.
 
-A plan is produced only if the main planning optimization (shortfall, cost,
-and benefit) finishes optimally. Otherwise the run fails. The compactness
-search can stop early, so the **LDN Plan** sheet of the plan's Excel workbook
-reports how it ended:
-
-* **Compactness method**: ``milp`` means the compactness solver's allocation
-  was used. ``greedy`` or ``tie_rule`` means a simpler allocation was kept
-  because the solver did not run, found no solution, or did not improve on it.
-* **Compactness solver status**: ``optimal`` means the solver reached the
-  requested gap. ``feasible_limit`` means it stopped at the time limit with a
-  usable but less certain solution. ``not run`` means the search was skipped.
-* **Compactness optimality gap achieved (%)** and **target (%)**: compare
-  these to see how close the solver came to the best possible boundary.
-* **Compactness note** explains the outcome in words.
 
 Compactness is not connectivity. It reduces the boundary of the treated area,
 but does not test whether selected areas connect functionally, identify

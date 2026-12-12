@@ -195,6 +195,8 @@ def launch_calculate_dialog(
         setattr(dialog, key, value)
     if setup_inputs is not None:
         dialog.setup_inputs = setup_inputs
+        dialog.region_la.hide()
+        dialog.region_button.hide()
     main_dock.pause_scheduler()
     try:
         dialog.exec()

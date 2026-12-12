@@ -557,6 +557,8 @@ def compute_plan_local(
             for row in params.get("goals", [])
         },
     }
+    for warning in optimization_report.get("warnings") or []:
+        logger.warning("LDN planning: %s", warning)
     if optimization_report["status"] == "whole_pixel_gap":
         gaps = [
             row

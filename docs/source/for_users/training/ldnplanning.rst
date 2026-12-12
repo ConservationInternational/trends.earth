@@ -284,14 +284,13 @@ Build and run an optimized plan
    Identifying strata also needs memory; a run can exhaust available memory
    before reaching the guard.
 
-   In **Compactness (advanced)**, leave **Standard (no trade-off)** selected
-   to look for more compact patches without worsening the main optimization
-   results, or choose **Off** for a quicker trial run. Use **Allow bounded
-   trade-off** only if you are willing to give up some performance on the
-   planning objectives for shorter patch boundaries. See
-   :ref:`the compactness settings <ldn_planning_compactness>` for the
-   trade-off, time limit, and optimality gap controls. Compactness is not a
-   measure of connectivity; assess connections between patches separately.
+   Leave **Prefer compact intervention areas** selected to favor larger
+   patches. For a quicker trial run, uncheck it. The collapsed
+   **Advanced compactness settings** can adjust the cost/benefit trade-off,
+   whether neighboring interventions combine into one patch, and the time
+   limit. See :ref:`the compactness settings <ldn_planning_compactness>` for
+   details. Compactness is not a measure of connectivity; assess connections
+   between patches separately.
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
    the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include

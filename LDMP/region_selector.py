@@ -51,18 +51,18 @@ class RegionSelector(QtWidgets.QWidget):
         self._update_current_region()
 
     def _update_current_region(self):
-        # Fetch and update the region in settings.
-        region_info = self.region_info
-        region_name = region_info.area_name
+        # Only the name is needed for the label; region_info loads boundary
+        # geometry, so it is built only when the change signal is emitted.
+        region_name = settings_manager.get_value(Setting.AREA_NAME)
 
         self.lbl_region.setText(self.tr(f"Current region: {region_name}"))
-        if not region_info.area_name:
+        if not region_name:
             return
 
         # Emit signal only if region name has changed
         if self._current_region_name != region_name:
             self._current_region_name = region_name
-            self.region_changed.emit(region_info)
+            self.region_changed.emit(self.region_info)
 
     @property
     def region_info(self) -> RegionInfo:

@@ -201,8 +201,8 @@ to file...** for later use on your installation.
 
 All costs below use arbitrary **training cost units per km2**. Effectiveness is
 an illustrative fraction. Response estimates and transition destinations are
-also illustrative. Compactness is **Off** in these examples to keep the first
-optimization simple.
+also illustrative. **Prefer compact intervention areas** is unchecked in
+these examples to keep the first optimization simple.
 
 .. _ldn_colombia_conservation:
 

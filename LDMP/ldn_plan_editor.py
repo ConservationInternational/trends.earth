@@ -918,6 +918,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self._settings = {}
         self._jurisdiction_loader = None
         land_cover_layout = QtWidgets.QFormLayout()
+        land_cover_layout.setRowWrapPolicy(
+            QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows
+        )
         self.scope_land_cover_combo = QtWidgets.QComboBox()
         self.scope_land_cover_combo.addItem(self.tr("Not selected"), None)
         self.scope_land_cover_combo.currentIndexChanged.connect(
@@ -1006,6 +1009,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
         form = QtWidgets.QFormLayout(advanced)
         form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.objective = QtWidgets.QComboBox()
+        self.objective.setMinimumContentsLength(10)
+        self.objective.setSizeAdjustPolicy(
+            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
         self.objective.addItem(self.tr("Meet all targets at lowest cost"), "min_cost")
         self.objective.addItem(self.tr("Most benefit"), "max_benefit")
         self.objective.addItem(
@@ -1107,63 +1114,82 @@ class LDNPlanEditor(QtWidgets.QWidget):
         risk_row.addWidget(risk_browse)
         risk_widget = QtWidgets.QWidget()
         risk_widget.setLayout(risk_row)
-        form.addRow(self.tr("Bounded loss-risk raster"), risk_widget)
+        form.addRow(self.tr("Loss-risk raster"), risk_widget)
         layout.addWidget(advanced)
 
-        compact_group = QgsCollapsibleGroupBox(self.tr("Compactness (advanced)"))
-        compact_form = QtWidgets.QFormLayout(compact_group)
-        compact_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
-        self.compactness = QtWidgets.QComboBox()
-        self.compactness.addItem(self.tr("Off"), "off")
-        self.compactness.addItem(self.tr("Standard (no trade-off)"), "standard")
-        self.compactness.addItem(self.tr("Allow bounded trade-off"), "slack")
+        self.compactness = QtWidgets.QCheckBox(
+            self.tr("Prefer compact intervention areas")
+        )
         self.compactness.setToolTip(
             self.tr(
-                "Prefer compact treated patches. Standard only chooses among plans "
-                "with the same optimization-stage values. Bounded trade-off allows "
-                "each stage to deteriorate by a limited percentage to improve "
-                "compactness. Budgets and other hard constraints remain in force."
+                "Group interventions into fewer, larger patches where this costs "
+                "little. Goals and budgets remain in force."
             )
         )
-        compact_form.addRow(self.tr("Compactness"), self.compactness)
-        self.compactness_slack = QtWidgets.QDoubleSpinBox()
-        self.compactness_slack.setRange(0, 100)
-        self.compactness_slack.setDecimals(1)
-        self.compactness_slack.setSuffix(" %")
-        self.compactness_slack.setToolTip(
+        form.addRow(self.compactness)
+
+        compact_group = QgsCollapsibleGroupBox(
+            self.tr("Advanced compactness settings")
+        )
+        compact_form = QtWidgets.QFormLayout(compact_group)
+        compact_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.compactness_balance = QtWidgets.QComboBox()
+        self.compactness_balance.addItem(self.tr("Automatic"), "auto")
+        self.compactness_balance.addItem(self.tr("More efficient"), "efficient")
+        self.compactness_balance.addItem(self.tr("More compact"), "compact")
+        self.compactness_balance.setToolTip(
             self.tr(
-                "Maximum percentage deterioration allowed from each optimization "
-                "stage's attained value. This can mean more target shortfall or "
-                "cost, or less benefit. Hard constraints, including the budget, "
-                "are not relaxed."
+                "Automatic finds a balance between compactness and cost or benefit. "
+                "More efficient gives up less cost or benefit; More compact gives "
+                "fewer, larger areas."
             )
         )
-        compact_form.addRow(self.tr("Maximum stage trade-off"), self.compactness_slack)
-        self.compactness_time_limit = QtWidgets.QSpinBox()
-        self.compactness_time_limit.setRange(1, 3600)
-        self.compactness_time_limit.setToolTip(
+        compact_form.addRow(self.tr("Balance"), self.compactness_balance)
+        self.compactness_max_loss = QtWidgets.QSpinBox()
+        self.compactness_max_loss.setRange(0, 50)
+        self.compactness_max_loss.setSingleStep(1)
+        self.compactness_max_loss.setSuffix(" %")
+        self.compactness_max_loss.setToolTip(
             self.tr(
-                "Longest time the compactness solver may use, within the maximum run "
-                "time. Most of the improvement usually comes in the first minutes."
+                "Upper limit on how much worse cost or benefit may be than the best "
+                "non-compact plan. The actual change is usually lower."
             )
         )
         compact_form.addRow(
-            self.tr("Compactness time limit (seconds)"), self.compactness_time_limit
+            self.tr("Maximum cost or benefit given up"), self.compactness_max_loss
         )
-        self.compactness_gap = QtWidgets.QDoubleSpinBox()
-        self.compactness_gap.setRange(0, 50)
-        self.compactness_gap.setDecimals(1)
-        self.compactness_gap.setSuffix(" %")
-        self.compactness_gap.setToolTip(
+        self.compactness_combine_interventions = QtWidgets.QCheckBox(
+            self.tr("Allow mixed interventions in a patch")
+        )
+        self.compactness_combine_interventions.setToolTip(
             self.tr(
-                "Stop once the plan's boundary is proven within this percentage of the "
-                "most compact possible. Lower values can take much longer."
+                "When on, neighbouring areas with different interventions count as "
+                "one patch. Leave off to group areas with the same intervention."
             )
         )
-        compact_form.addRow(self.tr("Optimality gap"), self.compactness_gap)
-        self.compactness.currentIndexChanged.connect(self._update_compactness_widgets)
+        compact_form.addRow(self.compactness_combine_interventions)
+        self.compactness_time_limit = QtWidgets.QSpinBox()
+        self.compactness_time_limit.setRange(0, 3600)
+        self.compactness_time_limit.setSpecialValueText(self.tr("Automatic"))
+        self.compactness_time_limit.setSuffix(self.tr(" s"))
+        self.compactness_time_limit.setToolTip(
+            self.tr(
+                "How long to spend making the plan compact. Automatic uses a share "
+                "of the overall run time limit."
+            )
+        )
+        compact_form.addRow(self.tr("Time limit"), self.compactness_time_limit)
+        self.compactness_restore_defaults = QtWidgets.QPushButton(
+            self.tr("Restore defaults")
+        )
+        self.compactness_restore_defaults.clicked.connect(
+            self._restore_compactness_defaults
+        )
+        compact_form.addRow(self.compactness_restore_defaults)
         compact_group.setCollapsed(True)
         layout.addWidget(compact_group)
+        self.compactness_group = compact_group
+        self.compactness.toggled.connect(self._update_compactness_widgets)
 
         self.validation = QtWidgets.QLabel()
         self.validation.setWordWrap(True)
@@ -1179,17 +1205,23 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.max_strata,
             self.risk_path,
             self.compactness,
-            self.compactness_slack,
+            self.compactness_balance,
+            self.compactness_max_loss,
+            self.compactness_combine_interventions,
             self.compactness_time_limit,
-            self.compactness_gap,
         ):
-            signal = (
-                widget.currentIndexChanged
-                if isinstance(widget, QtWidgets.QComboBox)
-                else widget.valueChanged
-                if isinstance(widget, (QtWidgets.QDoubleSpinBox, QtWidgets.QSpinBox))
-                else widget.textChanged
-            )
+            if isinstance(widget, (QtWidgets.QDoubleSpinBox, QtWidgets.QSpinBox)):
+                widget.setSizePolicy(
+                    QtWidgets.QSizePolicy.Policy.Fixed,
+                    widget.sizePolicy().verticalPolicy(),
+                )
+                signal = widget.valueChanged
+            elif isinstance(widget, QtWidgets.QComboBox):
+                signal = widget.currentIndexChanged
+            elif isinstance(widget, QtWidgets.QCheckBox):
+                signal = widget.toggled
+            else:
+                signal = widget.textChanged
             signal.connect(self.changed.emit)
         self.restore(
             {
@@ -2073,19 +2105,31 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.time_limit.setValue(int(settings.get("max_run_seconds", 600)))
         # Keep settings that have no widget (e.g. candidate limit) when saving.
         self._settings = copy.deepcopy(settings)
-        for key in ("value_bins", "cost_risk_bins", "cost_raster_path"):
+        for key in (
+            "value_bins",
+            "cost_risk_bins",
+            "cost_raster_path",
+            "compactness_mode",
+            "compactness_weight",
+            "compactness_slack_percent",
+            "compactness_mip_gap",
+        ):
             self._settings.pop(key, None)
-        self.compactness.setCurrentIndex(
-            max(0, self.compactness.findData(settings.get("compactness", "standard")))
+        self.compactness.setChecked(
+            settings.get("compactness", True) is True
         )
-        self.compactness_slack.setValue(
-            float(settings.get("compactness_slack_percent", 5.0))
+        self.compactness_balance.setCurrentIndex(
+            max(0, self.compactness_balance.findData(settings.get("compactness_balance", "auto")))
+        )
+        self.compactness_max_loss.setValue(
+            int(settings.get("compactness_max_loss_percent", 10))
+        )
+        self.compactness_combine_interventions.setChecked(
+            settings.get("compactness_adjacency", "same_intervention")
+            == "any_intervention"
         )
         self.compactness_time_limit.setValue(
-            int(settings.get("compactness_time_limit_seconds") or 180)
-        )
-        self.compactness_gap.setValue(
-            100.0 * float(settings.get("compactness_mip_gap", 0.02))
+            int(settings.get("compactness_time_limit_seconds") or 0)
         )
         self._update_compactness_widgets()
         self.risk_path.setText(settings.get("risk_raster_path") or "")
@@ -2323,10 +2367,18 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "max_run_seconds": self.time_limit.value(),
                 "threads": 0,
                 "risk_raster_path": self.risk_path.text().strip() or None,
-                "compactness": self.compactness.currentData(),
-                "compactness_slack_percent": self.compactness_slack.value(),
-                "compactness_time_limit_seconds": self.compactness_time_limit.value(),
-                "compactness_mip_gap": self.compactness_gap.value() / 100.0,
+                "compactness": self.compactness.isChecked(),
+                "compactness_balance": self.compactness_balance.currentData(),
+                "compactness_max_loss_percent": self.compactness_max_loss.value(),
+                "compactness_strength": None,
+                "compactness_adjacency": (
+                    "any_intervention"
+                    if self.compactness_combine_interventions.isChecked()
+                    else "same_intervention"
+                ),
+                "compactness_time_limit_seconds": (
+                    self.compactness_time_limit.value() or None
+                ),
             },
         }
 
@@ -2394,8 +2446,21 @@ class LDNPlanEditor(QtWidgets.QWidget):
         except (ValueError, AttributeError):
             return None
 
-    def _update_compactness_widgets(self):
-        mode = self.compactness.currentData()
-        self.compactness_slack.setEnabled(mode == "slack")
-        self.compactness_time_limit.setEnabled(mode != "off")
-        self.compactness_gap.setEnabled(mode != "off")
+    def _restore_compactness_defaults(self):
+        self.compactness.setChecked(True)
+        self.compactness_balance.setCurrentIndex(
+            self.compactness_balance.findData("auto")
+        )
+        self.compactness_max_loss.setValue(10)
+        self.compactness_combine_interventions.setChecked(False)
+        self.compactness_time_limit.setValue(0)
+
+    def _update_compactness_widgets(self, *_args):
+        enabled = self.compactness.isChecked()
+        for widget in (
+            self.compactness_balance,
+            self.compactness_max_loss,
+            self.compactness_combine_interventions,
+            self.compactness_time_limit,
+        ):
+            widget.setEnabled(enabled)

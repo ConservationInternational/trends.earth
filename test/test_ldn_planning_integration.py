@@ -324,6 +324,10 @@ class PlanningWorkflow(contextlib.ExitStack):
         self.panel = panel
         self.callback(panel.deleteLater)
         self.callback(panel.dispose)
+        self.main_dock.show()
+        self.main_dock.tabWidget.show()
+        self.main_dock.tabWidget.setCurrentWidget(panel)
+        QtWidgets.QApplication.processEvents()
         return panel
 
     def _delete_widgets(self):
@@ -495,6 +499,89 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsInstance(panel.setup_menu_button, QtWidgets.QToolButton)
             self.assertIsNotNone(panel.setup_menu_button.menu())
 
+    def test_planning_panel_fits_a_narrow_dock_and_keeps_years_compact(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setParent(None)
+            panel.show()
+            for section in ("prepare", "goals"):
+                panel.section_groups[section].setCollapsed(False)
+
+            panel.resize(480, 700)
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(panel.scroll.horizontalScrollBar().maximum(), 0)
+
+            panel.resize(960, 700)
+            QtWidgets.QApplication.processEvents()
+            for spin in panel.years.values():
+                self.assertGreaterEqual(spin.width(), spin.sizeHint().width())
+                self.assertLess(spin.width(), panel.context_group.width() // 3)
+
+    def test_planning_input_dialogs_wrap_text_and_use_the_panel_region(self):
+        from LDMP.ldn_planning_actions import (
+            land_types_factory,
+            launch_calculate_dialog,
+        )
+
+        with self.workflow() as workflow:
+            panel = workflow.panel
+
+            def inspect(dialog, show_region=False):
+                dialog.resize(640, 380)
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(dialog.region_la.isVisible(), show_region)
+                self.assertEqual(dialog.region_button.isVisible(), show_region)
+                scroll = dialog.splitter.widget(0)
+                self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+                labels = [
+                    label
+                    for label in scroll.widget().findChildren(QtWidgets.QLabel)
+                    if label.wordWrap() and label.isVisible()
+                ]
+                self.assertTrue(labels)
+                for label in labels:
+                    self.assertGreaterEqual(
+                        label.height(),
+                        label.heightForWidth(label.width()),
+                        label.text(),
+                    )
+                if hasattr(dialog, "spin_risk_band"):
+                    self.assertGreater(scroll.verticalScrollBar().maximum(), 0)
+                    dialog.resize(960, 600)
+                    QtWidgets.QApplication.processEvents()
+                    for spin in (dialog.spin_risk_band, dialog.spin_risk_threshold):
+                        self.assertGreaterEqual(spin.width(), spin.sizeHint().width())
+                        self.assertLess(spin.width(), scroll.viewport().width() // 2)
+                return False
+
+            for key in ("arr", "land_types"):
+                with self.subTest(key=key):
+                    workflow.dialog_actions.append(inspect)
+                    panel.step_buttons[key].click()
+                    self.assertEqual(workflow.dialog_actions, [])
+                    self.assertEqual(workflow.exceptions, [])
+
+            workflow.dialog_actions.append(lambda dialog: inspect(dialog, True))
+            launch_calculate_dialog(workflow.main_dock, land_types_factory)
+            self.assertEqual(workflow.dialog_actions, [])
+
+    def test_plan_result_summary_flags_skipped_exact_compactness(self):
+        def summary(compactness):
+            job = Mock()
+            job.results.data = {
+                "report": {"projection": {"target_year": 2030}},
+                "optimization": {"compactness": compactness},
+            }
+            with patch.object(job_manager, "ensure_results_loaded", return_value=True):
+                return panel._result_metrics("scenario", job)
+
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            skipped = summary({"method": "greedy", "exact_solve_skipped": True})
+            used = summary({"method": "milp", "exact_solve_skipped": False})
+        self.assertIn("Exact compactness solve skipped", skipped)
+        self.assertNotIn("compactness", used.lower())
+
     def test_setup_name_is_saved_only_on_explicit_action(self):
         from LDMP.ldn_planning_panel import save_setups
 
@@ -608,12 +695,11 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             panel._save_view_state()
             panel.combos["land_types"].setFocus()
             scrollbar.setValue(300)
-            self.assertTrue(panel._view_save_timer.isActive())
             changes = []
             scrollbar.valueChanged.connect(changes.append)
 
             for _ in range(3):
-                workflow.main_dock.cache_refresh_finished.emit()
+                panel._request_refresh(force=True)
                 QtWidgets.QApplication.processEvents()
                 self.assertEqual(scrollbar.value(), 300)
             self.assertEqual(changes, [])
@@ -628,6 +714,97 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(changes, [])
             self.assertEqual(workflow.exceptions, [])
 
+    def test_tab_switches_do_not_rebuild_unchanged_planning_panel(self):
+        with self.workflow() as workflow:
+            tabs = workflow.main_dock.tabWidget
+            workflow.main_dock.show()
+            tabs.show()
+            tabs.setCurrentWidget(workflow.panel)
+            QtWidgets.QApplication.processEvents()
+            with patch.object(
+                workflow.panel, "_restore_editor", wraps=workflow.panel._restore_editor
+            ) as restore:
+                for index in (0, 2, 1, 2, 0):
+                    tabs.setCurrentIndex(index)
+                    QtWidgets.QApplication.processEvents()
+                restore.assert_not_called()
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_dataset_notifications_rebuild_only_for_changes_while_visible(self):
+        def add_dataset(name):
+            path = workflow.baselines["baseline"].results.uri.uri
+            job = sdg_job(path, name, 2000, 2015)
+            job_manager.write_job_metadata_file(job)
+            job_manager.import_job(job, job_manager.get_job_file_path(job))
+
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel.setParent(None)
+            panel.show()
+            QtWidgets.QApplication.processEvents()
+            with patch.object(
+                panel, "_restore_editor", wraps=panel._restore_editor
+            ) as restore:
+                # Periodic polls that find no dataset changes do not rebuild.
+                for _ in range(3):
+                    job_manager.refresh_local_state()
+                    workflow.main_dock.cache_refresh_finished.emit()
+                    QtWidgets.QApplication.processEvents()
+                restore.assert_not_called()
+                add_dataset("New dataset")
+                for _ in range(3):
+                    workflow.main_dock.cache_refresh_finished.emit()
+                for _ in range(3):
+                    QtWidgets.QApplication.processEvents()
+                self.assertEqual(restore.call_count, 1)
+                restore.reset_mock()
+                # A notification already queued before hiding must also wait.
+                add_dataset("Another dataset")
+                panel.hide()
+                for _ in range(3):
+                    workflow.main_dock.cache_refresh_finished.emit()
+                    QtWidgets.QApplication.processEvents()
+                restore.assert_not_called()
+                panel.show()
+                QtWidgets.QApplication.processEvents()
+                self.assertEqual(restore.call_count, 1)
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_display_refresh_reuses_aoi_but_run_validation_reads_it_afresh(self):
+        from LDMP import areaofinterest
+        from LDMP.ldn_planning_panel import current_area
+
+        with self.workflow() as workflow:
+            workflow.panel.refresh()
+            with patch.object(
+                areaofinterest,
+                "prepare_area_of_interest",
+                wraps=areaofinterest.prepare_area_of_interest,
+            ) as prepare:
+                workflow.panel.refresh()
+                workflow.panel._update_readiness()
+                prepare.assert_not_called()
+                original = current_area()
+                self.assertEqual(prepare.call_count, 1)
+                write_aoi(workflow.aoi_path, 0.02, 0.92, 0.08, 0.98)
+                self.assertNotEqual(current_area()["sha256"], original["sha256"])
+            self.assertEqual(workflow.exceptions, [])
+
+    def test_refresh_does_not_load_region_boundaries_for_the_label(self):
+        with self.workflow() as workflow:
+            conf.settings_manager.write_value(conf.Setting.COUNTRY_ID, "KEN")
+            with (
+                patch("LDMP.region_selector.get_admin_bbox") as bbox,
+                patch("LDMP.download.get_cities") as cities,
+            ):
+                workflow.panel.refresh()
+                bbox.assert_not_called()
+                cities.assert_not_called()
+            self.assertIn(
+                "Planning area", workflow.panel.region_selector.lbl_region.text()
+            )
+            self.assertEqual(workflow.exceptions, [])
+
     def test_reopening_panel_restores_scroll_after_layout(self):
         with self.workflow() as workflow:
             panel = workflow.panel
@@ -637,8 +814,11 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             QtWidgets.QApplication.processEvents()
             scrollbar = panel.scroll.verticalScrollBar()
             self.assertGreater(scrollbar.maximum(), 300)
-            scrollbar.setValue(300)
-            self.assertTrue(panel._view_save_timer.isActive())
+            with patch.object(panel._settings, "sync") as sync:
+                for value in range(0, 301, 20):
+                    scrollbar.setValue(value)
+                    QtWidgets.QApplication.processEvents()
+                sync.assert_not_called()
 
             panel = workflow.open_panel()
             panel.setParent(None)
@@ -1223,6 +1403,42 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertFalse(any("could not be displayed" in text for text in warnings))
             workflow.panel._scope_preview.clear()
 
+    def test_scope_preview_without_regions_does_not_claim_whole_area(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            panel._scope_preview = Mock()
+            iface = Mock()
+            for filters in (
+                {"arr_classes": [1]},
+                {"land_types": [1]},
+                {"land_cover_classes": [3, 4]},
+                {},
+            ):
+                with self.subTest(filters=filters):
+                    iface.reset_mock()
+                    request = {
+                        "scope": {
+                            "region_ids": [],
+                            "land_types": filters.get("land_types"),
+                            "land_cover_classes": filters.get("land_cover_classes"),
+                        },
+                        "arr_classes": filters.get("arr_classes"),
+                    }
+                    with (
+                        patch("qgis.utils.iface", iface),
+                        patch.object(
+                            panel, "_scope_preview_configuration", return_value={}
+                        ),
+                    ):
+                        panel._preview_scope(request)
+                        iface.messageBar.return_value.pushInfo.assert_not_called()
+                        panel._scope_preview_finished(None, 12.5)
+                    iface.messageBar.return_value.pushInfo.assert_called_once()
+                    self.assertIn(
+                        "Eligible area highlighted",
+                        iface.messageBar.return_value.pushInfo.call_args.args[1],
+                    )
+
     def test_country_scope_loads_setup_admin_units_and_stages_changes(self):
         from LDMP.ldn_plan_editor import PlanRowDialog, ScopeDialog
 
@@ -1589,21 +1805,36 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             draft = panel.scenario_editor.draft_values()
             self.assertEqual(draft["goals"][0]["hectares_per_unit"], 50)
             self.assertEqual(draft["optimization_settings"]["objective"], "min_cost")
-            self.assertEqual(draft["optimization_settings"]["compactness"], "standard")
+            self.assertTrue(draft["optimization_settings"]["compactness"])
+            self.assertIsNone(draft["optimization_settings"]["compactness_strength"])
             self.assertEqual(draft["optimization_settings"]["risk_bins"], 32)
             self.assertEqual(draft["optimization_settings"]["max_strata"], 2_000_000)
             self.assertEqual(
-                draft["optimization_settings"]["compactness_slack_percent"], 5.0
+                draft["optimization_settings"]["compactness_balance"], "auto"
             )
-            self.assertFalse(panel.scenario_editor.compactness_slack.isEnabled())
-            self.assertAlmostEqual(
-                draft["optimization_settings"]["compactness_mip_gap"], 0.02
+            self.assertEqual(
+                draft["optimization_settings"]["compactness_max_loss_percent"], 10
             )
+            self.assertEqual(
+                draft["optimization_settings"]["compactness_adjacency"],
+                "same_intervention",
+            )
+            self.assertIsNone(
+                draft["optimization_settings"]["compactness_time_limit_seconds"]
+            )
+            self.assertTrue(panel.scenario_editor.compactness_group.isEnabled())
+            self.assertTrue(panel.scenario_editor.compactness_group.isCollapsed())
+            self.assertEqual(panel.scenario_editor.compactness_time_limit.value(), 0)
 
             draft["optimization_settings"].update(
-                compactness="slack",
-                compactness_slack_percent=12.5,
+                compactness=False,
+                compactness_balance="efficient",
+                compactness_max_loss_percent=12,
+                compactness_adjacency="any_intervention",
                 compactness_time_limit_seconds=90,
+                compactness_strength=2.5,
+                compactness_weight=4.0,
+                compactness_slack_percent=12.5,
                 compactness_mip_gap=0.05,
                 compactness_max_candidates=1000,
                 cost_risk_bins=16,
@@ -1612,15 +1843,43 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             )
             del draft["optimization_settings"]["risk_bins"]
             panel.scenario_editor.restore(draft)
-            self.assertTrue(panel.scenario_editor.compactness_slack.isEnabled())
+            self.assertTrue(panel.scenario_editor.compactness_group.isEnabled())
+            self.assertFalse(panel.scenario_editor.compactness_balance.isEnabled())
+            self.assertFalse(panel.scenario_editor.compactness_max_loss.isEnabled())
             restored = panel.scenario_editor.draft_values()
             settings = restored["optimization_settings"]
-            self.assertEqual(settings["compactness"], "slack")
-            self.assertEqual(settings["compactness_slack_percent"], 12.5)
+            self.assertFalse(settings["compactness"])
+            self.assertEqual(settings["compactness_balance"], "efficient")
+            self.assertEqual(settings["compactness_max_loss_percent"], 12)
+            self.assertEqual(settings["compactness_adjacency"], "any_intervention")
             self.assertEqual(settings["compactness_time_limit_seconds"], 90)
-            self.assertAlmostEqual(settings["compactness_mip_gap"], 0.05)
+            self.assertIsNone(settings["compactness_strength"])
+            self.assertNotIn("compactness_weight", settings)
+            self.assertNotIn("compactness_slack_percent", settings)
+            self.assertNotIn("compactness_mip_gap", settings)
             # Settings without a widget survive editing.
             self.assertEqual(settings["compactness_max_candidates"], 1000)
+            self.assertTrue(
+                panel.scenario_editor.compactness_restore_defaults.isEnabled()
+            )
+            panel.scenario_editor.compactness_balance.setCurrentIndex(
+                panel.scenario_editor.compactness_balance.findData("compact")
+            )
+            panel.scenario_editor.compactness_max_loss.setValue(30)
+            panel.scenario_editor.compactness_combine_interventions.setChecked(True)
+            panel.scenario_editor.compactness_time_limit.setValue(123)
+            panel.scenario_editor.compactness_restore_defaults.click()
+            restored_defaults = panel.scenario_editor.draft_values()[
+                "optimization_settings"
+            ]
+            self.assertTrue(restored_defaults["compactness"])
+            self.assertIsNone(restored_defaults["compactness_strength"])
+            self.assertEqual(restored_defaults["compactness_balance"], "auto")
+            self.assertEqual(restored_defaults["compactness_max_loss_percent"], 10)
+            self.assertEqual(
+                restored_defaults["compactness_adjacency"], "same_intervention"
+            )
+            self.assertIsNone(restored_defaults["compactness_time_limit_seconds"])
             # Legacy plan-wide cost settings migrate to risk classes and to
             # every intervention's own cost raster.
             self.assertEqual(settings["risk_bins"], 16)

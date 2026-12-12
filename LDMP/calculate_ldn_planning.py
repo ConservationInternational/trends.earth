@@ -86,8 +86,9 @@ def _add_region_buttons(layout: QtWidgets.QVBoxLayout):
     """Append region label + wrench button row; return (label, button)."""
     row = QtWidgets.QHBoxLayout()
     region_la = QtWidgets.QLabel()
+    region_la.setWordWrap(True)
     region_btn = QtWidgets.QToolButton()
-    row.addWidget(region_la)
+    row.addWidget(region_la, 1)
     row.addWidget(region_btn)
     layout.addLayout(row)
     return region_la, region_btn
@@ -110,8 +111,17 @@ def _build_splitter_with_ok_cancel(
 
     Returns (splitter, button_box).
     """
+    scroll = QtWidgets.QScrollArea()
+    scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(left_content)
+    scroll.setMinimumWidth(
+        left_content.minimumSizeHint().width()
+        + scroll.verticalScrollBar().sizeHint().width()
+    )
+
     splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
-    splitter.addWidget(left_content)
+    splitter.addWidget(scroll)
     splitter.addWidget(_planning_help(help_html))
 
     button_box = QtWidgets.QDialogButtonBox(
@@ -222,6 +232,9 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
             QtWidgets.QLabel(self.tr("Select an existing SDG 15.3.1 status layer:"))
         )
         self.combo_status = data_io.WidgetDataIOSelectTELayerExisting()
+        self.combo_status.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         inner.addWidget(self.combo_status)
         # -- Land Productivity Dynamics layer (optional) --
         inner_traj = _make_group(
@@ -242,6 +255,9 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
         )
         inner_traj.addWidget(self.chk_use_trajectory)
         self.combo_lpd = data_io.WidgetDataIOSelectTELayerExisting()
+        self.combo_lpd.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Fixed
+        )
         self.combo_lpd.setEnabled(False)
         inner_traj.addWidget(self.combo_lpd)
 
@@ -262,20 +278,29 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
         inner_risk.addWidget(self.chk_use_risk)
         self.btn_select_risk = QtWidgets.QPushButton(self.tr("Select risk raster..."))
         self.btn_select_risk.setEnabled(False)
-        inner_risk.addWidget(self.btn_select_risk)
+        inner_risk.addWidget(
+            self.btn_select_risk, alignment=QtCore.Qt.AlignmentFlag.AlignLeft
+        )
         self.lbl_risk_path = QtWidgets.QLabel(self.tr("No file selected"))
         self.lbl_risk_path.setWordWrap(True)
         inner_risk.addWidget(self.lbl_risk_path)
         self._risk_path: str | None = None
+        risk_form = QtWidgets.QFormLayout()
+        risk_form.setContentsMargins(0, 0, 0, 0)
+        risk_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        risk_form.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint
+        )
+        inner_risk.addLayout(risk_form)
         self.spin_risk_band = QtWidgets.QSpinBox()
         self.spin_risk_band.setRange(1, 10000)
-        inner_risk.addWidget(QtWidgets.QLabel(self.tr("Risk raster band")))
-        inner_risk.addWidget(self.spin_risk_band)
+        risk_form.addRow(self.tr("Risk raster band"), self.spin_risk_band)
         self.spin_risk_threshold = QtWidgets.QDoubleSpinBox()
         self.spin_risk_threshold.setRange(-1e12, 1e12)
         self.spin_risk_threshold.setDecimals(6)
-        inner_risk.addWidget(QtWidgets.QLabel(self.tr("At risk when value exceeds")))
-        inner_risk.addWidget(self.spin_risk_threshold)
+        risk_form.addRow(
+            self.tr("At risk when value exceeds"), self.spin_risk_threshold
+        )
 
         self.chk_use_risk.toggled.connect(self.btn_select_risk.setEnabled)
         self.btn_select_risk.clicked.connect(self._select_risk)
@@ -283,6 +308,7 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
         self.execution_name_le = _add_task_name(layout, "LDN Planning — ARR")
         self.region_la, self.region_button = _add_region_buttons(layout)
 
+        layout.addStretch()
         left = QtWidgets.QWidget()
         left.setLayout(layout)
         self.splitter, self.button_box = _build_splitter_with_ok_cancel(
@@ -303,7 +329,7 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
             ),
         )
         self.setWindowTitle(self.tr("Classify land for Avoid, Reduce, and Reverse"))
-        self.resize(600, 560)
+        self.resize(840, 620)
 
     def _populate_combos(self):
         self.combo_status.setProperty("layer_type", _SDG_STATUS_LAYERS)
@@ -632,19 +658,21 @@ class DlgCalculateLDNPlanningLandTypes(DlgCalculateBase):
         layout = QtWidgets.QVBoxLayout()
 
         inner = _make_group(self.tr("Land type-defining rasters (one or more)"), layout)
-        inner.addWidget(
-            QtWidgets.QLabel(
-                self.tr(
-                    "Add one or more categorical rasters (e.g. land cover, land\n"
-                    "potential, administrative codes). Each unique combination of\n"
-                    "their class values becomes one land type. Class names are\n"
-                    "read from a .csv or .txt key with the same file name (see\n"
-                    "the help panel for the key format)."
-                )
+        description = QtWidgets.QLabel(
+            self.tr(
+                "Add one or more categorical rasters (e.g. land cover, land "
+                "potential, administrative codes). Each unique combination of "
+                "their class values becomes one land type. Class names are "
+                "read from a .csv or .txt key with the same file name (see "
+                "the help panel for the key format)."
             )
         )
+        description.setWordWrap(True)
+        inner.addWidget(description)
         self.raster_list = QtWidgets.QListWidget()
-        self.raster_list.setMaximumHeight(140)
+        line_height = self.raster_list.fontMetrics().lineSpacing()
+        self.raster_list.setMinimumHeight(4 * line_height)
+        self.raster_list.setMaximumHeight(8 * line_height)
         self.raster_list.setWordWrap(True)
         inner.addWidget(self.raster_list)
 
@@ -655,6 +683,7 @@ class DlgCalculateLDNPlanningLandTypes(DlgCalculateBase):
         btn_remove.clicked.connect(self._remove_selected_raster)
         btn_row.addWidget(btn_add)
         btn_row.addWidget(btn_remove)
+        btn_row.addStretch()
         inner.addLayout(btn_row)
 
         self.lbl_rasters_info = QtWidgets.QLabel(self.tr("0 raster(s) selected"))
@@ -663,6 +692,7 @@ class DlgCalculateLDNPlanningLandTypes(DlgCalculateBase):
         self.execution_name_le = _add_task_name(layout, "LDN Planning — Land Types")
         self.region_la, self.region_button = _add_region_buttons(layout)
 
+        layout.addStretch()
         left = QtWidgets.QWidget()
         left.setLayout(layout)
         self.splitter, self.button_box = _build_splitter_with_ok_cancel(
@@ -693,7 +723,7 @@ class DlgCalculateLDNPlanningLandTypes(DlgCalculateBase):
             ),
         )
         self.setWindowTitle(self.tr("LDN Planning — Define Land Types"))
-        self.resize(600, 460)
+        self.resize(760, 480)
 
     def _add_rasters(self):
         from .ldn_planning_actions import choose_input_files

@@ -2758,17 +2758,31 @@ def _dataset_footprint_coverage(aoi, raster_results, job=None) -> float | None:
             extent_geometries.append(geometry)
     if not extent_geometries:
         return None
-    _, aoi_wkts = aoi.meridian_split(out_type="layer", out_format="wkt")
-    aoi_geometries = [qgis.core.QgsGeometry.fromWkt(wkt) for wkt in aoi_wkts if wkt]
-    if not aoi_geometries:
-        return None
+    cache_key = tuple(geometry.asWkt() for geometry in extent_geometries)
+    if cache_key in aoi._raster_coverage_cache:
+        return aoi._raster_coverage_cache[cache_key]
     area = qgis.core.QgsDistanceArea()
     wgs84 = qgis.core.QgsCoordinateReferenceSystem("EPSG:4326")
     area.setSourceCrs(wgs84, qgis.core.QgsProject.instance().transformContext())
     area.setEllipsoid("WGS84")
-    total_area = sum(area.measureArea(geometry) for geometry in aoi_geometries)
+    if aoi._raster_coverage_geometry is None:
+        _, aoi_wkts = aoi.meridian_split(out_type="layer", out_format="wkt")
+        aoi_geometries = [qgis.core.QgsGeometry.fromWkt(wkt) for wkt in aoi_wkts if wkt]
+        total_area = sum(area.measureArea(geometry) for geometry in aoi_geometries)
+        aoi._raster_coverage_geometry = (aoi_geometries, total_area)
+    aoi_geometries, total_area = aoi._raster_coverage_geometry
     if total_area <= 0:
         return None
+    # Raster footprints are rectangles, so bounding-box containment is exact.
+    if all(
+        any(
+            footprint.boundingBox().contains(geometry.boundingBox())
+            for footprint in extent_geometries
+        )
+        for geometry in aoi_geometries
+    ):
+        aoi._raster_coverage_cache[cache_key] = 1.0
+        return 1.0
     covered_area = 0.0
     for aoi_geometry in aoi_geometries:
         intersections = [
@@ -2782,7 +2796,9 @@ def _dataset_footprint_coverage(aoi, raster_results, job=None) -> float | None:
         if intersections:
             union = qgis.core.QgsGeometry.unaryUnion(intersections)
             covered_area += area.measureArea(union)
-    return min(max(covered_area / total_area, 0.0), 1.0)
+    coverage = min(max(covered_area / total_area, 0.0), 1.0)
+    aoi._raster_coverage_cache[cache_key] = coverage
+    return coverage
 
 
 def _check_dataset_overlap_vector(aoi, vector_results):

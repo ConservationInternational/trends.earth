@@ -148,17 +148,34 @@ def validate_setup(setup):
     validate_context(inputs.get("context"))
 
 
-def current_area():
+def _cached_area_checksum(aoi):
+    if aoi._geojson_checksum is None:
+        aoi._geojson_checksum = area_checksum(aoi.get_geojson())
+    return aoi._geojson_checksum
+
+
+def current_area(use_cache=False):
     """Fingerprint the actual analysis geometry, not just its display name."""
-    from .areaofinterest import prepare_area_of_interest
+    from .areaofinterest import (
+        prepare_area_of_interest,
+        try_prepare_area_of_interest,
+    )
     from .conf import AreaSetting, Setting, settings_manager
 
-    aoi = prepare_area_of_interest(show_errors=False)
+    aoi = (
+        try_prepare_area_of_interest()
+        if use_cache
+        else prepare_area_of_interest(show_errors=False)
+    )
     if aoi is None:
         raise ValueError("Select a valid area of interest in Trends.Earth settings.")
     return {
         "name": settings_manager.get_value(Setting.AREA_NAME) or "",
-        "sha256": area_checksum(aoi.get_geojson()),
+        "sha256": (
+            _cached_area_checksum(aoi)
+            if use_cache
+            else area_checksum(aoi.get_geojson())
+        ),
         "admin_country": (
             settings_manager.get_value(Setting.COUNTRY_ID)
             if settings_manager.get_value(Setting.AREA_FROM_OPTION)
@@ -175,7 +192,7 @@ def baseline_bands():
     from .areaofinterest import try_prepare_area_of_interest
     from .data_io import _get_usable_bands
 
-    aoi = try_prepare_area_of_interest(use_cache=False)
+    aoi = try_prepare_area_of_interest()
     if aoi is None:
         return []
     return _get_usable_bands(
@@ -265,6 +282,12 @@ class PlanningPanel(QtWidgets.QWidget):
         self._failed_results = {}
         self._changing = False
         self._disposed = False
+        self._refresh_pending = False
+        self._jobs_signature = None
+        self._display_area = None
+        self._refresh_timer = QtCore.QTimer(self)
+        self._refresh_timer.setSingleShot(True)
+        self._refresh_timer.timeout.connect(self._refresh_if_visible)
         self._view_setup_id = None
         self._pending_setup_name = None
         self._pending_setup_name_id = None
@@ -294,15 +317,7 @@ class PlanningPanel(QtWidgets.QWidget):
 
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(
-            QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
-        )
         body = QtWidgets.QWidget()
-        body.setMinimumWidth(0)
-        body.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored,
-            QtWidgets.QSizePolicy.Policy.Preferred,
-        )
         body_layout = QtWidgets.QVBoxLayout(body)
         note = QtWidgets.QLabel(
             self.tr(
@@ -358,6 +373,12 @@ class PlanningPanel(QtWidgets.QWidget):
         context_layout = QtWidgets.QFormLayout(self.context_group)
         context_layout.setRowWrapPolicy(
             QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows
+        )
+        context_layout.setFieldGrowthPolicy(
+            QtWidgets.QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint
+        )
+        context_layout.setFormAlignment(
+            QtCore.Qt.AlignmentFlag.AlignHCenter | QtCore.Qt.AlignmentFlag.AlignTop
         )
         self.years = {}
         for key, label in (
@@ -491,7 +512,6 @@ class PlanningPanel(QtWidgets.QWidget):
         scroll.setWidget(body)
         layout.addWidget(scroll, 1)
         for widget in body.findChildren(QtWidgets.QWidget):
-            widget.setMinimumWidth(0)
             if isinstance(widget, (QtWidgets.QGroupBox, QtWidgets.QPushButton)):
                 widget.setSizePolicy(
                     QtWidgets.QSizePolicy.Policy.Expanding,
@@ -509,13 +529,6 @@ class PlanningPanel(QtWidgets.QWidget):
             section.collapsedStateChanged.connect(
                 lambda _checked, key=section_key: self._update_section_title(key)
             )
-        self._view_save_timer = QtCore.QTimer(self)
-        self._view_save_timer.setSingleShot(True)
-        self._view_save_timer.setInterval(300)
-        self._view_save_timer.timeout.connect(self._save_view_state)
-        self.scroll.verticalScrollBar().valueChanged.connect(
-            lambda _value: self._view_save_timer.start()
-        )
         for combo in self.findChildren(QtWidgets.QComboBox):
             combo.setMinimumContentsLength(10)
             combo.setSizeAdjustPolicy(
@@ -529,7 +542,9 @@ class PlanningPanel(QtWidgets.QWidget):
             main_dock.cache_refresh_finished,
         )
         for signal in self._signals:
-            signal.connect(self.refresh, QtCore.Qt.ConnectionType.QueuedConnection)
+            signal.connect(
+                self._request_refresh, QtCore.Qt.ConnectionType.QueuedConnection
+            )
         job_manager.submitted_local_job.connect(self._submitted_result)
         job_manager.processed_local_job.connect(
             self._completed, QtCore.Qt.ConnectionType.QueuedConnection
@@ -549,13 +564,13 @@ class PlanningPanel(QtWidgets.QWidget):
     def dispose(self):
         if self._disposed:
             return
-        self._view_save_timer.stop()
+        self._refresh_timer.stop()
         self._save_view_state()
         self._disposed = True
         if getattr(self, "_scope_preview", None) is not None:
             self._scope_preview.clear()
         for signal in self._signals:
-            signal.disconnect(self.refresh)
+            signal.disconnect(self._request_refresh)
         job_manager.submitted_local_job.disconnect(self._submitted_result)
         job_manager.processed_local_job.disconnect(self._completed)
         job_manager.failed_local_job.disconnect(self._failed_result)
@@ -563,7 +578,50 @@ class PlanningPanel(QtWidgets.QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         if hasattr(self, "data") and not self._disposed:
+            if self._needs_refresh():
+                self.refresh()
+            else:
+                self._restore_view_state(self._inputs())
+
+    def hideEvent(self, event):
+        self._refresh_timer.stop()
+        if hasattr(self, "data") and not self._disposed:
+            self._save_view_state()
+        super().hideEvent(event)
+
+    def _request_refresh(self, *_args, force=False):
+        if self._disposed:
+            return
+        if force:
+            self._jobs_signature = None
+        self._refresh_pending = True
+        if self.isVisible() and not self._refresh_timer.isActive():
+            self._refresh_timer.start(0)
+
+    def _refresh_if_visible(self):
+        if self.isVisible() and self._needs_refresh():
             self.refresh()
+
+    @staticmethod
+    def _current_jobs_signature():
+        return frozenset(
+            tuple(
+                getattr(job, name, None)
+                for name in ("id", "status", "task_name", "end_date")
+            )
+            for job in job_manager.relevant_jobs
+        )
+
+    def _needs_refresh(self):
+        # Periodic dataset polls notify every 30 s even when nothing changed.
+        if self._current_area() != self._display_area:
+            return True
+        if not self._refresh_pending:
+            return False
+        if self._jobs_signature == self._current_jobs_signature():
+            self._refresh_pending = False
+            return False
+        return True
 
     def _inputs(self):
         setup = self._setup()
@@ -579,9 +637,9 @@ class PlanningPanel(QtWidgets.QWidget):
             )
             return False
 
-    def _current_area(self):
+    def _current_area(self, use_cache=True):
         try:
-            return current_area()
+            return current_area(use_cache=use_cache)
         except (OSError, RuntimeError, TypeError, ValueError) as exc:
             self.area_label.setText(self.tr("Area unavailable: %s") % str(exc))
             return None
@@ -603,7 +661,7 @@ class PlanningPanel(QtWidgets.QWidget):
 
     def _adopt_area(self):
         inputs = self._inputs()
-        area = self._current_area()
+        area = self._current_area(use_cache=False)
         if inputs is None or area is None:
             return
         answer = QtWidgets.QMessageBox.question(
@@ -898,7 +956,6 @@ class PlanningPanel(QtWidgets.QWidget):
         inputs = self._inputs()
         if inputs is None or getattr(self, "_restoring_view_state", False):
             return
-        self._view_save_timer.stop()
         state = {
             "expanded": {
                 key: not group.isCollapsed()
@@ -1038,6 +1095,19 @@ class PlanningPanel(QtWidgets.QWidget):
                 )
                 if total:
                     items.append(total)
+            optimization = data.get("optimization")
+            compactness = (
+                optimization.get("compactness")
+                if isinstance(optimization, dict)
+                else None
+            )
+            if isinstance(compactness, dict) and compactness.get("exact_solve_skipped"):
+                items.append(
+                    self.tr(
+                        "⚠ Exact compactness solve skipped; areas may be more "
+                        "scattered (see report)"
+                    )
+                )
         return (
             "  •  ".join(items)
             if items
@@ -1050,9 +1120,11 @@ class PlanningPanel(QtWidgets.QWidget):
         self.scenario_editor.changed.connect(self._store_editor)
         self.scenario_editor.preview_requested.connect(self._preview_scope)
         self.section_layouts["goals"].addWidget(self.scenario_editor)
-        inner.addWidget(
-            QtWidgets.QLabel(self.tr("Compare with completed plan (optional)"))
+        comparison_label = QtWidgets.QLabel(
+            self.tr("Compare with completed plan (optional)")
         )
+        comparison_label.setWordWrap(True)
+        inner.addWidget(comparison_label)
         self.comparison_combo = QtWidgets.QComboBox()
         self.comparison_combo.currentIndexChanged.connect(self._comparison_changed)
         inner.addWidget(self.comparison_combo)
@@ -1218,14 +1290,6 @@ class PlanningPanel(QtWidgets.QWidget):
             iface.messageBar().pushWarning(
                 self.tr("LDN planning"),
                 self.tr("The selected areas could not be displayed on the map."),
-            )
-        elif not selected:
-            iface.messageBar().pushInfo(
-                self.tr("LDN planning"),
-                self.tr(
-                    "This row applies to the whole area. Select a region to highlight "
-                    "a smaller area."
-                ),
             )
         try:
             config = self._scope_preview_configuration(request)
@@ -1837,7 +1901,10 @@ class PlanningPanel(QtWidgets.QWidget):
             raise ValueError(self.tr("Select a setup."))
         if not self._setup()["task_name"].strip():
             raise ValueError(self.tr("Enter a setup name before running."))
-        if current_area()["sha256"] != inputs["area"]["sha256"]:
+        if (
+            current_area(use_cache=not check_files)["sha256"]
+            != inputs["area"]["sha256"]
+        ):
             raise ValueError(self.tr("Current region differs from the setup region."))
         arr = self._selected("arr")
         source = self._arr_source()
@@ -2268,6 +2335,9 @@ class PlanningPanel(QtWidgets.QWidget):
     def refresh(self, *_args):
         if self._disposed:
             return
+        self._refresh_timer.stop()
+        self._refresh_pending = False
+        self._jobs_signature = self._current_jobs_signature()
         from .ldn_planning_assets import planning_raster_jobs
 
         blocked = self.region_selector.blockSignals(True)
@@ -2307,7 +2377,7 @@ class PlanningPanel(QtWidgets.QWidget):
             self._populate_band_combo(
                 self.baseline_combo, indicators, "baseline", inputs
             )
-            aoi = try_prepare_area_of_interest(use_cache=False) if inputs else None
+            aoi = try_prepare_area_of_interest() if inputs else None
             self._land_cover_bands = {
                 f"{band.job.id}:{band.band_index}": band
                 for band in (
@@ -2376,6 +2446,7 @@ class PlanningPanel(QtWidgets.QWidget):
         finally:
             self._changing = False
         self._update_status()
+        self._display_area = self._current_area()
 
     def _update_status(self):
         inputs = self._inputs()
@@ -2706,7 +2777,7 @@ class PlanningPanel(QtWidgets.QWidget):
 
     def _require_area(self):
         inputs = self._inputs()
-        area = self._current_area()
+        area = self._current_area(use_cache=False)
         if inputs is None or area is None:
             return False
         if area["sha256"] != inputs["area"].get("sha256"):
@@ -2837,7 +2908,7 @@ class PlanningPanel(QtWidgets.QWidget):
                 self._failed_results.pop((setup["id"], key), None)
                 self._save()
                 if self.data["current"] == setup["id"]:
-                    self.refresh()
+                    self._request_refresh(force=True)
                 break
         if not job_manager.ensure_params_loaded(job):
             return
@@ -2855,7 +2926,7 @@ class PlanningPanel(QtWidgets.QWidget):
             if self.data["current"] == setup["id"]:
                 self.data["selected_run_id"] = str(job.id)
             self._save()
-            self.refresh()
+            self._request_refresh(force=True)
             return
 
     def _alternative(self):
@@ -2938,5 +3009,4 @@ def open_panel(main_dock):
     main_dock.show()
     main_dock.raise_()
     main_dock.tabWidget.setCurrentWidget(main_dock.planning_panel)
-    main_dock.planning_panel.refresh()
     return main_dock.planning_panel

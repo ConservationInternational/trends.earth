@@ -1128,9 +1128,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         )
         form.addRow(self.compactness)
 
-        compact_group = QgsCollapsibleGroupBox(
-            self.tr("Advanced compactness settings")
-        )
+        compact_group = QgsCollapsibleGroupBox(self.tr("Advanced compactness settings"))
         compact_form = QtWidgets.QFormLayout(compact_group)
         compact_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.compactness_balance = QtWidgets.QComboBox()
@@ -2115,11 +2113,14 @@ class LDNPlanEditor(QtWidgets.QWidget):
             "compactness_mip_gap",
         ):
             self._settings.pop(key, None)
-        self.compactness.setChecked(
-            settings.get("compactness", True) is True
-        )
+        self.compactness.setChecked(settings.get("compactness", True) is True)
         self.compactness_balance.setCurrentIndex(
-            max(0, self.compactness_balance.findData(settings.get("compactness_balance", "auto")))
+            max(
+                0,
+                self.compactness_balance.findData(
+                    settings.get("compactness_balance", "auto")
+                ),
+            )
         )
         self.compactness_max_loss.setValue(
             int(settings.get("compactness_max_loss_percent", 10))

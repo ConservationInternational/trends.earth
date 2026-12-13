@@ -63,101 +63,31 @@ def get_city_geojson() -> dict:
     return city.geojson
 
 
-def get_admin_poly_geojson():
-    from . import conf
+def geometry_from_geojson(geometry: dict) -> qgis.core.QgsGeometry:
+    ogr_geometry = ogr.CreateGeometryFromJson(json.dumps(geometry))
+    if ogr_geometry is None:
+        raise ValueError("The GeoJSON geometry could not be read.")
+    return qgis.core.QgsGeometry.fromWkt(ogr_geometry.ExportToIsoWkt())
 
-    # Get country using ID-based system
+
+def get_admin_poly_geojson() -> dict:
     settings_manager = conf.settings_manager
-    boundaries = download.get_admin_bounds()
-    if not boundaries:
-        return None
+    country_code = settings_manager.get_value(conf.Setting.COUNTRY_ID)
+    if not country_code:
+        raise ValueError("No country selected in settings")
 
-    country_id = settings_manager.get_value(conf.Setting.COUNTRY_ID)
-    if not country_id:
-        return None
-
-    # Find country by ID
-    country_entry = None
-    for country in boundaries.values():
-        if country.code == country_id:
-            country_entry = country
-            break
-
-    if not country_entry:
-        return None
-
-    country_code = country_entry.code
-
-    # Get region using ID-based system
-    region_id = settings_manager.get_value(conf.Setting.REGION_ID)
-
-    # Try API-based boundary download first
-    try:
-        if not region_id:
-            log(
-                f"Loading ADM0 boundary for country {country_code} (no region selected)"
-            )
-            admin_polys = download.download_boundary_geojson(
-                country_code, admin_level=0
-            )
-        else:
-            valid_regions = {
-                str(value).strip().lower()
-                for value in country_entry.level1_regions.values()
-            }
-            if str(region_id).strip().lower() not in valid_regions:
-                raise ValueError(
-                    f"Region id '{region_id}' not valid for country {country_code}."
-                )
-            log(f"Loading ADM1 boundary for country {country_code}, region {region_id}")
-            admin_polys = download.download_boundary_geojson(
-                country_code, admin_level=1, shape_id=region_id
-            )
-
-        if admin_polys:
-            return admin_polys
-    except ImportError as e:
-        log(f"Missing required module for boundary download: {e}")
-        log("Ensure 'requests' module is installed: pip install requests")
-        return None
-    except (ConnectionError, TimeoutError) as e:
-        log(f"Network error downloading boundaries from API: {e}")
-        log("Check your internet connection and try again")
-        return None
-    except json.JSONDecodeError as e:
-        log(f"Invalid JSON response from boundary API: {e}")
-        log("The API may be experiencing issues, please try again later")
-        return None
-    except KeyError as e:
-        log(f"Unexpected API response format: missing key {e}")
-        log("The API structure may have changed")
-        return None
-    except ValueError as e:
-        log(f"Invalid boundary data received: {e}")
-        return None
-    except Exception as e:  # noqa: BLE001
-        log(f"Unexpected error downloading boundaries from API: {e}")
-        # Log full traceback for debugging
-        import traceback
-
-        log(f"Traceback: {traceback.format_exc()}")
-        return None
+    region_id = settings_manager.get_value(conf.Setting.REGION_ID) or None
+    admin_level = 1 if region_id else 0
+    return download.require_boundary_geojson(country_code, admin_level, region_id)
 
 
 def validate_country_region() -> tuple[dict | None, str]:
-    error_msg = ""
-    # Check for country using ID-based system (not legacy COUNTRY_NAME)
-    country_id = conf.settings_manager.get_value(conf.Setting.COUNTRY_ID)
-    if not country_id:
-        geojson = None
-        error_msg = 'No region selected. Use the "Change region" button to choose an area of interest.'
-        return geojson, error_msg
-
-    geojson = get_admin_poly_geojson()
-    if not geojson:
-        geojson = None
-        error_msg = "Unable to load administrative boundaries."
-    return geojson, error_msg
+    if not conf.settings_manager.get_value(conf.Setting.COUNTRY_ID):
+        return (
+            None,
+            'No region selected. Use the "Change region" button to choose an area of interest.',
+        )
+    return get_admin_poly_geojson(), ""
 
 
 def validate_vector_path() -> tuple[Path, str]:
@@ -796,6 +726,9 @@ def try_prepare_area_of_interest(use_cache: bool = True) -> typing.Optional["AOI
 
     try:
         aoi = prepare_area_of_interest(show_errors=False)
+    except download.BoundaryLoadError as exc:
+        log(str(exc), level=Qgis.MessageLevel.Warning)
+        aoi = None
     except (RuntimeError, ValueError):
         aoi = None
 

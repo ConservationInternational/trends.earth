@@ -1385,7 +1385,7 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
         if not extents_within_tolerance(region_geom, layer_bbox_geom):
             # Notify user
             if user_warning:
-                reg_name = self.region_selector.region_info.area_name
+                reg_name = conf.settings_manager.get_value(conf.Setting.AREA_NAME)
                 push_message(
                     self.msg_bar,
                     self.tr(f"Output file will be resized to '{reg_name}' extent."),

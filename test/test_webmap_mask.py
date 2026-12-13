@@ -5,7 +5,6 @@ import math
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from qgis.core import QgsApplication, QgsGeometry, QgsPointXY
@@ -60,7 +59,6 @@ class TestWebmapMask(unittest.TestCase):
         }
         feature = {"type": "Feature", "properties": {}, "geometry": geometry}
         collection = {"type": "FeatureCollection", "features": [feature]}
-        country = SimpleNamespace(code="KEN", level1_regions={"Region": "region-1"})
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "region.geojson"
             path.write_text(json.dumps(collection))
@@ -80,10 +78,6 @@ class TestWebmapMask(unittest.TestCase):
                     self.subTest(method=method, region_id=region_id),
                     patch("LDMP.webmap_mask.conf.settings_manager") as settings,
                     patch(
-                        "LDMP.areaofinterest.download.get_admin_bounds",
-                        return_value={"Kenya": country},
-                    ),
-                    patch(
                         "LDMP.areaofinterest.download.download_boundary_geojson",
                         return_value=collection,
                     ) as download,
@@ -100,12 +94,9 @@ class TestWebmapMask(unittest.TestCase):
                         {(10, 10), (11, 10), (11, 11), (10, 11)},
                     )
                     if method == conf.AreaSetting.COUNTRY_REGION.value:
-                        if region_id:
-                            download.assert_called_once_with(
-                                "KEN", admin_level=1, shape_id=region_id
-                            )
-                        else:
-                            download.assert_called_once_with("KEN", admin_level=0)
+                        download.assert_called_once_with(
+                            "KEN", admin_level=1 if region_id else 0, shape_id=region_id
+                        )
                     else:
                         download.assert_not_called()
                     selector.deleteLater()

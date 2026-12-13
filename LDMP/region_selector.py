@@ -1,11 +1,12 @@
 from dataclasses import dataclass
 
-from qgis.core import QgsGeometry
+from qgis.core import Qgis, QgsGeometry
 from qgis.PyQt import QtCore, QtWidgets
 from qgis.utils import iface
 
 from . import download
 from .conf import OPTIONS_TITLE, TR_ALL_REGIONS, AreaSetting, Setting, settings_manager
+from .logger import log
 from .utils import FileUtils
 from .visualization import get_admin_bbox
 
@@ -17,7 +18,7 @@ class RegionInfo:
     """
 
     area_name: str
-    geom: QgsGeometry
+    geom: QgsGeometry | None
     country: str
     sub_national_name: str
     # Will only use city or region in the enum
@@ -54,15 +55,22 @@ class RegionSelector(QtWidgets.QWidget):
         # Only the name is needed for the label; region_info loads boundary
         # geometry, so it is built only when the change signal is emitted.
         region_name = settings_manager.get_value(Setting.AREA_NAME)
-
         self.lbl_region.setText(self.tr(f"Current region: {region_name}"))
-        if not region_name:
+        if not region_name or self.signalsBlocked():
             return
 
         # Emit signal only if region name has changed
         if self._current_region_name != region_name:
             self._current_region_name = region_name
-            self.region_changed.emit(self.region_info)
+            try:
+                region_info = self.region_info
+            except download.BoundaryLoadError as exc:
+                self._current_region_name = None
+                log(str(exc), level=Qgis.MessageLevel.Critical)
+                if iface is not None:
+                    iface.messageBar().pushCritical(self.tr("Trends.Earth"), str(exc))
+                return
+            self.region_changed.emit(region_info)
 
     @property
     def region_info(self) -> RegionInfo:
@@ -72,18 +80,18 @@ class RegionSelector(QtWidgets.QWidget):
         area_name = settings_manager.get_value(Setting.AREA_NAME)
         country_id = settings_manager.get_value(Setting.COUNTRY_ID)
         admin_method = settings_manager.get_value(Setting.AREA_FROM_OPTION)
+        is_region = admin_method == AreaSetting.COUNTRY_REGION.value
+        is_city = admin_method == AreaSetting.COUNTRY_CITY.value
 
-        admin_bounds = download.get_admin_bounds()
         country_name = ""
         country_entry = None
-        if country_id:
-            for name, country in admin_bounds.items():
+        if country_id and (is_region or is_city):
+            for name, country in download.get_admin_bounds().items():
                 if country.code == country_id:
                     country_name = name
                     country_entry = country
                     break
 
-        is_region = admin_method == AreaSetting.COUNTRY_REGION.value
         area_type = (
             AreaSetting.COUNTRY_REGION if is_region else AreaSetting.COUNTRY_CITY
         )
@@ -102,7 +110,7 @@ class RegionSelector(QtWidgets.QWidget):
                             break
             else:
                 admin_one_name = TR_ALL_REGIONS
-        else:
+        elif is_city:
             city_id = settings_manager.get_value(Setting.CITY_ID)
             if city_id and country_id:
                 country_cities = download.get_cities().get(country_id, {})
@@ -112,7 +120,7 @@ class RegionSelector(QtWidgets.QWidget):
                     admin_identifier = str(city_id)
 
         geom = None
-        if country_id:
+        if country_id and (is_region or (is_city and admin_identifier)):
             geom = get_admin_bbox(country_id, admin_identifier, is_region)
 
         return RegionInfo(area_name, geom, country_name, admin_one_name, area_type)

@@ -11,7 +11,6 @@
  ***************************************************************************/
 """
 
-import json
 import os
 from pathlib import Path
 
@@ -27,6 +26,7 @@ from qgis.PyQt import QtWidgets, QtXml, uic
 from qgis.utils import iface
 
 from . import conf, download
+from .areaofinterest import geometry_from_geojson
 from .logger import log
 from .utils import FileUtils
 
@@ -116,88 +116,16 @@ def get_admin_bbox(
     country_code: str,
     admin_one_identifier: str | None = None,
     is_admin_one_region: bool = True,
-) -> QgsGeometry:
+) -> QgsGeometry | None:
     """
     Returns the geometry for the selected country, region, or city based on
     their stored identifiers. If ``is_admin_one_region`` is False, the
     ``admin_one_identifier`` is treated as a city id.
 
-    Uses GeoBoundaries API for boundary data instead of old Natural Earth approach.
+    Raises BoundaryLoadError if the requested country or region boundary
+    cannot be loaded from geoBoundaries.
     """
-    # For regions, use GeoBoundaries API which provides current, accurate boundaries
-    if admin_one_identifier and is_admin_one_region:
-        try:
-            # Download boundary GeoJSON for the specific region
-            geojson = download.download_boundary_geojson(
-                country_code, admin_level=1, shape_id=admin_one_identifier
-            )
-            if geojson and geojson.get("features"):
-                # Convert GeoJSON to QgsGeometry
-                # Use the first feature (should only be one after extraction)
-                feature_geojson = geojson["features"][0]
-                geom = QgsGeometry.fromJson(json.dumps(feature_geojson["geometry"]))
-                if not geom.isEmpty():
-                    return geom
-        except Exception as e:  # noqa: BLE001
-            log(f"Error loading region geometry from GeoBoundaries: {e}")
-            # Fall through to legacy method
-
-    # For country-level or as fallback, use legacy Natural Earth shapefiles
-    if not os.path.exists(country_data_path()):
-        return None
-
-    # Look up the country entry using the stored ISO/code identifier.
-    admin_bounds = download.get_admin_bounds()
-    country_info = None
-    for country in admin_bounds.values():
-        if country.code == country_code:
-            country_info = country
-            break
-
-    if not country_info:
-        return None
-
-    # Country-level bounds
-    if not admin_one_identifier:
-        # Try GeoBoundaries first for country-level
-        try:
-            geojson = download.download_boundary_geojson(country_code, admin_level=0)
-            if geojson and geojson.get("features"):
-                # Merge all features into one geometry
-                geom_parts = []
-                for feature in geojson["features"]:
-                    feat_geom = QgsGeometry.fromJson(json.dumps(feature["geometry"]))
-                    if not feat_geom.isEmpty():
-                        geom_parts.append(feat_geom)
-
-                if geom_parts:
-                    if len(geom_parts) == 1:
-                        return geom_parts[0]
-                    else:
-                        # Combine multiple parts
-                        combined = QgsGeometry.unaryUnion(geom_parts)
-                        if not combined.isEmpty():
-                            return combined
-        except Exception as e:  # noqa: BLE001
-            log(f"Error loading country geometry from GeoBoundaries: {e}")
-
-        # Fallback to Natural Earth shapefile
-        nl = QgsVectorLayer(country_data_path())
-        if not nl.isValid():
-            return None
-
-        feat_request = QgsFeatureRequest()
-        feat_exp = f"\"ISO_A3\"='{country_code}'"
-        feat_request.setFilterExpression(feat_exp)
-        feat_iter = nl.getFeatures(feat_request)
-        feat = next(feat_iter, None)
-        if feat is None:
-            return None
-
-        return feat.geometry()
-
-    # Handle cities (non-region admin_one_identifier)
-    if not is_admin_one_region:
+    if admin_one_identifier and not is_admin_one_region:
         country_cities = download.get_cities().get(country_code, None)
         if country_cities is None:
             return None
@@ -237,15 +165,28 @@ def get_admin_bbox(
 
         return feat.geometry()
 
-    # Should not reach here
-    return None
+    shape_id = admin_one_identifier or None
+    admin_level = 1 if shape_id else 0
+    geojson = download.require_boundary_geojson(country_code, admin_level, shape_id)
+    geom_parts = []
+    for feature in geojson["features"]:
+        try:
+            geometry = geometry_from_geojson(feature["geometry"])
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise download.BoundaryLoadError(
+                country_code, admin_level, shape_id
+            ) from exc
+        if geometry.isEmpty():
+            raise download.BoundaryLoadError(country_code, admin_level, shape_id)
+        geom_parts.append(geometry)
 
+    if len(geom_parts) == 1:
+        return geom_parts[0]
 
-def country_data_path() -> str:
-    """
-    Returns the path for the vector file containing country data.
-    """
-    return f"{FileUtils.plugin_dir()}/data/ne_10m_admin_0_countries.shp"
+    combined = QgsGeometry.unaryUnion(geom_parts)
+    if combined.isEmpty():
+        raise download.BoundaryLoadError(country_code, admin_level, shape_id)
+    return combined
 
 
 def sub_national_data_path() -> str:

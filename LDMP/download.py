@@ -1008,6 +1008,43 @@ def download_boundary_geojson(
         return None
 
 
+class BoundaryLoadError(RuntimeError):
+    def __init__(self, country_code: str, admin_level: int, shape_id: str | None):
+        boundary = f"{country_code} ADM{admin_level}"
+        if shape_id:
+            boundary = f"{boundary} ({shape_id})"
+        super().__init__(
+            tr_download.tr("Unable to load geoBoundaries geometry for {}.").format(
+                boundary
+            )
+        )
+
+
+def require_boundary_geojson(
+    country_code: str, admin_level: int = 0, shape_id: str | None = None
+) -> dict:
+    """Load a geoBoundaries collection of polygon features or raise an error."""
+    geojson = download_boundary_geojson(
+        country_code, admin_level=admin_level, shape_id=shape_id
+    )
+    if (
+        not isinstance(geojson, dict)
+        or geojson.get("type") != "FeatureCollection"
+        or not isinstance(geojson.get("features"), list)
+        or not geojson["features"]
+    ):
+        raise BoundaryLoadError(country_code, admin_level, shape_id)
+    for feature in geojson["features"]:
+        geometry = feature.get("geometry") if isinstance(feature, dict) else None
+        if (
+            not isinstance(geometry, dict)
+            or geometry.get("type") not in ("Polygon", "MultiPolygon")
+            or not geometry.get("coordinates")
+        ):
+            raise BoundaryLoadError(country_code, admin_level, shape_id)
+    return geojson
+
+
 def get_cities() -> dict[str, dict[str, City]]:
     cities_key = read_json("cities.json.gz", verify=False)
     countries_cities = {}

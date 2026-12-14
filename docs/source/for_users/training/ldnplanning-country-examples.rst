@@ -143,7 +143,8 @@ Common preparation
    <https://s3.dualstack.us-east-1.amazonaws.com/data.trends.earth/examples/colombia-anr-effectiveness.tif>`_.
    For the ANR
    intervention, open **Edit**, browse to the downloaded TIFF in
-   **Effectiveness raster**, and select band **1**. For Kenya 3, use the
+   **Effectiveness raster**, and select **1** in the **Band number** dropdown.
+   For Kenya 3, use the
    `Kenya ANR effectiveness raster
    <https://s3.dualstack.us-east-1.amazonaws.com/data.trends.earth/examples/kenya-anr-effectiveness.tif>`_
    in the same way. These single-band
@@ -260,8 +261,9 @@ commitment. This national exercise is a spatial proxy, not a project design.
    :ref:`ldn_country_preparation`.
 2. Edit **Assisted natural regeneration on eligible open land**. Set
    **Effectiveness raster** to the downloaded ``colombia-anr-effectiveness.tif``
-   and select band **1**. The raster's 0–1 values estimate regeneration
-   probability. Base effectiveness is 100%; base cost is 5 training units/km².
+   and select **1** in the **Band number** dropdown. The raster's 0–1 values
+   estimate regeneration probability. Base effectiveness is 100%; base cost
+   is 5 training units/km².
    The setup assumes allocated pixels transition to **Tree-covered**.
 3. Run the **At least 6,000 ha**, **Effectiveness-weighted area** goal at
    lowest cost. Check the achieved effective area, treated area, actual cost,
@@ -288,7 +290,8 @@ restoration proxy.
 
 1. Download the Colombia ANR effectiveness raster and load
    **colombia-03-budget.json**. Complete :ref:`ldn_country_preparation`.
-2. Set the **Effectiveness raster**, band **1**, on the ANR intervention.
+2. Set the **Effectiveness raster** on the ANR intervention and select **1**
+   in the **Band number** dropdown.
    The setup includes **Reduce** on Grassland/Cropland and **Reverse** on
    Grassland/Cropland. ANR assumes the destination **Tree-covered**.
    SOC band **49** supplies the maximize objective across both interventions.

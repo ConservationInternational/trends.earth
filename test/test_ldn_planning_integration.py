@@ -1033,16 +1033,18 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 {},
                 None,
                 None,
-                referenced_region_ids={"north"},
             )
             scope_dialog._region_search.setText("north")
             self.assertFalse(scope_dialog._region_table.isRowHidden(0))
             self.assertTrue(scope_dialog._region_table.isRowHidden(1))
-            self.assertFalse(scope_dialog._remove_region_button.isEnabled())
-            scope_dialog._manage_region_combo.setCurrentIndex(
-                scope_dialog._manage_region_combo.findData("south")
-            )
-            self.assertTrue(scope_dialog._remove_region_button.isEnabled())
+            areas_tab = scope_dialog.findChild(QtWidgets.QTabWidget).widget(0)
+            self.assertIsNone(areas_tab.findChild(QtWidgets.QComboBox))
+            buttons = [
+                button.text()
+                for button in areas_tab.findChildren(QtWidgets.QPushButton)
+            ]
+            self.assertNotIn("Rename...", buttons)
+            self.assertNotIn("Remove", buttons)
             scope_dialog._land_type_search.setText("grass")
             self.assertTrue(scope_dialog._land_type_table.isRowHidden(0))
             self.assertFalse(scope_dialog._land_type_table.isRowHidden(1))
@@ -1594,23 +1596,38 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsNotNone(editor.goals.cellWidget(0, 0))
 
     def test_modal_drawing_does_not_cancel_the_row_edit(self):
+        from qgis.core import QgsCoordinateReferenceSystem, QgsGeometry
+
         from LDMP.ldn_plan_editor import PlanRowDialog, ScopeDialog
 
         with self.workflow() as workflow:
             editor = workflow.panel.scenario_editor
             before = editor.draft_values()
             pending = []
+            geometry = QgsGeometry.fromWkt("POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))")
+            crs = QgsCoordinateReferenceSystem("EPSG:4326")
 
             def capture(dialog, finished):
                 dialog.hide()
                 pending.append(
                     lambda: (
                         dialog.show(),
-                        finished("drawn", {"name": "Drawn area"}),
+                        finished(geometry, crs),
                     )
                 )
 
-            with patch.object(editor, "_capture_polygon", side_effect=capture):
+            with (
+                patch("LDMP.planning_regions.capture_polygon", side_effect=capture),
+                patch.object(
+                    QtWidgets.QInputDialog,
+                    "getText",
+                    side_effect=[
+                        ("", False),
+                        ("  ", True),
+                        ("  Riparian buffer  ", True),
+                    ],
+                ),
+            ):
                 editor._edit_row("intervention", "reverse")
                 row_dialog = editor.findChild(PlanRowDialog)
                 row_dialog.name_edit.setText("Drawn intervention")
@@ -1623,6 +1640,14 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 self.assertEqual(editor.draft_values(), before)
                 pending.pop()()
                 self.assertTrue(scope_dialog.isVisible())
+                self.assertEqual(scope_dialog.regions(), before["regions"])
+                self.assertIsNone(scope_dialog.scope()["region_ids"])
+
+                scope_dialog._start_drawing()
+                pending.pop()()
+                self.assertEqual(len(workflow.warnings), 1)
+                self.assertIn("Enter a name", workflow.warnings[0])
+                (region_id,) = scope_dialog.scope()["region_ids"]
                 scope_dialog.accept()
                 self.assertTrue(row_dialog.isVisible())
                 self.assertEqual(editor.draft_values(), before)
@@ -1633,8 +1658,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 self.assertEqual(
                     updated["interventions"][2]["name"], "Drawn intervention"
                 )
-                self.assertEqual(updated["interventions"][2]["region_ids"], ["drawn"])
-                self.assertIn("drawn", updated["regions"])
+                self.assertEqual(updated["interventions"][2]["region_ids"], [region_id])
+                self.assertEqual(
+                    updated["regions"][region_id]["name"], "Riparian buffer"
+                )
 
     def test_intervention_outcomes_and_land_cover_transitions_round_trip(self):
         from LDMP.ldn_plan_editor import LDNPlanEditor, PlanRowDialog
@@ -1653,6 +1680,13 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             )
 
             def configure_avoid(dialog):
+                for raster in (dialog.effectiveness_raster, dialog.cost_raster):
+                    labels = [
+                        label.text()
+                        for label in raster.findChildren(QtWidgets.QLabel)
+                        if label.isVisible() and label.buddy() is raster.band
+                    ]
+                    self.assertIn("Band number:", labels)
                 dialog.outcome_responses["productivity_gain"].setValue(0.1)
                 dialog.land_cover_transition.setCurrentIndex(
                     dialog.land_cover_transition.findData(1)

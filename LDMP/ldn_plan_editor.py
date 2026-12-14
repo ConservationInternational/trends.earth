@@ -140,7 +140,6 @@ class ScopeDialog(QtWidgets.QDialog):
         selected,
         draw_polygon,
         load_jurisdictions,
-        referenced_region_ids=(),
         land_cover_colors=None,
         title=None,
         note=None,
@@ -150,7 +149,6 @@ class ScopeDialog(QtWidgets.QDialog):
         self.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
         self.setWindowTitle(title or self.tr("Applies to"))
         self._regions = copy.deepcopy(regions)
-        self._referenced_region_ids = set(referenced_region_ids)
         self._draw_polygon = draw_polygon
         self._load_jurisdictions = load_jurisdictions
         self._selected = copy.deepcopy(selected or {})
@@ -196,30 +194,6 @@ class ScopeDialog(QtWidgets.QDialog):
         admin_action.setEnabled(load_jurisdictions is not None)
         add_areas.setMenu(area_menu)
         areas_layout.addWidget(add_areas)
-        manage_row = QtWidgets.QHBoxLayout()
-        self._manage_region_combo = QtWidgets.QComboBox()
-        self._manage_region_combo.setSizeAdjustPolicy(
-            QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
-        self._manage_region_combo.setMinimumContentsLength(12)
-        self._manage_region_combo.setMaxVisibleItems(8)
-        self._manage_region_combo.setAccessibleName(
-            self.tr("Saved area to rename or remove")
-        )
-        self._manage_region_combo.setToolTip(
-            self.tr("Choose a saved area to rename or remove.")
-        )
-        self._manage_region_combo.currentIndexChanged.connect(
-            self._update_region_manage_buttons
-        )
-        self._rename_region_button = QtWidgets.QPushButton(self.tr("Rename..."))
-        self._rename_region_button.clicked.connect(self._rename_region)
-        self._remove_region_button = QtWidgets.QPushButton(self.tr("Remove"))
-        self._remove_region_button.clicked.connect(self._remove_region)
-        manage_row.addWidget(self._manage_region_combo, 1)
-        manage_row.addWidget(self._rename_region_button)
-        manage_row.addWidget(self._remove_region_button)
-        areas_layout.addLayout(manage_row)
         self._populate_regions()
 
         land_group = QtWidgets.QWidget(self)
@@ -290,7 +264,6 @@ class ScopeDialog(QtWidgets.QDialog):
         _fit_dialog(self, 560, 480)
 
     def _populate_regions(self):
-        managed_id = self._manage_region_combo.currentData()
         sorted_regions = sorted(
             self._regions.items(),
             key=lambda entry: (
@@ -307,59 +280,7 @@ class ScopeDialog(QtWidgets.QDialog):
             if self._regions
             else self.tr("No areas yet. Use Add areas to import polygons.")
         )
-        self._manage_region_combo.blockSignals(True)
-        self._manage_region_combo.clear()
-        for region_id, region in sorted_regions:
-            self._manage_region_combo.addItem(region.get("name", region_id), region_id)
-        managed_index = self._manage_region_combo.findData(managed_id)
-        self._manage_region_combo.setCurrentIndex(max(managed_index, 0))
-        self._manage_region_combo.blockSignals(False)
-        self._update_region_manage_buttons()
         self._filter_regions(self._region_search.text())
-
-    def _update_region_manage_buttons(self, *_args):
-        region_id = self._manage_region_combo.currentData()
-        has_region = region_id in self._regions
-        is_referenced = region_id in self._referenced_region_ids
-        self._rename_region_button.setEnabled(has_region)
-        self._remove_region_button.setEnabled(has_region and not is_referenced)
-        self._remove_region_button.setToolTip(
-            self.tr("Remove references from all goals and interventions first.")
-            if is_referenced
-            else ""
-        )
-
-    def _rename_region(self):
-        region_id = self._manage_region_combo.currentData()
-        if region_id not in self._regions:
-            return
-        current_name = self._regions[region_id].get("name", region_id)
-        name, accepted = QtWidgets.QInputDialog.getText(
-            self,
-            self.tr("Rename planning area"),
-            self.tr("Area name"),
-            text=current_name,
-        )
-        name = name.strip()
-        if not accepted or not name:
-            return
-        self._regions[region_id]["name"] = name
-        self._populate_regions()
-        self._manage_region_combo.setCurrentIndex(
-            self._manage_region_combo.findData(region_id)
-        )
-
-    def _remove_region(self):
-        region_id = self._manage_region_combo.currentData()
-        if region_id not in self._regions or region_id in self._referenced_region_ids:
-            return
-        self._regions.pop(region_id)
-        self._selected["region_ids"] = [
-            selected_id
-            for selected_id in self._selected.get("region_ids") or []
-            if selected_id != region_id
-        ]
-        self._populate_regions()
 
     def _filter_regions(self, search):
         self._region_table.filter(search)
@@ -518,10 +439,13 @@ class RasterBandInput(QtWidgets.QWidget):
         super().__init__(parent)
         self.path = QtWidgets.QLineEdit(path or "")
         self.band = QtWidgets.QComboBox()
+        band_label = QtWidgets.QLabel(self.tr("Band number:"))
+        band_label.setBuddy(self.band)
         self.browse = QtWidgets.QPushButton(self.tr("Browse..."))
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.path, 1)
+        row.addWidget(band_label)
         row.addWidget(self.band)
         row.addWidget(self.browse)
         self.browse.clicked.connect(self._browse)
@@ -877,7 +801,6 @@ class PlanRowDialog(QtWidgets.QDialog):
             self._scope,
             self._editor._capture_polygon,
             self._editor._jurisdiction_loader,
-            referenced_region_ids=self._editor._referenced_region_ids(),
             land_cover_colors=self._editor._land_cover_colors.get(
                 self._editor._scope_cover_key, {}
             ),
@@ -1912,7 +1835,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self._exclusions,
             self._capture_polygon,
             self._jurisdiction_loader,
-            referenced_region_ids=self._referenced_region_ids(),
             land_cover_colors=self._land_cover_colors.get(self._scope_cover_key, {}),
             title=self.tr("Exclusions"),
             note=self.tr(
@@ -2024,12 +1946,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
         dialog.finished.connect(dialog.deleteLater)
         dialog.open()
 
-    def _referenced_region_ids(self):
-        region_ids = set((self._exclusions or {}).get("region_ids") or [])
-        for record in self._intervention_rows + self._goal_rows:
-            region_ids.update(record.get("region_ids") or [])
-        return region_ids
-
     def _add_intervention(self):
         self._edit_row("intervention")
 
@@ -2088,12 +2004,21 @@ class LDNPlanEditor(QtWidgets.QWidget):
         from .planning_regions import capture_polygon, geometry_to_region
 
         def add_region(geometry, crs):
-            try:
-                region_id, region = geometry_to_region(
-                    geometry,
-                    crs,
-                    self.tr("Drawn polygon %d") % (len(self._regions) + 1),
+            title = self.tr("Name drawn area")
+            while True:
+                name, accepted = QtWidgets.QInputDialog.getText(
+                    dialog, title, self.tr("Area name")
                 )
+                if not accepted:
+                    return
+                name = name.strip()
+                if name:
+                    break
+                QtWidgets.QMessageBox.warning(
+                    dialog, title, self.tr("Enter a name for the drawn area.")
+                )
+            try:
+                region_id, region = geometry_to_region(geometry, crs, name)
             except ValueError as exc:
                 QtWidgets.QMessageBox.warning(
                     dialog, self.tr("Planning region"), str(exc)

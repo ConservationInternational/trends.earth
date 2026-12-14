@@ -164,11 +164,11 @@ Build and run an optimized plan
    relative cost per km². Optionally use **Effectiveness raster** and **Cost
    raster** to provide spatially varying multipliers from any band of a
    GDAL-readable raster file. Browse to the file, then choose the band from
-   its band list. Effectiveness raster values must be between 0 and 1 and
-   multiply the base effectiveness; cost raster values must be non-negative
-   and multiply the relative cost. For example, an effectiveness of 80% with
-   a raster value of 0.5 gives 40% effectiveness at that pixel. No-data in
-   either selected band makes that pixel unavailable for the intervention.
+   the **Band number** dropdown. Effectiveness raster values must be between
+   0 and 1 and multiply the base effectiveness; cost raster values must be
+   non-negative and multiply the relative cost. For example, an effectiveness
+   of 80% with a raster value of 0.5 gives 40% effectiveness at that pixel.
+   No-data in either selected band makes that pixel unavailable for the intervention.
    **Effectiveness classes** and **Cost classes** control how finely the
    optimizer distinguishes the raster values; higher counts enlarge the model.
    Optionally enter expected SOC or productivity-index change per treated
@@ -184,20 +184,19 @@ Build and run an optimized plan
    areas, land types, and land-cover classes. Selected areas are combined
    together; the land filters narrow that area. Draw a polygon, use
    **Import areas from file...**, select features from a project layer, or
-   add administrative units. Imported polygons are copied into the setup.
-   When importing, optionally choose a name field and an ID field; with an ID
-   field, importing an updated version of the file later replaces the areas
-   with matching IDs. Areas are listed alphabetically and land-cover classes
-   show their legend colours. For a country-level
+   add administrative units. After drawing a polygon, enter a name for the
+   area, or cancel the name prompt to discard that polygon. Imported polygons
+   are copied into the setup. When importing, optionally choose a **Name field**
+   and an **ID field**; choosing an ID field lets you replace areas with
+   matching IDs by reimporting an updated file. Areas are listed alphabetically
+   and land-cover classes show their legend colours. For a country-level
    administrative setup area (ADM0), its ADM1 units are loaded automatically
    when this dialog opens. The **Areas**, **Land types**, and **Land cover**
    tabs each contain a searchable, scrollable selection table, so long lists
    do not enlarge the window. Filtering a table does not discard selections.
    Use **Add areas...** to import or draw areas or retry loading administrative
-   units if a download fails. Rename saved areas as
-   needed; remove an area only after removing it from every goal,
-   intervention, and exclusion that uses it. **Show on map** highlights the
-   row's eligible pixels and reports their area.
+   units if a download fails. **Show on map** highlights the row's eligible
+   pixels and reports their area.
 4. Optionally add **Value layers** for goals that measure something other than
    area, such as soil organic carbon or a biodiversity score. Click **Add value
    layer...** and choose a band of a Trends.Earth dataset (land cover is listed

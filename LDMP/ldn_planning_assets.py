@@ -237,8 +237,8 @@ def _find_job(job_id):
 def resolve_value_layer(layer: dict, verify: bool = False) -> dict:
     """Return a copy of ``layer`` with its current source path.
 
-    Managed planning inputs are resolved through the job store, so moved base
-    directories keep working. With ``verify``, the source must still match the
+    Referenced datasets are resolved through the job store, so portable setups
+    do not need local paths. With ``verify``, the source must still match the
     checksums recorded when the value layer was defined, because category
     values and units were chosen for that data.
     """
@@ -247,10 +247,10 @@ def resolve_value_layer(layer: dict, verify: bool = False) -> dict:
     resolved = copy.deepcopy(layer)
     name = layer.get("name") or layer.get("id")
     job = _find_job(layer.get("job_id")) if layer.get("job_id") else None
-    if job is not None and is_planning_input(job):
+    if job is not None:
         path = input_path(job)
     else:
-        if layer.get("job_id") and job is None:
+        if layer.get("job_id"):
             raise ValueError(
                 _tr("The dataset used by value layer '%s' is unavailable.") % name
             )

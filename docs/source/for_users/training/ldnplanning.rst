@@ -160,14 +160,23 @@ Build and run an optimized plan
    (edit), and delete icons on each row. Click the **Add intervention...** row
    at the end of the table to open an editor, or click a pencil icon (or
    double-click a row) to edit an existing intervention. In the resizable
-   editor, select eligible ARR classes, effectiveness (percent), and relative
-   cost per km². Optionally enter expected SOC or productivity-index change
-   per treated hectare by the target year, and choose an assumed destination
-   land-cover class for allocated pixels. These response rates and transitions
-   are scenario assumptions. **Save** applies and automatically saves the row;
+   editor, select eligible ARR classes, base effectiveness (percent), and
+   relative cost per km². Optionally use **Effectiveness raster** and **Cost
+   raster** to provide spatially varying multipliers from any band of a
+   GDAL-readable raster file. Browse to the file, then choose the band from
+   its band list. Effectiveness raster values must be between 0 and 1 and
+   multiply the base effectiveness; cost raster values must be non-negative
+   and multiply the relative cost. For example, an effectiveness of 80% with
+   a raster value of 0.5 gives 40% effectiveness at that pixel. No-data in
+   either selected band makes that pixel unavailable for the intervention.
+   **Effectiveness classes** and **Cost classes** control how finely the
+   optimizer distinguishes the raster values; higher counts enlarge the model.
+   Optionally enter expected SOC or productivity-index change per treated
+   hectare by the target year, and choose an assumed destination land-cover
+   class for allocated pixels. These response rates and transitions are
+   scenario assumptions. **Save** applies and automatically saves the row;
    **Cancel** discards its edits, including newly imported or drawn areas.
-   Costs can use any consistent relative or monetary unit; an optional cost
-   raster can describe spatial variation.
+   Costs can use any consistent relative or monetary unit.
 3. Choose **Land cover for targeting** if goals or interventions should filter
    by land-cover class. Its class labels come from the selected dataset's
    legend. In the row editor, open **Choose areas and filters...** under

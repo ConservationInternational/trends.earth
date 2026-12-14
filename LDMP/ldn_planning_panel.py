@@ -2247,6 +2247,15 @@ class PlanningPanel(QtWidgets.QWidget):
             )
             params["input_checksums"].update(
                 {
+                    f"intervention_effectiveness_{row['id']}": dataset_checksums(
+                        row["effectiveness_raster_path"]
+                    )
+                    for row in plan["interventions"]
+                    if row.get("effectiveness_raster_path")
+                }
+            )
+            params["input_checksums"].update(
+                {
                     f"region_source_{index}": dataset_checksums(path)
                     for index, path in enumerate(params["region_source_paths"])
                 }

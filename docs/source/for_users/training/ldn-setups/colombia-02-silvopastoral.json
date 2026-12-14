@@ -2,28 +2,31 @@
   "format": "trends-earth-ldn-planning-setup",
   "version": 1,
   "setup": {
-    "task_name": "COL 02 - Silvopastoral reverse proxy (training)",
+    "task_name": "COL 02 - Assisted natural regeneration (training)",
     "interventions": [
       {
         "id": "restore-pasture",
-        "name": "Reverse degradation on grassland (pasture proxy)",
+        "name": "Assisted natural regeneration on eligible open land",
         "arr_classes": [3],
-        "effectiveness": 0.6,
+        "effectiveness": 1.0,
         "relative_cost_per_km2": 5,
+        "effectiveness_raster_path": null,
+        "effectiveness_raster_band": 1,
+        "effectiveness_classes": 32,
         "land_cover_transition_to": 1,
-        "land_cover_classes": [2],
+        "land_cover_classes": [2, 3],
         "land_cover_layer_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca:45"
       }
     ],
     "goals": [
       {
         "id": "restoration-area",
-        "name": "Treat at least 10000 ha of degraded grassland",
+        "name": "Achieve at least 6000 effectiveness-weighted hectares",
         "intervention_ids": ["restore-pasture"],
         "direction": "at_least",
-        "amount": 10000,
+        "amount": 6000,
         "unit": "ha",
-        "counting": "treated_area",
+        "counting": "effective_area",
         "weight": 1,
         "value_layer_id": null
       }

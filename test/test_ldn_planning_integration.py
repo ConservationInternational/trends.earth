@@ -1639,7 +1639,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
     def test_intervention_outcomes_and_land_cover_transitions_round_trip(self):
         from LDMP.ldn_plan_editor import LDNPlanEditor, PlanRowDialog
 
-        with self.workflow():
+        with self.workflow() as workflow:
             editor = LDNPlanEditor()
             self.addCleanup(editor.deleteLater)
             editor._scope_cover_key = "cover"
@@ -1647,6 +1647,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 1: "Tree-covered",
                 2: "Grassland",
             }
+            cost_raster = write_raster(
+                workflow.inputs / "avoid-costs.tif",
+                [np.ones((SIZE, SIZE), dtype=np.float32)],
+            )
 
             def configure_avoid(dialog):
                 dialog.outcome_responses["productivity_gain"].setValue(0.1)
@@ -1654,7 +1658,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     dialog.land_cover_transition.findData(1)
                 )
                 self.assertFalse(dialog.cost_classes.isEnabled())
-                dialog.cost_raster.setText("avoid-costs.tif")
+                dialog.cost_raster.path.setText(str(cost_raster))
                 self.assertTrue(dialog.cost_classes.isEnabled())
                 dialog.cost_classes.setValue(12)
 
@@ -1664,7 +1668,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 for row in editor.draft_values()["interventions"]
                 if row["id"] == "avoid"
             )
-            self.assertEqual(avoid["cost_raster_path"], "avoid-costs.tif")
+            self.assertEqual(avoid["cost_raster_path"], str(cost_raster))
             self.assertEqual(avoid["cost_classes"], 12)
             self.assertEqual(avoid["land_cover_transition_to"], 1)
             self.assertEqual(
@@ -1838,7 +1842,12 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 compactness_mip_gap=0.05,
                 compactness_max_candidates=1000,
                 cost_risk_bins=16,
-                cost_raster_path="legacy-costs.tif",
+                cost_raster_path=str(
+                    write_raster(
+                        workflow.inputs / "legacy-costs.tif",
+                        [np.ones((SIZE, SIZE), dtype=np.float32)],
+                    )
+                ),
                 max_strata=750_000,
             )
             del draft["optimization_settings"]["risk_bins"]
@@ -1887,7 +1896,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertNotIn("cost_raster_path", settings)
             self.assertTrue(restored["interventions"])
             for row in restored["interventions"]:
-                self.assertEqual(row["cost_raster_path"], "legacy-costs.tif")
+                self.assertEqual(
+                    row["cost_raster_path"],
+                    str(workflow.inputs / "legacy-costs.tif"),
+                )
                 self.assertEqual(row["cost_classes"], 16)
             self.assertEqual(settings["max_strata"], 750_000)
 
@@ -1936,19 +1948,22 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 rows = np.broadcast_to(np.arange(SIZE)[:, None], (SIZE, SIZE))
                 cover = np.where(rows < 3, 1, np.where(rows < 7, 2, 3))
                 lpd = np.where(rows % 2 == 0, 3, 4)
+                soc = np.broadcast_to(rows + 1.0, (SIZE, SIZE))
                 path = write_raster(
                     workflow.inputs / "package.tif",
                     [np.zeros((SIZE, SIZE))] * 40
                     + [lpd]
                     + [np.zeros((SIZE, SIZE))] * 3
-                    + [cover],
-                    gdal.GDT_Int16,
+                    + [cover]
+                    + [np.zeros((SIZE, SIZE))] * 3
+                    + [soc],
+                    gdal.GDT_Float32,
                 )
                 package = sdg_job(path, "Public package stand-in", 2001, 2015)
                 package.id = uuid.UUID(template["scope_land_cover"]["job_id"])
                 raster = next(iter(package.results.rasters.values()))
                 raster.bands = [
-                    JobBand(name="Unused training band", metadata={}) for _ in range(45)
+                    JobBand(name="Unused training band", metadata={}) for _ in range(49)
                 ]
                 raster.bands[40] = JobBand(
                     name=ld_config.TE_LPD_BAND_NAME,
@@ -1958,12 +1973,38 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     name=ld_config.LC_BAND_NAME[0],
                     metadata={"year": 2022, "nesting": json.dumps(nesting)},
                 )
+                raster.bands[48] = JobBand(
+                    name="Soil organic carbon",
+                    metadata={"year": 2022},
+                )
                 job_manager.write_job_metadata_file(package)
                 job_manager.import_job(package, job_manager.get_job_file_path(package))
                 workflow.panel.refresh()
+                setup_to_import = setup_path
+                if setup_path.name == "colombia-02-silvopastoral.json":
+                    intervention_raster = write_raster(
+                        workflow.inputs / "intervention-raster.tif",
+                        [
+                            np.full((SIZE, SIZE), 20.0),
+                            np.broadcast_to(rows + 1.0, (SIZE, SIZE)),
+                            np.broadcast_to((rows + 1.0) / SIZE, (SIZE, SIZE)),
+                        ],
+                    )
+                    template["interventions"][0].update(
+                        cost_raster_path=str(intervention_raster),
+                        cost_raster_band=2,
+                        cost_classes=4,
+                        effectiveness_raster_path=str(intervention_raster),
+                        effectiveness_raster_band=3,
+                        effectiveness_classes=4,
+                    )
+                    setup_envelope = json.loads(setup_path.read_text())
+                    setup_envelope["setup"] = template
+                    setup_to_import = workflow.base_dir / "configured-input.json"
+                    setup_to_import.write_text(json.dumps(setup_envelope))
                 with patch(
                     "LDMP.ldn_planning_panel.choose_input_files",
-                    return_value=str(setup_path),
+                    return_value=str(setup_to_import),
                 ):
                     workflow.panel._import_setup()
                 panel = workflow.panel
@@ -2005,11 +2046,40 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 plan = workflow.submitted[-1]
                 self.assertEqual(plan.status, te_jobs.JobStatus.GENERATED_LOCALLY)
                 self.assertTrue(Path(plan.results.uri.uri).is_file())
+                if setup_path.name in (
+                    "colombia-02-silvopastoral.json",
+                    "colombia-03-budget.json",
+                ):
+                    scenario_bands = plan.results.rasters[DataType.INT16.value].bands
+                    self.assertTrue(
+                        any(
+                            band.metadata.get("scenario_land_cover_transition")
+                            for band in scenario_bands
+                        )
+                    )
                 allocation = report(plan)["optimization"]["allocation"]
                 settings = template["optimization_settings"]
                 if settings["budget"] is not None:
                     self.assertLessEqual(
                         allocation["actual_cost"], settings["budget"] + 1e-6
+                    )
+                elif setup_path.name in (
+                    "colombia-01-conservation.json",
+                    "kenya-01-productivity.json",
+                ):
+                    self.assertEqual(allocation["status"], "whole_pixel_gap")
+                    self.assertTrue(
+                        all(
+                            goal["satisfied"]
+                            for goal in allocation["goals"]
+                            if goal["direction"] == "at_most"
+                        )
+                    )
+                    self.assertTrue(
+                        any(
+                            goal["direction"] == "at_least" and goal["shortfall"] > 0
+                            for goal in allocation["goals"]
+                        )
                     )
                 else:
                     self.assertTrue(all(g["satisfied"] for g in allocation["goals"]))
@@ -2018,6 +2088,16 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 if setup_path.name == "colombia-03-budget.json":
                     self.assertTrue(
                         any(not g["satisfied"] for g in allocation["goals"])
+                    )
+                if setup_path.name == "colombia-02-silvopastoral.json":
+                    raster_input = report(plan)["optimization"]["intervention_rasters"][
+                        "restore-pasture"
+                    ]
+                    self.assertEqual(raster_input["cost"]["band_index"], 2)
+                    self.assertEqual(raster_input["effectiveness"]["band_index"], 3)
+                    self.assertNotEqual(
+                        raster_input["cost"]["area_weighted_mean_on_allocated_pixels"],
+                        20.0,
                     )
                 export_path = workflow.base_dir / "configured-setup.json"
                 with patch.object(

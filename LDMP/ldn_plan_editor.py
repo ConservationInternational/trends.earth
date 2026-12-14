@@ -513,6 +513,55 @@ class ScopeDialog(QtWidgets.QDialog):
         return copy.deepcopy(self._regions)
 
 
+class RasterBandInput(QtWidgets.QWidget):
+    def __init__(self, path="", band_index=1, parent=None):
+        super().__init__(parent)
+        self.path = QtWidgets.QLineEdit(path or "")
+        self.band = QtWidgets.QComboBox()
+        self.browse = QtWidgets.QPushButton(self.tr("Browse..."))
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.path, 1)
+        row.addWidget(self.band)
+        row.addWidget(self.browse)
+        self.browse.clicked.connect(self._browse)
+        self.path.textChanged.connect(lambda _text: self._populate_bands(band_index))
+        self._populate_bands(band_index)
+
+    def _browse(self):
+        path, _filter = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            self.tr("Select raster"),
+            self.path.text(),
+            self.tr("Raster files (*);;All files (*)"),
+        )
+        if path:
+            self.path.setText(path)
+
+    def _populate_bands(self, preferred_band=1):
+        from osgeo import gdal
+
+        dataset = gdal.Open(self.path.text()) if self.path.text().strip() else None
+        count = dataset.RasterCount if dataset is not None else 0
+        previous = self.band.currentData()
+        selected = previous if previous is not None else preferred_band
+        self.band.clear()
+        if dataset is not None:
+            for index in range(1, count + 1):
+                description = dataset.GetRasterBand(index).GetDescription()
+                label = f"{index}: {description}" if description else str(index)
+                self.band.addItem(label, index)
+        elif not self.path.text().strip():
+            self.band.addItem(str(selected), selected)
+        dataset = None
+        if self.band.findData(selected) < 0:
+            self.band.addItem(self.tr("Unavailable: %s") % selected, selected)
+        self.band.setCurrentIndex(self.band.findData(selected))
+
+    def band_index(self):
+        return int(self.band.currentData() or 1)
+
+
 class PlanRowDialog(QtWidgets.QDialog):
     def __init__(self, editor, kind, record, is_new=False):
         super().__init__(editor)
@@ -554,28 +603,42 @@ class PlanRowDialog(QtWidgets.QDialog):
             self.effectiveness.setMaximum(100)
             self.effectiveness.setSuffix(" %")
             form.addRow(self.tr("Effectiveness"), self.effectiveness)
-            self.cost = self._spin(record.get("relative_cost_per_km2", 1.0))
-            form.addRow(self.tr("Relative cost/km²"), self.cost)
-            self.cost_raster = QtWidgets.QLineEdit(record.get("cost_raster_path") or "")
-            self.cost_raster.setPlaceholderText(self.tr("None (cost multiplier of 1)"))
-            self.cost_raster.setToolTip(
+            self.effectiveness_raster = RasterBandInput(
+                record.get("effectiveness_raster_path"),
+                record.get("effectiveness_raster_band", 1),
+                self,
+            )
+            self.effectiveness_raster.setToolTip(
                 self.tr(
-                    "Optional raster of per-pixel multipliers of the relative cost "
-                    "for this intervention. Pixels where it has no data cannot "
-                    "receive this intervention."
+                    "Optional raster band of per-pixel effectiveness multipliers "
+                    "between zero and one. No-data pixels cannot receive this "
+                    "intervention."
                 )
             )
-            cost_browse = QtWidgets.QPushButton(self.tr("Browse..."))
-            cost_browse.clicked.connect(
-                lambda: editor._browse_raster(self.cost_raster, self)
+            form.addRow(self.tr("Effectiveness raster"), self.effectiveness_raster)
+            self.effectiveness_classes = QtWidgets.QSpinBox()
+            self.effectiveness_classes.setRange(2, 1024)
+            self.effectiveness_classes.setValue(
+                int(record.get("effectiveness_classes") or 32)
             )
-            cost_row = QtWidgets.QHBoxLayout()
-            cost_row.setContentsMargins(0, 0, 0, 0)
-            cost_row.addWidget(self.cost_raster)
-            cost_row.addWidget(cost_browse)
-            cost_widget = QtWidgets.QWidget()
-            cost_widget.setLayout(cost_row)
-            form.addRow(self.tr("Cost raster"), cost_widget)
+            self.effectiveness_classes_label = QtWidgets.QLabel(
+                self.tr("Effectiveness classes")
+            )
+            form.addRow(self.effectiveness_classes_label, self.effectiveness_classes)
+            self.cost = self._spin(record.get("relative_cost_per_km2", 1.0))
+            form.addRow(self.tr("Relative cost/km²"), self.cost)
+            self.cost_raster = RasterBandInput(
+                record.get("cost_raster_path"),
+                record.get("cost_raster_band", 1),
+                self,
+            )
+            self.cost_raster.setToolTip(
+                self.tr(
+                    "Optional raster band of per-pixel multipliers of the relative "
+                    "cost. No-data pixels cannot receive this intervention."
+                )
+            )
+            form.addRow(self.tr("Cost raster"), self.cost_raster)
             self.cost_classes = QtWidgets.QSpinBox()
             self.cost_classes.setRange(2, 1024)
             self.cost_classes.setValue(int(record.get("cost_classes") or 32))
@@ -589,8 +652,11 @@ class PlanRowDialog(QtWidgets.QDialog):
             )
             self.cost_classes_label = QtWidgets.QLabel(self.tr("Cost classes"))
             form.addRow(self.cost_classes_label, self.cost_classes)
-            self.cost_raster.textChanged.connect(self._update_cost_classes)
-            self._update_cost_classes()
+            self.cost_raster.path.textChanged.connect(self._update_raster_classes)
+            self.effectiveness_raster.path.textChanged.connect(
+                self._update_raster_classes
+            )
+            self._update_raster_classes()
             self.land_cover_transition = QtWidgets.QComboBox()
             self.land_cover_transition.addItem(self.tr("No assumed transition"), None)
             available_classes = editor._land_cover_classes.get(
@@ -748,10 +814,13 @@ class PlanRowDialog(QtWidgets.QDialog):
             self._editor._scope_summary(self._scope, self._regions)
         )
 
-    def _update_cost_classes(self, *_args):
-        has_raster = bool(self.cost_raster.text().strip())
-        self.cost_classes.setEnabled(has_raster)
-        self.cost_classes_label.setEnabled(has_raster)
+    def _update_raster_classes(self, *_args):
+        has_cost_raster = bool(self.cost_raster.path.text().strip())
+        has_effectiveness_raster = bool(self.effectiveness_raster.path.text().strip())
+        self.cost_classes.setEnabled(has_cost_raster)
+        self.cost_classes_label.setEnabled(has_cost_raster)
+        self.effectiveness_classes.setEnabled(has_effectiveness_raster)
+        self.effectiveness_classes_label.setEnabled(has_effectiveness_raster)
 
     def _update_measure(self, *_args):
         if self.unit.count():
@@ -835,8 +904,14 @@ class PlanRowDialog(QtWidgets.QDialog):
             record.update(
                 arr_classes=self.arr_classes.checked_data(),
                 effectiveness=self.effectiveness.value() / 100.0,
+                effectiveness_raster_path=(
+                    self.effectiveness_raster.path.text().strip() or None
+                ),
+                effectiveness_raster_band=self.effectiveness_raster.band_index(),
+                effectiveness_classes=self.effectiveness_classes.value(),
                 relative_cost_per_km2=self.cost.value(),
-                cost_raster_path=self.cost_raster.text().strip() or None,
+                cost_raster_path=self.cost_raster.path.text().strip() or None,
+                cost_raster_band=self.cost_raster.band_index(),
                 cost_classes=self.cost_classes.value(),
             )
             responses = copy.deepcopy(record.get("outcome_responses") or {})
@@ -2168,6 +2243,43 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 raise ValueError(
                     self.tr("Intervention cost classes must be between 2 and 1024.")
                 )
+            effectiveness_classes = record.get("effectiveness_classes", 32)
+            if (
+                isinstance(effectiveness_classes, bool)
+                or not isinstance(effectiveness_classes, int)
+                or not 2 <= effectiveness_classes <= 1024
+            ):
+                raise ValueError(
+                    self.tr(
+                        "Intervention effectiveness classes must be between 2 and 1024."
+                    )
+                )
+            from osgeo import gdal
+
+            for path_key, band_key, label in (
+                ("cost_raster_path", "cost_raster_band", "Cost"),
+                (
+                    "effectiveness_raster_path",
+                    "effectiveness_raster_band",
+                    "Effectiveness",
+                ),
+            ):
+                raster_path = record.get(path_key)
+                if not raster_path:
+                    continue
+                dataset = gdal.Open(raster_path)
+                if dataset is None:
+                    raise ValueError(
+                        self.tr("%s raster cannot be opened: %s") % (label, raster_path)
+                    )
+                band_index = int(record.get(band_key, 1))
+                if not 1 <= band_index <= dataset.RasterCount:
+                    dataset = None
+                    raise ValueError(
+                        self.tr("%s raster does not have band %d.")
+                        % (label, band_index)
+                    )
+                dataset = None
             transition_to = record.get("land_cover_transition_to")
             if transition_to is not None:
                 available_classes = self._land_cover_classes.get(

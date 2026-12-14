@@ -332,10 +332,21 @@ def compute_plan_local(
         for row in params.get("interventions", [])
         if row.get("cost_raster_path")
     }
+    intervention_effectiveness_paths = {
+        row["id"]: row["effectiveness_raster_path"]
+        for row in params.get("interventions", [])
+        if row.get("effectiveness_raster_path")
+    }
     input_paths.update(
         {
             f"intervention_cost_{intervention_id}": path
             for intervention_id, path in intervention_cost_paths.items()
+        }
+    )
+    input_paths.update(
+        {
+            f"intervention_effectiveness_{intervention_id}": path
+            for intervention_id, path in intervention_effectiveness_paths.items()
         }
     )
     input_paths.update(
@@ -462,13 +473,28 @@ def compute_plan_local(
             risk_values[risk_values == risk_nodata] = np.nan
     settings = params.get("optimization_settings") or {}
     intervention_costs = {}
+    intervention_effectiveness = {}
+    intervention_by_id = {row["id"]: row for row in params.get("interventions", [])}
     for intervention_id, cost_path in intervention_cost_paths.items():
-        _cost_ds, cost_band = _aligned_band(cost_path, 1, arr_ds)
+        band_index = int(intervention_by_id[intervention_id].get("cost_raster_band", 1))
+        _cost_ds, cost_band = _aligned_band(cost_path, band_index, arr_ds)
         costs = cost_band.ReadAsArray().astype(np.float64)
         cost_nodata = cost_band.GetNoDataValue()
         if cost_nodata is not None:
             costs[costs == cost_nodata] = np.nan
         intervention_costs[intervention_id] = costs
+    for intervention_id, effectiveness_path in intervention_effectiveness_paths.items():
+        band_index = int(
+            intervention_by_id[intervention_id].get("effectiveness_raster_band", 1)
+        )
+        _effectiveness_ds, effectiveness_band = _aligned_band(
+            effectiveness_path, band_index, arr_ds
+        )
+        effectiveness = effectiveness_band.ReadAsArray().astype(np.float64)
+        effectiveness_nodata = effectiveness_band.GetNoDataValue()
+        if effectiveness_nodata is not None:
+            effectiveness[effectiveness == effectiveness_nodata] = np.nan
+        intervention_effectiveness[intervention_id] = effectiveness
 
     if aoi is not None:
         computed_aoi_checksum = area_checksum(aoi.get_geojson())
@@ -494,6 +520,7 @@ def compute_plan_local(
         region_masks=region_masks,
         risk_values=risk_values,
         intervention_costs=intervention_costs,
+        intervention_effectiveness=intervention_effectiveness,
         interventions=params.get("interventions", []),
         goals=params.get("goals", []),
         settings=settings,
@@ -557,6 +584,47 @@ def compute_plan_local(
             for row in params.get("goals", [])
         },
     }
+    allocation_ds = gdal.Open(written_allocation)
+    if allocation_ds is None:
+        raise RuntimeError(f"Cannot reopen allocation raster: {written_allocation}")
+    allocation_codes = allocation_ds.GetRasterBand(2).ReadAsArray()
+    allocation_ds = None
+    intervention_codes = optimization_report["allocation"]["intervention_codes"]
+    raster_summaries = {}
+    for row in params.get("interventions", []):
+        intervention_id = row["id"]
+        allocated = allocation_codes == int(intervention_codes[intervention_id])
+        raster_summaries[intervention_id] = {}
+        for key, path_key, band_key, values in (
+            (
+                "cost",
+                "cost_raster_path",
+                "cost_raster_band",
+                intervention_costs.get(intervention_id),
+            ),
+            (
+                "effectiveness",
+                "effectiveness_raster_path",
+                "effectiveness_raster_band",
+                intervention_effectiveness.get(intervention_id),
+            ),
+        ):
+            path = row.get(path_key)
+            if not path:
+                continue
+            valid = allocated & np.isfinite(values)
+            valid_area = float(np.sum(pixel_areas[valid]))
+            average = (
+                float(np.sum(values[valid] * pixel_areas[valid]) / valid_area)
+                if valid_area > 0
+                else None
+            )
+            raster_summaries[intervention_id][key] = {
+                "file": Path(path).name,
+                "band_index": int(row.get(band_key, 1)),
+                "area_weighted_mean_on_allocated_pixels": average,
+            }
+    optimization_report["intervention_rasters"] = raster_summaries
     for warning in optimization_report.get("warnings") or []:
         logger.warning("LDN planning: %s", warning)
     if optimization_report["status"] == "whole_pixel_gap":

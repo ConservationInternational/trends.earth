@@ -25,9 +25,45 @@
         "counting": "treated_area",
         "weight": 1,
         "value_layer_id": null
+      },
+      {
+        "id": "conservation-cap",
+        "name": "Treat at most 22000 ha of eligible tree cover",
+        "intervention_ids": ["conserve"],
+        "direction": "at_most",
+        "amount": 22000,
+        "unit": "ha",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": null
+      },
+      {
+        "id": "maximize-soil-carbon",
+        "name": "Maximize existing soil organic carbon on conserved land",
+        "intervention_ids": ["conserve"],
+        "direction": "maximize",
+        "amount": null,
+        "unit": "value",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": "soc-2022"
       }
     ],
-    "value_layers": [],
+    "value_layers": [
+      {
+        "id": "soc-2022",
+        "name": "Existing soil organic carbon (2022)",
+        "kind": "density_per_ha",
+        "unit": "t C",
+        "job_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca",
+        "path": null,
+        "band_index": 49,
+        "field": null,
+        "bins": 32,
+        "categories": null,
+        "category_labels": null
+      }
+    ],
     "exclusions": {},
     "regions": {},
     "scope_land_cover": {
@@ -38,7 +74,7 @@
     },
     "comparison_job_id": null,
     "optimization_settings": {
-      "objective": "min_cost",
+      "objective": "max_benefit",
       "budget": null,
       "planning_unit_target_cells": 500000,
       "solver_backend": "scipy",

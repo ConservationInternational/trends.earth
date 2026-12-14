@@ -35,6 +35,7 @@ docs/build/*
 docs/source/.doctrees/*
 docs/source/static/*
 docs/source/_build/*
+docs/scripts/*-anr-effectiveness.tif
 LDMP/binaries/*
 test/fixtures/*
 test/integration/fixtures/*

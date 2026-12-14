@@ -2,7 +2,7 @@
   "format": "trends-earth-ldn-planning-setup",
   "version": 1,
   "setup": {
-    "task_name": "KEN 01 - SLM treatment-area proxy (training)",
+    "task_name": "KEN 01 - Prioritize soil carbon under an SLM area quota (training)",
     "interventions": [
       {
         "id": "slm",
@@ -10,13 +10,6 @@
         "arr_classes": [2, 3],
         "effectiveness": 0.6,
         "relative_cost_per_km2": 3,
-        "outcome_responses": {
-          "productivity_gain": {
-            "value_per_ha": 0.1,
-            "unit": "index points",
-            "period": "by target year"
-          }
-        },
         "land_cover_classes": [1, 2, 3],
         "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
       }
@@ -24,7 +17,7 @@
     "goals": [
       {
         "id": "slm-area",
-        "name": "Treat 16 percent of eligible SLM area",
+        "name": "Treat at least 16 percent of eligible SLM area",
         "intervention_ids": ["slm"],
         "direction": "at_least",
         "amount": 16,
@@ -34,19 +27,43 @@
         "value_layer_id": null
       },
       {
-        "id": "productivity-response",
-        "name": "Illustrative productivity-index response",
+        "id": "slm-cap",
+        "name": "Treat at most 16 percent of eligible SLM area",
         "intervention_ids": ["slm"],
-        "direction": "at_least",
-        "amount": 10,
-        "unit": "outcome",
+        "direction": "at_most",
+        "amount": 16,
+        "unit": "percent_eligible",
         "counting": "treated_area",
         "weight": 1,
-        "value_layer_id": null,
-        "outcome_id": "productivity_gain"
+        "value_layer_id": null
+      },
+      {
+        "id": "maximize-soil-carbon",
+        "name": "Maximize existing soil organic carbon treated",
+        "intervention_ids": ["slm"],
+        "direction": "maximize",
+        "amount": null,
+        "unit": "value",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": "soc-2022"
       }
     ],
-    "value_layers": [],
+    "value_layers": [
+      {
+        "id": "soc-2022",
+        "name": "Existing soil organic carbon (2022)",
+        "kind": "density_per_ha",
+        "unit": "t C",
+        "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
+        "path": null,
+        "band_index": 49,
+        "field": null,
+        "bins": 32,
+        "categories": null,
+        "category_labels": null
+      }
+    ],
     "exclusions": {},
     "regions": {},
     "scope_land_cover": {
@@ -57,7 +74,7 @@
     },
     "comparison_job_id": null,
     "optimization_settings": {
-      "objective": "min_cost",
+      "objective": "max_benefit",
       "budget": null,
       "planning_unit_target_cells": 500000,
       "solver_backend": "scipy",

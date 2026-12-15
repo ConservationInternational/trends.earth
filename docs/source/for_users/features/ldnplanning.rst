@@ -136,8 +136,12 @@ ARR classification and saved land-types dropdowns include only datasets whose
 footprints cover at least 99% of the current setup area. This excludes
 classifications with less than 99% setup-area coverage.
 
-Planning units are derived automatically from the raster grid, targeting about
-500,000 cells overall. Grid blocks are split at target, objective and jurisdiction
+Under **Run settings**, **Planning unit size** defaults to **Automatic**, which
+targets about 500,000 grid cells overall. Enter an approximate cell side length
+in kilometres to override it. The optimizer rounds to whole input pixels,
+with a minimum of one pixel. Larger cells can speed up compactness optimization
+at the cost of spatial detail in the model; output raster resolution does not
+change. Grid blocks are split at target, objective and jurisdiction
 boundaries and wherever ARR class, land type, value class, or risk class
 differs. Set **Value classes** in each value-layer editor (default 32 per
 layer). These are quantile classes; each layer keeps its own count even when

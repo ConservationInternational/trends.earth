@@ -2108,6 +2108,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 max_strata=750_000,
             )
             del draft["optimization_settings"]["risk_bins"]
+            del draft["optimization_settings"]["planning_unit_size_km"]
             panel.scenario_editor.restore(draft)
             self.assertTrue(panel.scenario_editor.compactness_group.isEnabled())
             self.assertFalse(panel.scenario_editor.compactness_balance.isEnabled())
@@ -2159,6 +2160,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(row["cost_classes"], 16)
             self.assertEqual(settings["max_strata"], 750_000)
+            self.assertIsNone(settings["planning_unit_size_km"])
 
             panel.scenario_editor.set_scope_choices(
                 selected="missing-job:1",
@@ -2537,6 +2539,13 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 dialog._scope = copy.deepcopy(scope)
 
             submit_plan_row(editor, "target", configure_goal)
+            editor.planning_unit_size.setValue(3.25)
+            setup = editor.draft_values()
+            editor.planning_unit_size.setValue(0)
+            self.assertIsNone(
+                editor.draft_values()["optimization_settings"]["planning_unit_size_km"]
+            )
+            editor.restore(setup)
             workflow.panel.setup_name_edit.setText("Optimized test plan")
             workflow.panel.setup_name_save_button.click()
             run_params = workflow.panel._scenario_params(check_files=True)
@@ -2552,6 +2561,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             report_data = plan.results.data["report"]
             self.assertIn("optimization", report_data)
             self.assertIn("projection", report_data)
+            optimization = report_data["optimization"]
+            self.assertEqual(optimization["settings"]["planning_unit_size_km"], 3.25)
+            self.assertEqual(optimization["planning_units"]["cell_width_pixels"], 3)
             self.assertEqual(
                 report_data["optimization"]["scope_labels"]["goals"][
                     run_params["goals"][0]["id"]

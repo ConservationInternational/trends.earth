@@ -306,8 +306,11 @@ Build and run an optimized plan
    pixels within a class are still chosen using their own values. The
    advanced **Risk classes** setting (default 32) affects only the loss-risk
    raster; each intervention's optional cost raster has its own **Cost
-   classes**. The automatic planning-unit target is about 500,000 cells. Grid
-   units are split at target, objective and jurisdiction boundaries and where ARR, land
+   classes**. In **Run settings**, **Planning unit size** defaults to
+   **Automatic** (about 500,000 grid cells). For large runs, try a larger cell
+   side length in kilometres to make the planning grid coarser without changing
+   output raster resolution. Grid units are split at target, objective and
+   jurisdiction boundaries and where ARR, land
    type, value class, or risk class changes. This preserves useful local
    choices without creating a solver variable for every raster pixel.
 

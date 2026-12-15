@@ -1123,6 +1123,20 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
         )
         form.addRow(self.tr("Risk classes"), self.risk_bins)
+        self.planning_unit_size = QtWidgets.QDoubleSpinBox()
+        self.planning_unit_size.setDecimals(3)
+        self.planning_unit_size.setRange(0, 40_000)
+        self.planning_unit_size.setSpecialValueText(self.tr("Automatic"))
+        self.planning_unit_size.setSuffix(self.tr(" km"))
+        self.planning_unit_size.setToolTip(
+            self.tr(
+                "Approximate side length of a planning grid cell, rounded to "
+                "whole raster pixels. Automatic targets about 500,000 cells. "
+                "Larger cells can reduce run time but give less spatial detail "
+                "to the optimizer. Output rasters keep their original resolution."
+            )
+        )
+        form.addRow(self.tr("Planning unit size"), self.planning_unit_size)
         self.max_strata = QtWidgets.QSpinBox()
         self.max_strata.setRange(1, 2_147_483_647)
         self.max_strata.setGroupSeparatorShown(True)
@@ -1229,6 +1243,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.backend,
             self.time_limit,
             self.risk_bins,
+            self.planning_unit_size,
             self.max_strata,
             self.risk_path,
             self.compactness,
@@ -2275,6 +2290,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.risk_bins.setValue(
             int(settings.get("risk_bins", settings.get("cost_risk_bins", 32)))
         )
+        self.planning_unit_size.setValue(
+            float(settings.get("planning_unit_size_km") or 0)
+        )
         self.max_strata.setValue(int(settings.get("max_strata", 2_000_000)))
         self.backend.setCurrentIndex(
             max(0, self.backend.findData(settings.get("solver_backend", "scipy")))
@@ -2585,6 +2603,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "risk_bins": self.risk_bins.value(),
                 "max_strata": self.max_strata.value(),
                 "planning_unit_target_cells": 500_000,
+                "planning_unit_size_km": self.planning_unit_size.value() or None,
                 "solver_backend": self.backend.currentData(),
                 "max_run_seconds": self.time_limit.value(),
                 "threads": 0,

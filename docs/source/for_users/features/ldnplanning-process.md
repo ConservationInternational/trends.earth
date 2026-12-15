@@ -196,8 +196,10 @@ flowchart TD
     BAU --> Results["Map, target and objective diagnostics,<br/>and report"]
 ```
 
-Planning units are automatically derived from the raster grid with a target of
-about 500,000 cells. Blocks are split at target, objective and jurisdiction boundaries and
+Planning units are derived from the raster grid with an automatic target of
+about 500,000 cells. **Planning unit size** in **Run settings** overrides that
+target with an approximate cell side length in kilometres, rounded to whole
+input pixels. Blocks are split at target, objective and jurisdiction boundaries and
 where ARR class, land type, value class, or risk class differs. Value classes
 are quantile classes of each used value layer. Set **Value classes** in each
 value-layer editor (default 32 each); adding layers never reduces these

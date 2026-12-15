@@ -50,10 +50,10 @@ from the restored scenario area. Working edits persist when switching tabs or
 reopening QGIS.
 
 At the top of the panel, choose an **Active setup** before preparing inputs.
-The settings button beside it opens actions to create a blank setup or save
-and load setup files. Enter its **Setup name** in the field below, then choose
-**Save name** or press Enter. The selection, name, and actions are grouped
-together so you can create or switch setups before configuring the analysis.
+The settings button beside it opens actions to create a blank setup, save and
+load setup files, or **Delete active setup...**. Deletion leaves datasets and
+completed runs intact. To rename the active setup, edit **Setup name** and
+choose **Save name** or press Enter.
 
 ARR and land-type results created from the panel are selected
 automatically in their originating setup. **Completed runs** lists completed
@@ -232,8 +232,8 @@ Build and run an optimized plan
    or land-cover classes, such as protected areas or urban land, from the whole
    plan. Exclusions apply to every intervention, target and objective. Targets in "% of
    eligible area" leave excluded land out.
-6. Use the **Add target or objective...** row to add at least one target or
-   objective. In its editor,
+6. Use **Add target...** under **Targets** or **Add objective...** under
+   **Objectives** to add at least one target or objective. In either editor,
    enter a name, choose the interventions that count, and set its **Applies
    to** scope. Choose the **Measure**: **Area**, a value layer, or an outcome
    response configured on the selected interventions. Outcome responses
@@ -270,14 +270,12 @@ Build and run an optimized plan
    area-equivalent scenario estimates; interpret them with the selected
    baseline, denominator, risk assumptions, and land type scope. Outcome
    responses are already given per treated hectare, so they always use
-   **Treated area**. Rows in the targets and objectives table are numbered; use the
-   up and down arrows to change their order, which matters when objectives are
-   combined in listed order. The
-   hectares-per-unit conversion is displayed only for custom units and must
+   **Treated area**. The hectares-per-unit conversion is displayed only for
+   custom units and must
    be positive. Delete rows with their delete icon; an intervention cannot be
    deleted while any target or objective uses it, so first edit or delete
    those rows.
-7. In **Run settings**, choose the **Objective**:
+7. In **Run settings**, choose the **Run mode**:
 
    * **Meet all targets at lowest cost**: every target is met at minimum cost;
      objectives then choose among the cheapest plans.
@@ -292,13 +290,15 @@ Build and run an optimized plan
    With a budget, objectives come before cost: any budget left after the
    targets is spent on the objectives, and cost is minimized among equally
    good plans, so money is never spent without adding benefit. Choose the
-   lowest-cost objective for the cheapest plan; the report shows unspent budget.
+   lowest-cost mode for the cheapest plan; the report shows unspent budget.
 
-   With two or more objectives, **Combine objectives** appears. **Weighted
-   sum** scales each objective by its best achievable value and applies the
-   objective weights. **In listed order** optimizes objectives in the order of
-   the targets and objectives table,
-   keeping each within the **Objective tolerance** (default 0.1%) of its best.
+   With two or more objectives, **Combine objectives** appears in the
+   **Objectives** section. **Weighted sum** scales each objective by its best
+   achievable value and applies the weights shown in the table. **In listed
+   order** numbers the objectives by priority; use the up and down arrows to
+   change that order. The optimizer keeps each objective within the
+   **Objective tolerance** (default 0.1%) of its best before optimizing the
+   next one. Targets are not ranked.
    The report lists each objective's achieved value, its best value, and
    **Share of best**. In listed-order runs, a later objective's best is
    conditional on the earlier objectives remaining within tolerance.

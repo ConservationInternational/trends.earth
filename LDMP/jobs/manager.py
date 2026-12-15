@@ -57,7 +57,7 @@ from ..constants import TIMEOUT, get_api_url
 from ..logger import log
 from . import models
 from .cache import JobCache
-from .local_logger import LocalJobLogHandler, setup_local_job_logger
+from .local_logger import route_algorithm_logs, setup_local_job_logger
 from .models import Job
 
 logger = logging.getLogger(__name__)
@@ -442,19 +442,6 @@ class LocalJobTask(QgsTask):
         script_name = getattr(self.job_copy.script, "name", "unknown")
         self.job_logger.info(f"Starting execution of {script_name}")
 
-        # Attach job log handler to algorithm loggers so their messages
-        # appear in the job's log file (not just stderr).
-        algo_logger = logging.getLogger("te_algorithms")
-        prev_algo_level = algo_logger.level
-        algo_logger.setLevel(logging.INFO)
-        algo_handler = None
-        for h in self.job_logger.handlers:
-            if isinstance(h, LocalJobLogHandler):
-                algo_handler = h
-                break
-        if algo_handler is not None:
-            algo_logger.addHandler(algo_handler)
-
         execution_handler = utils.load_object(self.job_copy.script.execution_callable)
         job_output_path, dataset_output_path = _get_local_job_output_paths(
             self.job_copy
@@ -479,23 +466,20 @@ class LocalJobTask(QgsTask):
                     last_logged_progress = value
 
         try:
-            self.results = execution_handler(
-                self.job_copy,
-                self.area_of_interest,
-                job_output_path,
-                dataset_output_path,
-                _set_progress_and_log,
-                self.isCanceled,
-            )
+            with route_algorithm_logs(self.job_copy, self.job_logger):
+                self.results = execution_handler(
+                    self.job_copy,
+                    self.area_of_interest,
+                    job_output_path,
+                    dataset_output_path,
+                    _set_progress_and_log,
+                    self.isCanceled,
+                )
         except Exception:
             logger.exception("Execution handler raised an exception")
             self.job_logger.error(traceback.format_exc())
             self.error_message = traceback.format_exc()
             return False
-        finally:
-            if algo_handler is not None:
-                algo_logger.removeHandler(algo_handler)
-            algo_logger.setLevel(prev_algo_level)
 
         if self.isCanceled():
             logger.debug("Task was cancelled")
@@ -1874,9 +1858,10 @@ class JobManager(QtCore.QObject):
         execution_handler = utils.load_object(job.script.execution_callable)
         job_output_path, dataset_output_path = _get_local_job_output_paths(job)
         try:
-            done_job = execution_handler(
-                job, area_of_interest, job_output_path, dataset_output_path
-            )
+            with route_algorithm_logs(job, job_logger):
+                done_job = execution_handler(
+                    job, area_of_interest, job_output_path, dataset_output_path
+                )
         except Exception:
             logger.exception("Execution handler raised an exception")
             job_logger.error(traceback.format_exc())

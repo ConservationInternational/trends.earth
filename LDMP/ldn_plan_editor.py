@@ -38,6 +38,8 @@ _DEFAULT_INTERVENTIONS = [
     },
 ]
 
+_OBJECTIVE_DIRECTIONS = ("maximize", "minimize")
+
 _OUTCOME_RESPONSE_FIELDS = (
     (
         "soc_gain",
@@ -495,15 +497,13 @@ class PlanRowDialog(QtWidgets.QDialog):
         self._record = copy.deepcopy(record)
         self._regions = copy.deepcopy(editor._regions)
         self._scope = editor._record_scope(record)
-        self.setWindowTitle(
-            self.tr("Add intervention")
-            if is_new and kind == "intervention"
-            else self.tr("Edit intervention")
-            if kind == "intervention"
-            else self.tr("Add target or objective")
-            if is_new
-            else self.tr("Edit target or objective")
-        )
+        titles = {
+            "intervention": (self.tr("Edit intervention"), self.tr("Add intervention")),
+            "target": (self.tr("Edit target"), self.tr("Add target")),
+            "objective": (self.tr("Edit objective"), self.tr("Add objective")),
+        }
+        edit_title, add_title = titles[kind]
+        self.setWindowTitle(add_title if is_new else edit_title)
         layout = QtWidgets.QVBoxLayout(self)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -647,16 +647,12 @@ class PlanRowDialog(QtWidgets.QDialog):
                 )
             )
             form.addRow(self.tr("Measure"), self.measure)
-            self.direction = self._combo(
-                editor._direction_options(), record.get("direction", "at_least")
-            )
-            self.direction.setToolTip(
-                self.tr(
-                    "At least and At most are targets with an amount. Maximize and "
-                    "Minimize are objectives: the plan does as well as it can on them "
-                    "after meeting every target."
-                )
-            )
+            directions = [
+                (label, value)
+                for label, value in editor._direction_options()
+                if (value in _OBJECTIVE_DIRECTIONS) == (kind == "objective")
+            ]
+            self.direction = self._combo(directions, record["direction"])
             form.addRow(self.tr("Direction"), self.direction)
             self.amount = self._spin(record.get("amount") or 0)
             self.amount_label = QtWidgets.QLabel(self.tr("Amount"))
@@ -694,7 +690,6 @@ class PlanRowDialog(QtWidgets.QDialog):
             )
             form.addRow(self.conversion_label, self.conversion)
             self.measure.currentIndexChanged.connect(self._update_measure)
-            self.direction.currentIndexChanged.connect(self._update_measure)
             self.unit.currentIndexChanged.connect(self._update_measure)
             self.counting.currentIndexChanged.connect(self._counting_changed)
             self._update_measure()
@@ -787,11 +782,14 @@ class PlanRowDialog(QtWidgets.QDialog):
                 self.counting.setCurrentIndex(selected)
         self.counting.blockSignals(False)
         self._update_counting_tooltip()
-        is_objective = self.direction.currentData() in ("maximize", "minimize")
+        is_objective = self._kind == "objective"
         for widget in (self.amount, self.amount_label, self.unit, self.unit_label):
             widget.setVisible(not is_objective)
-        self.weight.setVisible(is_objective)
-        self.weight_label.setVisible(is_objective)
+        show_weight = (
+            is_objective and self._editor.combination.currentData() == "weighted"
+        )
+        self.weight.setVisible(show_weight)
+        self.weight_label.setVisible(show_weight)
         is_custom = not is_objective and self.unit.currentData() == "custom"
         self.conversion.setVisible(is_custom)
         self.conversion_label.setVisible(is_custom)
@@ -882,7 +880,7 @@ class PlanRowDialog(QtWidgets.QDialog):
                 if measure_id.startswith("outcome:")
                 else None
             )
-            is_objective = self.direction.currentData() in ("maximize", "minimize")
+            is_objective = self._kind == "objective"
             record.update(
                 intervention_ids=self.intervention_choices.checked_data(),
                 value_layer_id=value_layer_id,
@@ -942,6 +940,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.scope_land_cover_combo.currentIndexChanged.connect(
             self._scope_land_cover_changed
         )
+        self.scope_land_cover_combo.activated.connect(self._scope_land_cover_chosen)
+        self._scope_cover_record = None
         land_cover_layout.addRow(
             self.tr("Land cover for targeting (optional)"),
             self.scope_land_cover_combo,
@@ -949,10 +949,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
         layout.addLayout(land_cover_layout)
         note = QtWidgets.QLabel(
             self.tr(
-                "Targets (at least / at most) set required amounts of area or "
-                "value; objectives (maximize / minimize) say what to make as "
-                "large or small as possible. The optimizer chooses where to place "
-                "interventions. Scope filters combine: selected areas AND selected "
+                "The optimizer chooses where to place interventions. "
+                "Scope filters combine: selected areas AND selected "
                 "land types AND selected land-cover classes."
             )
         )
@@ -1002,11 +1000,25 @@ class LDNPlanEditor(QtWidgets.QWidget):
         value_layout.addWidget(self.value_layer_table)
         layout.addWidget(value_group)
 
-        goal_group = QtWidgets.QGroupBox(self.tr("Targets and objectives"))
-        goal_layout = QtWidgets.QVBoxLayout(goal_group)
-        self.goals = self._summary_table("goal")
-        goal_layout.addWidget(self.goals)
-        layout.addWidget(goal_group)
+        self.targets, _ = self._add_plan_section(
+            layout,
+            "target",
+            self.tr("Targets"),
+            self.tr("Set a minimum or maximum amount."),
+            self.tr("Add target..."),
+        )
+        self.objectives, objective_layout = self._add_plan_section(
+            layout,
+            "objective",
+            self.tr("Objectives"),
+            self.tr("Choose what to maximize or minimize."),
+            self.tr("Add objective..."),
+        )
+        objective_form = QtWidgets.QFormLayout()
+        objective_form.setRowWrapPolicy(
+            QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows
+        )
+        objective_layout.addLayout(objective_form)
 
         exclusion_group = QtWidgets.QGroupBox(self.tr("Exclusions"))
         exclusion_layout = QtWidgets.QHBoxLayout(exclusion_group)
@@ -1055,7 +1067,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
         )
         self.objective.currentIndexChanged.connect(self._update_objective_widgets)
-        form.addRow(self.tr("Objective"), self.objective)
+        form.addRow(self.tr("Run mode"), self.objective)
         self.budget_label = QtWidgets.QLabel(self.tr("Budget"))
         form.addRow(self.budget_label, self.budget)
         self.budget.valueChanged.connect(self._update_objective_widgets)
@@ -1073,9 +1085,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "then the second without giving up the first, and so on."
             )
         )
-        self.combination.currentIndexChanged.connect(self._update_objective_widgets)
+        self.combination.currentIndexChanged.connect(self._render_tables)
         self.combination_label = QtWidgets.QLabel(self.tr("Combine objectives"))
-        form.addRow(self.combination_label, self.combination)
+        objective_form.addRow(self.combination_label, self.combination)
         self.tolerance = QtWidgets.QDoubleSpinBox()
         self.tolerance.setRange(0, 50)
         self.tolerance.setDecimals(2)
@@ -1087,7 +1099,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
         )
         self.tolerance_label = QtWidgets.QLabel(self.tr("Objective tolerance"))
-        form.addRow(self.tolerance_label, self.tolerance)
+        objective_form.addRow(self.tolerance_label, self.tolerance)
         self.backend = QtWidgets.QComboBox()
         self.backend.addItem("HiGHS via SciPy", "scipy")
         try:
@@ -1326,6 +1338,60 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self._scope_cover_legend = {}
         self._render_tables()
 
+    def _scope_land_cover_chosen(self, *_args):
+        """Move land-cover filters to the layer the user just chose."""
+        from .ldn_planning_assets import move_land_cover_scopes
+
+        new_key = self._scope_cover_key
+        legend = self._land_cover_classes.get(new_key)
+        self._scope_cover_record = None
+        if not new_key or legend is None:
+            self.changed.emit()
+            return
+        records = [*self._intervention_rows, *self._goal_rows, self._exclusions]
+        stale = {
+            record.get("land_cover_layer_id")
+            for record in records
+            if record
+            and record.get("land_cover_classes")
+            and record.get("land_cover_layer_id") not in (None, new_key)
+        }
+        if not stale:
+            self.changed.emit()
+            return
+        count = sum(
+            1 for record in records if record.get("land_cover_layer_id") in stale
+        )
+        if (
+            QtWidgets.QMessageBox.question(
+                self,
+                self.tr("Land cover for targeting"),
+                self.tr(
+                    "%d interventions, targets or exclusions filter land-cover "
+                    "classes of another layer. Move their filters to the selected "
+                    "layer? Classes missing from its legend are removed."
+                )
+                % count,
+            )
+            != QtWidgets.QMessageBox.StandardButton.Yes
+        ):
+            self.changed.emit()
+            return
+        dropped = []
+        for old_key in stale:
+            dropped += move_land_cover_scopes(records, old_key, new_key, legend)
+        self._render_tables()
+        self.changed.emit()
+        if dropped:
+            QtWidgets.QMessageBox.information(
+                self,
+                self.tr("Land cover for targeting"),
+                self.tr("Classes missing from the selected layer were removed:\n%s")
+                % "\n".join(
+                    f"{name}: {', '.join(map(str, codes))}" for name, codes in dropped
+                ),
+            )
+
     @staticmethod
     def _record_scope(record):
         return {
@@ -1441,7 +1507,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             (self.tr("Custom"), "custom"),
         ]
 
-    def _goal_detail(self, record):
+    def _goal_detail(self, record, show_weight):
         directions = {value: label for label, value in self._direction_options()}
         counting = {value: label for label, value in self._counting_options()}
         layer_id = record.get("value_layer_id")
@@ -1455,10 +1521,13 @@ class LDNPlanEditor(QtWidgets.QWidget):
             else self.tr("area")
         )
         direction = record["direction"]
-        if direction in ("maximize", "minimize"):
+        if direction in _OBJECTIVE_DIRECTIONS:
             detail = f"{directions[direction]} {measure}"
-            if float(record.get("weight", 1.0)) != 1.0:
-                detail += " " + self.tr("(weight %g)") % float(record["weight"])
+            if show_weight:
+                detail = self.tr("Weight %g · %s") % (
+                    float(record.get("weight", 1)),
+                    detail,
+                )
         else:
             units = {
                 value: label
@@ -1474,11 +1543,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         return detail + " · " + counting.get(record["counting"], record["counting"])
 
     def _objective_goal_count(self):
-        return sum(
-            1
-            for record in self._goal_rows
-            if record.get("direction") in ("maximize", "minimize")
-        )
+        return len(self._rows("objective"))
 
     def _update_objective_widgets(self, *_args):
         objective = self.objective.currentData()
@@ -1539,6 +1604,22 @@ class LDNPlanEditor(QtWidgets.QWidget):
             ),
         }
 
+    def _add_plan_section(self, layout, kind, title, description, add_text):
+        group = QtWidgets.QGroupBox(title)
+        section = QtWidgets.QVBoxLayout(group)
+        note = QtWidgets.QLabel(description)
+        note.setWordWrap(True)
+        section.addWidget(note)
+        table = self._summary_table(kind)
+        section.addWidget(table)
+        add = QtWidgets.QPushButton(add_text)
+        add.setIcon(FileUtils.get_icon("symbologyAdd.svg"))
+        add.setObjectName(f"add{kind.title()}Button")
+        add.clicked.connect(lambda: self._edit_row(kind))
+        section.addWidget(add)
+        layout.addWidget(group)
+        return table, section
+
     def _summary_table(self, kind):
         table = QtWidgets.QTableWidget(0, 3)
         table.setHorizontalHeaderLabels(
@@ -1563,10 +1644,21 @@ class LDNPlanEditor(QtWidgets.QWidget):
         return table
 
     def _rows(self, kind):
-        return self._intervention_rows if kind == "intervention" else self._goal_rows
+        if kind == "intervention":
+            return self._intervention_rows
+        return [
+            record
+            for record in self._goal_rows
+            if (record.get("direction") in _OBJECTIVE_DIRECTIONS)
+            == (kind == "objective")
+        ]
 
     def _activate_row(self, kind, row):
-        table = self.interventions if kind == "intervention" else self.goals
+        table = {
+            "intervention": self.interventions,
+            "target": self.targets,
+            "objective": self.objectives,
+        }[kind]
         identifier = table.item(row, 0).data(QtCore.Qt.ItemDataRole.UserRole)
         self._edit_row(kind, identifier)
 
@@ -1582,29 +1674,39 @@ class LDNPlanEditor(QtWidgets.QWidget):
     def _render_tables(self):
         self.clear_preview_state()
         self._preview_buttons = []
-        for kind, table in (("intervention", self.interventions), ("goal", self.goals)):
+        for kind, table in (
+            ("intervention", self.interventions),
+            ("target", self.targets),
+            ("objective", self.objectives),
+        ):
             records = self._rows(kind)
+            is_intervention = kind == "intervention"
+            multiple_objectives = kind == "objective" and len(records) > 1
+            ordered = (
+                multiple_objectives and self.combination.currentData() == "ordered"
+            )
+            show_weight = multiple_objectives and not ordered
             table.clearSpans()
             table.setRowCount(0)
-            table.setRowCount(len(records) + 1)
+            table.setRowCount(len(records) + int(is_intervention))
             for row, record in enumerate(records):
                 identifier = record["id"]
-                if kind == "intervention":
+                if is_intervention:
                     names = {value: label for label, value in self._arr_options()}
                     detail = ", ".join(
                         names.get(value, str(value)) for value in record["arr_classes"]
                     )
                 else:
-                    detail = self._goal_detail(record)
+                    detail = self._goal_detail(record, show_weight)
                 name = (
                     "{}. {}".format(row + 1, record["name"])
-                    if kind == "goal"
+                    if ordered
                     else record["name"]
                 )
                 summary = QtWidgets.QTableWidgetItem(name + "\n" + detail)
                 summary.setData(QtCore.Qt.ItemDataRole.UserRole, identifier)
                 tooltip = summary.text()
-                if kind == "goal":
+                if not is_intervention:
                     intervention_names = {
                         item["id"]: item["name"] for item in self._intervention_rows
                     }
@@ -1634,7 +1736,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 preview.setProperty("row_kind", kind)
                 self._preview_buttons.append(preview)
                 action_layout.addWidget(preview)
-                if kind == "goal":
+                if ordered:
                     for icon, step, text in (
                         ("mActionArrowUp.svg", -1, self.tr("Move up: %s")),
                         ("mActionArrowDown.svg", 1, self.tr("Move down: %s")),
@@ -1650,7 +1752,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                         move.setEnabled(0 <= row + step < len(records))
                         move.clicked.connect(
                             lambda _checked=False, i=identifier, d=step: (
-                                self._move_goal(i, d)
+                                self._move_objective(i, d)
                             )
                         )
                         action_layout.addWidget(move)
@@ -1683,18 +1785,25 @@ class LDNPlanEditor(QtWidgets.QWidget):
                         table.fontMetrics().lineSpacing() * 2 + 10,
                     ),
                 )
+            if not is_intervention:
+                table.setVisible(bool(records))
+                if records:
+                    table.setFixedHeight(
+                        table.horizontalHeader().sizeHint().height()
+                        + sum(
+                            table.rowHeight(row) for row in range(min(len(records), 4))
+                        )
+                        + 2 * table.frameWidth()
+                    )
+                continue
             row = len(records)
             placeholder = QtWidgets.QTableWidgetItem()
             table.setItem(row, 0, placeholder)
             table.setSpan(row, 0, 1, 3)
-            add = QtWidgets.QPushButton(
-                self.tr("Add intervention...")
-                if kind == "intervention"
-                else self.tr("Add target or objective...")
-            )
+            add = QtWidgets.QPushButton(self.tr("Add intervention..."))
             add.setIcon(FileUtils.get_icon("symbologyAdd.svg"))
             add.setObjectName("addRowButton")
-            add.clicked.connect(lambda _checked=False, k=kind: self._edit_row(k))
+            add.clicked.connect(self._add_intervention)
             table.setCellWidget(row, 0, add)
             table.setRowHeight(row, add.sizeHint().height() + 4)
         self._render_value_layers()
@@ -1780,14 +1889,23 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
             self.exclusion_summary.setToolTip("")
 
-    def _move_goal(self, identifier, step):
+    def _move_objective(self, identifier, step):
+        rows = self._goal_rows
+        # Swap only objective slots so targets keep their positions in the saved plan.
+        positions = [
+            i
+            for i, item in enumerate(rows)
+            if item["direction"] in _OBJECTIVE_DIRECTIONS
+        ]
         index = next(
-            i for i, item in enumerate(self._goal_rows) if item["id"] == identifier
+            i
+            for i, position in enumerate(positions)
+            if rows[position]["id"] == identifier
         )
         target = index + step
-        if not 0 <= target < len(self._goal_rows):
+        if not 0 <= target < len(positions):
             return
-        rows = self._goal_rows
+        index, target = positions[index], positions[target]
         rows[index], rows[target] = rows[target], rows[index]
         self._render_tables()
         self.changed.emit()
@@ -1796,20 +1914,32 @@ class LDNPlanEditor(QtWidgets.QWidget):
         from . import ldn_planning_assets as assets
 
         existing = self._value_layer(identifier) if identifier else None
+        band = None
         if existing is not None:
             job = assets.find_value_layer_job(existing)
             if job is None:
-                QtWidgets.QMessageBox.warning(
-                    self,
-                    self.tr("Value layer"),
-                    self.tr(
-                        "The dataset used by '%s' is no longer available. Delete "
-                        "the value layer or add a new one."
+                if (
+                    QtWidgets.QMessageBox.question(
+                        self,
+                        self.tr("Value layer"),
+                        self.tr(
+                            "The dataset used by '%s' is not available. Choose a "
+                            "replacement dataset? Targets and objectives that use "
+                            "this value layer stay linked to it."
+                        )
+                        % existing["name"],
                     )
-                    % existing["name"],
-                )
-                return
-            band = None
+                    != QtWidgets.QMessageBox.StandardButton.Yes
+                ):
+                    return
+                source = assets.choose_value_source(self)
+                if source is None:
+                    return
+                job, band = source
+                existing = copy.deepcopy(existing)
+                existing["path"] = None
+                if band is not None:
+                    existing["band_index"] = band.band_index
         else:
             source = assets.choose_value_source(self)
             if source is None:
@@ -1821,7 +1951,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
         if existing is None:
             self._value_layers.append(dialog.layer)
         else:
-            self._value_layers[self._value_layers.index(existing)] = dialog.layer
+            index = next(
+                i
+                for i, layer in enumerate(self._value_layers)
+                if layer["id"] == existing["id"]
+            )
+            self._value_layers[index] = dialog.layer
         self._render_tables()
         self.changed.emit()
 
@@ -1934,14 +2069,16 @@ class LDNPlanEditor(QtWidgets.QWidget):
             button.setChecked(False)
 
     def _edit_row(self, kind, identifier=None):
-        records = self._rows(kind)
+        records = self._intervention_rows if kind == "intervention" else self._goal_rows
         if identifier is None:
             record = {
                 "id": ("custom-" if kind == "intervention" else "goal-")
                 + uuid.uuid4().hex[:12],
-                "name": self.tr("New intervention")
-                if kind == "intervention"
-                else self.tr("New target"),
+                "name": {
+                    "intervention": self.tr("New intervention"),
+                    "target": self.tr("New target"),
+                    "objective": self.tr("New objective"),
+                }[kind],
                 **self._record_scope({}),
             }
             if kind == "intervention":
@@ -1960,7 +2097,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 record.update(
                     intervention_ids=[default] if default else [],
                     value_layer_id=None,
-                    direction="at_least",
+                    direction="maximize" if kind == "objective" else "at_least",
                     amount=0,
                     unit="km2",
                     weight=1.0,
@@ -1971,7 +2108,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
         dialog = PlanRowDialog(self, kind, record, is_new=identifier is None)
 
         def apply_row():
-            records = self._rows(kind)
             updated = dialog.record()
             if identifier is None:
                 records.append(updated)
@@ -1991,11 +2127,8 @@ class LDNPlanEditor(QtWidgets.QWidget):
     def _add_intervention(self):
         self._edit_row("intervention")
 
-    def _add_goal(self):
-        self._edit_row("goal")
-
     def _delete_row(self, kind, identifier):
-        records = self._rows(kind)
+        records = self._intervention_rows if kind == "intervention" else self._goal_rows
         record = next(item for item in records if item["id"] == identifier)
         if kind == "intervention":
             used_by = [
@@ -2115,6 +2248,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self._value_layers = copy.deepcopy(setup.get("value_layers") or [])
         self._exclusions = copy.deepcopy(setup.get("exclusions") or {})
         scope_cover = setup.get("scope_land_cover")
+        self._scope_cover_record = copy.deepcopy(scope_cover)
         selected_cover = (
             f"{scope_cover['job_id']}:{scope_cover.get('band_index', 1)}"
             if scope_cover
@@ -2414,9 +2548,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
         ids = [row["id"] for row in self._intervention_rows]
         if len(set(ids)) != len(ids):
             raise ValueError(self.tr("Intervention IDs must be unique."))
-        for kind in ("intervention", "goal"):
-            for record in self._rows(kind):
-                self._validate_record(kind, record)
+        for record in self._intervention_rows:
+            self._validate_record("intervention", record)
+        for record in self._goal_rows:
+            self._validate_record("goal", record)
         self._validate_scope_cover(self._exclusions)
         self._validate_scope_values(self._exclusions)
         objective = self.objective.currentData()
@@ -2506,29 +2641,34 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
 
     def _scope_land_cover_value(self):
+        from .ldn_planning_assets import band_descriptor, land_cover_key
+
         if not self._scope_cover_key:
             return None
+        legend = {str(code): label for code, label in self._scope_cover_legend.items()}
         band = self._land_cover_bands.get(self._scope_cover_key)
         if band is not None:
             return {
                 "job_id": str(band.job.id),
                 "band_index": int(band.band_index),
-                "band_name": str(
-                    getattr(getattr(band, "band_info", None), "name", "Land cover")
-                ),
-                "class_legend": {
-                    str(code): label for code, label in self._scope_cover_legend.items()
-                },
+                **band_descriptor(band.band_info),
+                "class_legend": legend,
             }
+        # Keep the saved band descriptor of an unavailable layer so it can be
+        # matched to a replacement dataset later.
+        record = self._scope_cover_record or {}
+        if record.get("job_id") and self._scope_cover_key == land_cover_key(
+            record["job_id"], record.get("band_index", 1)
+        ):
+            return {**copy.deepcopy(record), "class_legend": legend}
         try:
             job_id, band_index = self._scope_cover_key.rsplit(":", 1)
             return {
                 "job_id": job_id,
                 "band_index": int(band_index),
-                "band_name": "Unavailable",
-                "class_legend": {
-                    str(code): label for code, label in self._scope_cover_legend.items()
-                },
+                "band_name": None,
+                "band_metadata": {},
+                "class_legend": legend,
             }
         except (ValueError, AttributeError):
             return None

@@ -4,6 +4,7 @@ import copy
 import json
 import math
 import uuid
+from html import escape
 from pathlib import Path
 
 from qgis.gui import QgsCollapsibleGroupBox
@@ -627,9 +628,9 @@ class PlanningPanel(QtWidgets.QWidget):
         setup = self._setup()
         return setup["inputs"] if setup is not None else None
 
-    def _save(self):
+    def _save(self, data=None):
         try:
-            save_setups(self._settings, self.data)
+            save_setups(self._settings, self.data if data is None else data)
             return True
         except (OSError, TypeError, ValueError) as exc:
             QtWidgets.QMessageBox.critical(
@@ -1163,6 +1164,14 @@ class PlanningPanel(QtWidgets.QWidget):
         draft_menu.addSeparator()
         draft_menu.addAction(self.tr("Save setup to file..."), self._export_setup)
         draft_menu.addAction(self.tr("Load setup from file..."), self._import_setup)
+        draft_menu.addAction(
+            self.tr("Reassign missing datasets..."),
+            lambda: self._resolve_missing_datasets(report_none=True),
+        )
+        draft_menu.addSeparator()
+        self.delete_setup_action = draft_menu.addAction(
+            self.tr("Delete active setup..."), self._delete_setup
+        )
         self.setup_menu_button = QtWidgets.QToolButton()
         self.setup_menu_button.setText("⚙")
         self.setup_menu_button.setToolTip(self.tr("Setup actions"))
@@ -1427,6 +1436,7 @@ class PlanningPanel(QtWidgets.QWidget):
         self.section_groups["goals"].setEnabled(inputs is not None)
         self.scenario_group.setEnabled(inputs is not None)
         self.results_group.setEnabled(inputs is not None)
+        self.delete_setup_action.setEnabled(inputs is not None)
         self.setup_combo.clear()
         if inputs is None:
             self.setup_name_edit.clear()
@@ -1593,6 +1603,50 @@ class PlanningPanel(QtWidgets.QWidget):
         self._focus_section("scenario")
         self.setup_name_edit.setFocus()
         self.setup_name_edit.selectAll()
+
+    def _delete_setup(self):
+        data = self.data
+        setup = self._setup()
+        if data is None or setup is None:
+            return
+        buttons = QtWidgets.QMessageBox.StandardButton
+        name = setup["task_name"] or self.tr("Unnamed setup")
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            self.tr("Delete active setup"),
+            self.tr(
+                '<p>Delete the active setup "%s"?</p>'
+                "<p>This cannot be undone. Datasets and completed runs will "
+                "not be deleted.</p>"
+            )
+            % escape(name),
+            buttons.Yes | buttons.Cancel,
+            buttons.Cancel,
+        )
+        if answer != buttons.Yes:
+            return
+
+        setup_id = setup["id"]
+        remaining = [item for item in data["setups"] if item["id"] != setup_id]
+        if not remaining:
+            remaining.append(new_setup(self._current_area()))
+        updated = {**data, "setups": remaining, "current": remaining[0]["id"]}
+        if not self._save(updated):
+            return
+
+        self.data = updated
+        self._pending_setup_name = None
+        self._pending_setup_name_id = None
+        self._clear_scope_preview()
+        self._settings.remove(f"{VIEW_SETTINGS_KEY}/{setup_id}")
+        self._settings.sync()
+        if self._settings.status() != QtCore.QSettings.Status.NoError:
+            self.view_save_status.setText(
+                self.tr("Could not remove the deleted setup's view preferences.")
+            )
+            self.view_save_status.setVisible(True)
+        self.refresh()
+        self._set_setup_save_status(self.tr("Setup deleted."))
 
     def _setup_name_changed(self, name):
         if self._changing or self._inputs() is None:
@@ -1830,6 +1884,60 @@ class PlanningPanel(QtWidgets.QWidget):
         self.data["current"] = setup["id"]
         self._save()
         self.refresh()
+        self._resolve_missing_datasets()
+
+    def _resolve_missing_datasets(self, report_none=False):
+        """Let the user replace datasets the current setup uses that are missing."""
+        from . import ldn_planning_assets as assets
+        from .areaofinterest import try_prepare_area_of_interest
+
+        setup = self._setup()
+        if setup is None:
+            return
+        references = assets.missing_dataset_references(setup, self._land_cover_bands)
+        if not references:
+            if report_none:
+                QtWidgets.QMessageBox.information(
+                    self,
+                    self.tr("Reassign missing datasets"),
+                    self.tr("All datasets used by this setup are available."),
+                )
+            return
+        aoi = try_prepare_area_of_interest()
+        candidates = (
+            assets.candidate_datasets(aoi, self._land_cover_bands) if aoi else []
+        )
+        dialog = assets.DlgResolveDatasets(references, candidates, self)
+        if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        assignments = []
+        for reference, band in dialog.assignments():
+            band = dict(band)
+            if reference["kind"] == "land_cover":
+                band["class_legend"] = self._land_cover_class_labels(
+                    self._land_cover_bands.get(
+                        assets.land_cover_key(band["job_id"], band["band_index"])
+                    )
+                )
+            assignments.append((reference, band))
+        if not assignments:
+            return
+        updated, dropped = assets.reassign_dataset_references(setup, assignments)
+        self.data["setups"][self.data["setups"].index(setup)] = updated
+        self._save()
+        self.refresh()
+        if dropped:
+            QtWidgets.QMessageBox.information(
+                self,
+                self.tr("Reassign missing datasets"),
+                self.tr(
+                    "Land-cover classes missing from the replacement legend were "
+                    "removed:\n%s"
+                )
+                % "\n".join(
+                    f"{name}: {', '.join(map(str, codes))}" for name, codes in dropped
+                ),
+            )
 
     def _update_jurisdiction_label(self, context):
         path = context["jurisdictions_path"]
@@ -2695,27 +2803,27 @@ class PlanningPanel(QtWidgets.QWidget):
 
     def _set_lineage_status(self, key, state, text):
         self._lineage_states[key] = state
+        status = self.status_labels[key]
+        icon = self.status_icons[key]
+        icon.setProperty("lineage_state", state)
+        hide_status = state == "match" and key in AOI_FILTERED_RESULTS
+        status.setHidden(hide_status)
+        icon.setHidden(hide_status)
+        if hide_status:
+            return
+
         labels = {
-            "match": (
-                self.tr("Analysis area matches")
-                if key in ("arr", "land_types")
-                else self.tr("Selected inputs match")
-            ),
+            "match": self.tr("Selected inputs match"),
             "stale": self.tr("Needs update"),
             "unknown": self.tr("Not verified"),
             "processing": self.tr("Result processing"),
             "failed": self.tr("Failed"),
         }
-        if key == "scenario":
-            self.status_labels[key].setText(text)
-        elif state in labels:
+        if key != "scenario" and state in labels:
             label = labels[state]
-            self.status_labels[key].setText(f"{label}: {text}" if text else label)
-        else:
-            self.status_labels[key].setText(text)
-        icon = self.status_icons[key]
-        icon.setProperty("lineage_state", state)
-        icon.setToolTip(self.status_labels[key].text())
+            text = f"{label}: {text}" if text else label
+        status.setText(text)
+        icon.setToolTip(text)
         icon.setAccessibleName(labels.get(state, self.tr("No result selected")))
         icons = {
             "match": QtWidgets.QStyle.StandardPixmap.SP_DialogApplyButton,

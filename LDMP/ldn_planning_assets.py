@@ -311,27 +311,433 @@ def find_value_layer_job(layer: dict):
     return _find_job(layer.get("job_id")) if layer.get("job_id") else None
 
 
+def value_layer_band(job, layer: dict):
+    """Return the ``data_io.Band`` of a Trends.Earth result used by ``layer``.
+
+    Shared setups save no local path, so a saved path is only compared when
+    present.
+    """
+    from .data_io import _get_usable_bands
+
+    return next(
+        (
+            band
+            for band in _get_usable_bands(band_name="any", selected_job_id=job.id)
+            if band.band_index == int(layer.get("band_index", 1))
+            and (not layer.get("path") or str(band.path) == str(layer["path"]))
+        ),
+        None,
+    )
+
+
+# Band metadata that identifies the same band in a republished dataset, where
+# job IDs and band numbers can change.
+DESCRIPTOR_METADATA_KEYS = ("year", "type", "units", "source")
+
+
+def band_descriptor(band_info) -> dict:
+    """Return the band name and identifying metadata saved with a reference.
+
+    ``band_info`` is a Trends.Earth result band or a planning-input band
+    record (a dict with a ``description``).
+    """
+    if isinstance(band_info, dict):
+        name = band_info.get("name") or band_info.get("description") or ""
+        metadata = band_info.get("metadata") or {}
+    else:
+        name = getattr(band_info, "name", "") or ""
+        metadata = getattr(band_info, "metadata", None) or {}
+    return {
+        "band_name": str(name),
+        "band_metadata": {
+            key: metadata[key]
+            for key in DESCRIPTOR_METADATA_KEYS
+            if metadata.get(key) is not None
+        },
+    }
+
+
+def descriptor_differences(reference: dict, candidate: dict) -> list | None:
+    """Return the metadata keys where ``candidate`` differs from ``reference``.
+
+    None means the band names differ, so the candidate is not the same band.
+    """
+    if not reference.get("band_name") or (
+        candidate.get("band_name") != reference.get("band_name")
+    ):
+        return None
+    metadata = candidate.get("band_metadata") or {}
+    return [
+        key
+        for key, value in (reference.get("band_metadata") or {}).items()
+        if metadata.get(key) != value
+    ]
+
+
+def land_cover_key(job_id, band_index) -> str:
+    return f"{job_id}:{int(band_index)}"
+
+
+def missing_dataset_references(setup: dict, land_cover_keys) -> list:
+    """List the setup's raster-band references whose dataset is unavailable.
+
+    ``land_cover_keys`` are the ``job:band`` keys of the land-cover bands
+    available for the current area. Each reference records what it is used
+    by, its old job and band, and its band descriptor for matching.
+    """
+    references = []
+    cover = setup.get("scope_land_cover") or {}
+    if cover.get("job_id") and (
+        land_cover_key(cover["job_id"], cover.get("band_index", 1))
+        not in set(land_cover_keys)
+    ):
+        references.append(
+            {
+                "kind": "land_cover",
+                "id": None,
+                "label": _tr("Land cover for targeting"),
+                "job_id": str(cover["job_id"]),
+                "band_index": int(cover.get("band_index", 1)),
+                "band_name": cover.get("band_name"),
+                "band_metadata": cover.get("band_metadata") or {},
+            }
+        )
+    for layer in setup.get("value_layers") or []:
+        if (
+            not layer.get("job_id")
+            or layer.get("field")
+            or find_value_layer_job(layer) is not None
+        ):
+            continue
+        references.append(
+            {
+                "kind": "value_layer",
+                "id": layer["id"],
+                "label": _tr("Value layer: %s") % layer.get("name", layer["id"]),
+                "job_id": str(layer["job_id"]),
+                "band_index": int(layer.get("band_index", 1)),
+                "band_name": layer.get("band_name"),
+                "band_metadata": layer.get("band_metadata") or {},
+            }
+        )
+    return references
+
+
+def move_land_cover_scopes(records, old_key, new_key, legend_codes) -> list:
+    """Point scopes using ``old_key`` at ``new_key``, in place.
+
+    Classes missing from the new legend are removed. Returns ``(name, codes)``
+    for each record that lost classes.
+    """
+    legend_codes = {int(code) for code in legend_codes}
+    dropped = []
+    for record in records:
+        if not record or record.get("land_cover_layer_id") != old_key:
+            continue
+        classes = [int(code) for code in record.get("land_cover_classes") or []]
+        kept = [code for code in classes if code in legend_codes]
+        if len(kept) != len(classes):
+            dropped.append(
+                (
+                    record.get("name") or _tr("Exclusions"),
+                    sorted(set(classes) - set(kept)),
+                )
+            )
+        record["land_cover_classes"] = kept
+        record["land_cover_layer_id"] = new_key if kept else None
+    return dropped
+
+
+def reassign_dataset_references(setup: dict, assignments) -> tuple[dict, list]:
+    """Return a copy of ``setup`` using replacement datasets, and dropped classes.
+
+    Each assignment is ``(reference, candidate)``, where ``reference`` comes
+    from :func:`missing_dataset_references` and ``candidate`` describes the
+    replacement band: ``job_id``, ``band_index``, ``band_name``,
+    ``band_metadata``, ``path`` and, for land cover, its ``class_legend``.
+    Value layers keep their ID, so the targets and objectives that use them
+    stay linked.
+    """
+    updated = copy.deepcopy(setup)
+    dropped = []
+    for reference, candidate in assignments:
+        descriptor = {
+            "band_name": candidate.get("band_name"),
+            "band_metadata": copy.deepcopy(candidate.get("band_metadata") or {}),
+        }
+        if reference["kind"] == "land_cover":
+            legend = {
+                str(code): label
+                for code, label in (candidate.get("class_legend") or {}).items()
+            }
+            updated["scope_land_cover"] = {
+                "job_id": str(candidate["job_id"]),
+                "band_index": int(candidate["band_index"]),
+                **descriptor,
+                "class_legend": legend,
+            }
+            dropped += move_land_cover_scopes(
+                [
+                    *updated.get("interventions", []),
+                    *updated.get("goals", []),
+                    updated.get("exclusions") or {},
+                ],
+                land_cover_key(reference["job_id"], reference["band_index"]),
+                land_cover_key(candidate["job_id"], candidate["band_index"]),
+                legend,
+            )
+        else:
+            layer = next(
+                layer
+                for layer in updated.get("value_layers", [])
+                if layer["id"] == reference["id"]
+            )
+            layer.update(
+                job_id=str(candidate["job_id"]),
+                band_index=int(candidate["band_index"]),
+                path=candidate.get("path"),
+                **descriptor,
+            )
+            # The checksum described the old data; editing the layer records
+            # one for the replacement.
+            layer.pop("checksum", None)
+    return updated, dropped
+
+
+def candidate_datasets(aoi, land_cover_keys=()) -> list:
+    """Return raster datasets covering ``aoi`` that can replace missing ones.
+
+    Each entry is ``(job, bands)``; each band is a dict with ``job_id``,
+    ``band_index``, ``band_name``, ``band_metadata``, ``path``, a display
+    ``label`` and ``land_cover`` (whether it can be a targeting layer).
+    """
+    from .data_io import _dataset_footprint_coverage, _get_usable_bands
+
+    land_cover_keys = set(land_cover_keys)
+    datasets = {}
+    for band in _get_usable_bands(band_name="any", aoi=aoi):
+        if is_planning_input(band.job):
+            continue
+        key = land_cover_key(band.job.id, band.band_index)
+        year = (band.band_info.metadata or {}).get("year")
+        datasets.setdefault(str(band.job.id), (band.job, []))[1].append(
+            {
+                "job_id": str(band.job.id),
+                "band_index": int(band.band_index),
+                **band_descriptor(band.band_info),
+                "path": str(band.path),
+                "label": _tr("Band %d — %s") % (band.band_index, band.band_info.name)
+                + (f" ({year})" if year else ""),
+                "land_cover": key in land_cover_keys,
+            }
+        )
+    for job in job_manager.get_planning_input_jobs():
+        if not job_manager.ensure_results_loaded(job):
+            continue
+        result = job.get_first_result_by_type(RasterResults)
+        if result is None:
+            continue
+        coverage = _dataset_footprint_coverage(aoi, result, job)
+        if coverage is None or coverage < 0.99:
+            continue
+        try:
+            bands = job.params.get("band_info") or (
+                inspect_source(input_path(job))["raster"] or {}
+            ).get("bands", [])
+        except (OSError, ValueError):
+            continue
+        datasets[str(job.id)] = (
+            job,
+            [
+                {
+                    "job_id": str(job.id),
+                    "band_index": int(band["band_index"]),
+                    **band_descriptor(band),
+                    "path": None,
+                    "label": _tr("Band %d — %s")
+                    % (band["band_index"], band.get("description") or ""),
+                    "land_cover": False,
+                }
+                for band in bands
+            ],
+        )
+    return list(datasets.values())
+
+
+def best_band_match(reference: dict, bands) -> tuple[dict | None, list | None]:
+    """Return the band best matching ``reference`` and its differing keys."""
+    best = (None, None)
+    for band in bands:
+        if reference["kind"] == "land_cover" and not band["land_cover"]:
+            continue
+        differences = descriptor_differences(reference, band)
+        if differences is not None and (
+            best[1] is None or len(differences) < len(best[1])
+        ):
+            best = (band, differences)
+    return best
+
+
+class DlgResolveDatasets(QtWidgets.QDialog):
+    """Choose replacements for datasets a setup uses that are unavailable.
+
+    References are grouped by their missing dataset, so one choice moves every
+    reference to a republished package. Bands are preselected by name and
+    metadata, because band numbers can change between package versions.
+    """
+
+    def __init__(self, references, candidates, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(self.tr("Reassign missing datasets"))
+        self.candidates = list(candidates)
+        layout = QtWidgets.QVBoxLayout(self)
+        intro = QtWidgets.QLabel(
+            self.tr(
+                "This setup uses datasets that are not available. Choose the "
+                "dataset that replaces each one, then check the band used by "
+                "each reference. Bands are suggested by matching their name, "
+                "year, type and units, because job IDs and band numbers change "
+                "when a dataset is republished."
+            )
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.groups = []
+        groups = {}
+        for reference in references:
+            groups.setdefault(reference["job_id"], []).append(reference)
+        for job_id, group_references in groups.items():
+            box = QtWidgets.QGroupBox(self.tr("Missing dataset %s") % job_id)
+            form = QtWidgets.QFormLayout(box)
+            dataset_combo = QtWidgets.QComboBox()
+            dataset_combo.addItem(self.tr("Do not reassign"), None)
+            ranked = sorted(
+                range(len(self.candidates)),
+                key=lambda index: self._rank(group_references, index),
+                reverse=True,
+            )
+            for index in ranked:
+                job = self.candidates[index][0]
+                dataset_combo.addItem(job.task_name or str(job.id), index)
+            if ranked and self._rank(group_references, ranked[0])[0] > 0:
+                dataset_combo.setCurrentIndex(1)
+            form.addRow(self.tr("Replacement dataset"), dataset_combo)
+            rows = []
+            for reference in group_references:
+                band_combo = QtWidgets.QComboBox()
+                status = QtWidgets.QLabel()
+                status.setWordWrap(True)
+                row = QtWidgets.QVBoxLayout()
+                row.addWidget(band_combo)
+                row.addWidget(status)
+                form.addRow(reference["label"], row)
+                band_combo.currentIndexChanged.connect(
+                    lambda _index, r=reference, c=band_combo, s=status: (
+                        self._update_status(r, c, s)
+                    )
+                )
+                rows.append((reference, band_combo, status))
+            dataset_combo.currentIndexChanged.connect(
+                lambda _index, c=dataset_combo, r=rows: self._populate_bands(c, r)
+            )
+            self._populate_bands(dataset_combo, rows)
+            layout.addWidget(box)
+            self.groups.append((dataset_combo, rows))
+        layout.addStretch()
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok
+            | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok).setText(
+            self.tr("Reassign")
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.resize(720, 200 + 120 * len(references))
+
+    def _rank(self, references, index):
+        """Rank by exact matches, then name matches, then recency."""
+        job, bands = self.candidates[index]
+        matches = [best_band_match(reference, bands)[1] for reference in references]
+        start = getattr(job, "start_date", None)
+        return (
+            sum(differences is not None for differences in matches),
+            sum(differences == [] for differences in matches),
+            start.timestamp() if hasattr(start, "timestamp") else 0,
+        )
+
+    def _populate_bands(self, dataset_combo, rows):
+        index = dataset_combo.currentData()
+        bands = self.candidates[index][1] if index is not None else []
+        for reference, band_combo, status in rows:
+            band_combo.blockSignals(True)
+            band_combo.clear()
+            band_combo.addItem(self.tr("Do not reassign"), None)
+            for band_number, band in enumerate(bands):
+                if reference["kind"] == "land_cover" and not band["land_cover"]:
+                    continue
+                band_combo.addItem(band["label"], band_number)
+            best, _differences = best_band_match(reference, bands)
+            if best is not None:
+                band_combo.setCurrentIndex(band_combo.findData(bands.index(best)))
+            band_combo.setEnabled(index is not None)
+            band_combo.blockSignals(False)
+            self._update_status(reference, band_combo, status)
+
+    def _selected_band(self, band_combo):
+        for dataset_combo, rows in self.groups:
+            if any(combo is band_combo for _reference, combo, _status in rows):
+                index = dataset_combo.currentData()
+                number = band_combo.currentData()
+                if index is None or number is None:
+                    return None
+                return self.candidates[index][1][number]
+        return None
+
+    def _update_status(self, reference, band_combo, status):
+        expected = reference.get("band_name") or self.tr("unknown band")
+        year = (reference.get("band_metadata") or {}).get("year")
+        expected += f" ({year})" if year else ""
+        band = self._selected_band(band_combo)
+        if band is None:
+            status.setText(self.tr("Expected: %s. Not reassigned.") % expected)
+            return
+        differences = descriptor_differences(reference, band)
+        if differences == []:
+            status.setText(self.tr("Matches %s.") % expected)
+        elif differences is None:
+            status.setText(
+                self.tr("Check: expected %s; the selected band has another name.")
+                % expected
+            )
+        else:
+            status.setText(
+                self.tr("Check: %s differs from the expected %s.")
+                % (", ".join(differences), expected)
+            )
+
+    def assignments(self) -> list:
+        """Return ``(reference, band)`` for every reassigned reference."""
+        result = []
+        for _dataset_combo, rows in self.groups:
+            for reference, band_combo, _status in rows:
+                band = self._selected_band(band_combo)
+                if band is not None:
+                    result.append((reference, band))
+        return result
+
+
 def add_value_layer_to_map(layer: dict, parent=None) -> bool:
     """Add the band or dataset behind a value layer to the QGIS map."""
     from te_schemas.results import Band as JobBand
 
     from . import layers
-    from .data_io import _get_usable_bands
 
     job = find_value_layer_job(layer)
     if job is not None and is_planning_input(job):
         return add_input_to_map(job, parent)
-    band = None
-    if job is not None:
-        band = next(
-            (
-                band
-                for band in _get_usable_bands(band_name="any", selected_job_id=job.id)
-                if band.band_index == int(layer.get("band_index", 1))
-                and str(band.path) == str(layer.get("path"))
-            ),
-            None,
-        )
+    band = value_layer_band(job, layer) if job is not None else None
     if band is not None and layers.add_layer(
         str(band.path), band.band_index, JobBand.Schema().dump(band.band_info)
     ):
@@ -664,25 +1070,8 @@ class DlgValueLayer(QtWidgets.QDialog):
         self.setWindowTitle(
             self.tr("Edit value layer") if layer else self.tr("New value layer")
         )
-        if (
-            source_band is None
-            and layer
-            and layer.get("path")
-            and not (is_planning_input(job))
-        ):
-            from .data_io import _get_usable_bands
-
-            source_band = next(
-                (
-                    band
-                    for band in _get_usable_bands(
-                        band_name="any", selected_job_id=job.id
-                    )
-                    if band.band_index == int(layer.get("band_index", 1))
-                    and str(band.path) == str(layer.get("path"))
-                ),
-                None,
-            )
+        if source_band is None and layer and not is_planning_input(job):
+            source_band = value_layer_band(job, layer)
             self.source_band = source_band
         if source_band is None and not is_planning_input(job):
             raise ValueError(
@@ -720,6 +1109,7 @@ class DlgValueLayer(QtWidgets.QDialog):
                 raise ValueError(
                     self.tr("The planning input has no readable raster bands.")
                 )
+            self._input_bands = bands
             for band in bands:
                 self.band_combo.addItem(
                     self.tr("Band %d — %s (%s)")
@@ -1085,7 +1475,8 @@ class DlgValueLayer(QtWidgets.QDialog):
         self.bins.setValue(layer.get("bins", 32))
         if self.kind == "raster":
             index = self.band_combo.findData(int(layer.get("band_index", 1)))
-            self.band_combo.setCurrentIndex(index)
+            if index >= 0:
+                self.band_combo.setCurrentIndex(index)
         else:
             self.field_combo.setCurrentIndex(
                 self.field_combo.findData(layer.get("field") or "")
@@ -1125,6 +1516,18 @@ class DlgValueLayer(QtWidgets.QDialog):
             }
             if self.kind == "vector" and not layer["field"]:
                 raise ValueError(self.tr("Choose a numeric field."))
+            if self.source_band is not None:
+                layer.update(band_descriptor(self.source_band.band_info))
+            elif self.kind == "raster":
+                layer.update(
+                    band_descriptor(
+                        next(
+                            band
+                            for band in self._input_bands
+                            if int(band["band_index"]) == layer["band_index"]
+                        )
+                    )
+                )
             if kind == "categorical":
                 values = self._category_values()
                 if not values:

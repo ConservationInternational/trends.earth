@@ -18,7 +18,7 @@
           }
         },
         "land_cover_classes": [1, 2, 3],
-        "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
+        "land_cover_layer_id": "35a42fb3-0629-4505-96e3-8561ae96e8f0:32"
       },
       {
         "id": "reverse",
@@ -37,7 +37,7 @@
           }
         },
         "land_cover_classes": [1, 2, 3],
-        "land_cover_layer_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7:45"
+        "land_cover_layer_id": "35a42fb3-0629-4505-96e3-8561ae96e8f0:32"
       }
     ],
     "goals": [
@@ -93,9 +93,11 @@
         "name": "Existing soil organic carbon (2022)",
         "kind": "density_per_ha",
         "unit": "t C",
-        "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
+        "job_id": "35a42fb3-0629-4505-96e3-8561ae96e8f0",
         "path": null,
-        "band_index": 49,
+        "band_index": 36,
+        "band_name": "Soil organic carbon",
+        "band_metadata": {"year": 2022},
         "field": null,
         "bins": 32,
         "categories": null,
@@ -105,9 +107,10 @@
     "exclusions": {},
     "regions": {},
     "scope_land_cover": {
-      "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
-      "band_index": 45,
+      "job_id": "35a42fb3-0629-4505-96e3-8561ae96e8f0",
+      "band_index": 32,
       "band_name": "Land cover",
+      "band_metadata": {"year": 2022},
       "class_legend": {"1": "Tree-covered", "2": "Grassland", "3": "Cropland", "4": "Wetland", "5": "Artificial", "6": "Bare land", "7": "Water body"}
     },
     "comparison_job_id": null,

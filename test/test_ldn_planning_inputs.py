@@ -493,10 +493,25 @@ class PlanningDatasetTests(unittest.TestCase):
                 QtWidgets.QApplication.processEvents()
                 QtWidgets.QApplication.processEvents()
             self.assertEqual(panel.combos["land_types"].currentText(), "land")
-            self.assertEqual(
-                panel.status_icons["land_types"].property("lineage_state"), "match"
+            arr_index = panel.combos["arr"].findData("arr")
+            self.assertGreater(arr_index, 0)
+            panel.combos["arr"].setCurrentIndex(arr_index)
+            for key in ("arr", "land_types"):
+                with self.subTest(key=key):
+                    self.assertEqual(
+                        panel.status_icons[key].property("lineage_state"), "match"
+                    )
+                    self.assertTrue(panel.status_labels[key].isHidden())
+                    self.assertTrue(panel.status_icons[key].isHidden())
+
+            land.params.clear()
+            panel.refresh()
+            self.assertIn(
+                "analysis area was not recorded",
+                panel.status_labels["land_types"].text(),
             )
-            self.assertGreater(panel.combos["arr"].findData("arr"), 0)
+            self.assertFalse(panel.status_labels["land_types"].isHidden())
+            self.assertFalse(panel.status_icons["land_types"].isHidden())
             panel.dispose()
             panel.close()
 
@@ -550,6 +565,93 @@ class PlanningInputTests(unittest.TestCase):
             return "test"
 
         return patch.object(conf.settings_manager, "get_value", side_effect=get_value)
+
+    def test_reassigning_missing_datasets_matches_bands_and_moves_scopes(self):
+        from LDMP import ldn_planning_assets as assets
+
+        setup = {
+            "scope_land_cover": {
+                "job_id": "old",
+                "band_index": 32,
+                "band_name": "Land cover",
+                "band_metadata": {"year": 2022},
+            },
+            "value_layers": [
+                {
+                    "id": "soc",
+                    "name": "SOC",
+                    "job_id": "old",
+                    "band_index": 36,
+                    "band_name": "Soil organic carbon",
+                    "band_metadata": {"year": 2022},
+                    "checksum": "stale",
+                },
+                {"id": "regions", "job_id": "old", "field": "name"},
+            ],
+            "interventions": [
+                {
+                    "name": "Protect",
+                    "land_cover_layer_id": "old:32",
+                    "land_cover_classes": [1, 9],
+                },
+                {
+                    "name": "Restore",
+                    "land_cover_layer_id": "old:32",
+                    "land_cover_classes": [9],
+                },
+            ],
+            "goals": [{"id": "soc-goal", "value_layer_id": "soc"}],
+        }
+        with patch.object(assets, "find_value_layer_job", return_value=None):
+            references = assets.missing_dataset_references(setup, [])
+        self.assertEqual(
+            [(ref["kind"], ref["id"]) for ref in references],
+            [("land_cover", None), ("value_layer", "soc")],
+        )
+        bands = [
+            {
+                "job_id": "new",
+                "band_index": index,
+                "band_name": name,
+                "band_metadata": {"year": year},
+                "path": "/new.vrt",
+                "land_cover": name == "Land cover",
+            }
+            for index, name, year in (
+                (40, "Land cover", 2015),
+                (45, "Land cover", 2022),
+                (48, "Soil organic carbon", 2015),
+                (49, "Soil organic carbon", 2022),
+                (50, "Population", 2022),
+            )
+        ]
+        matches = [assets.best_band_match(ref, bands) for ref in references]
+        self.assertEqual(
+            [(m[0]["band_index"], m[1]) for m in matches], [(45, []), (49, [])]
+        )
+        cover = dict(matches[0][0], class_legend={1: "Tree-covered"})
+        updated, dropped = assets.reassign_dataset_references(
+            setup, [(references[0], cover), (references[1], matches[1][0])]
+        )
+        self.assertEqual(
+            updated["scope_land_cover"]["class_legend"], {"1": "Tree-covered"}
+        )
+        self.assertEqual(
+            [
+                (i["land_cover_layer_id"], i["land_cover_classes"])
+                for i in updated["interventions"]
+            ],
+            [("new:45", [1]), (None, [])],
+        )
+        self.assertEqual(dropped, [("Protect", [9]), ("Restore", [9])])
+        soc = updated["value_layers"][0]
+        self.assertEqual(
+            (soc["id"], soc["job_id"], soc["band_index"], soc["path"]),
+            ("soc", "new", 49, "/new.vrt"),
+        )
+        self.assertNotIn("checksum", soc)
+        self.assertEqual(updated["goals"], setup["goals"])
+        self.assertEqual(setup["value_layers"][0]["checksum"], "stale")
 
     def test_empty_params_are_available_for_fresh_and_cached_datasets(self):
         from LDMP import ldn_planning_assets

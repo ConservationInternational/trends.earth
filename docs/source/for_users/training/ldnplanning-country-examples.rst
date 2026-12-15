@@ -110,7 +110,7 @@ Common preparation
      (about 428 MB compressed).
    * `Kenya SDG package
      <https://data.trends.earth/unccd_reporting/2016-2023/packages/KEN_GeoBoundaries_SDG15_TrendsEarth-LPD-5_UNCCD-legend.tar.gz>`_
-     (about 167 MB compressed).
+     (about 898 MB compressed).
 
    The packages use the **tar.gz** archive format. Extract the whole archive
    into a separate folder for each country. The VRT files reference TIFF tiles,
@@ -139,6 +139,20 @@ Common preparation
    beside **Active setup > Load setup from file...** and select that JSON.
    The template adopts the current area on loading because it has no saved
    area fingerprint. Confirm the **Setup area** before continuing.
+
+   Setups refer to package bands by dataset ID and band number. Both change
+   when a package is republished, and differ for your own datasets. If the
+   setup uses a dataset that is not available, **Reassign missing datasets**
+   opens after loading. For each missing dataset, choose the imported
+   package under **Replacement dataset**. Bands are preselected by matching
+   their saved name, year, type and units. Check that each reference says
+   **Matches**; a **Check** note names the metadata that differs, such as
+   population units from an older package storing counts per pixel. Then
+   press **Reassign**. Targets and objectives stay linked to the reassigned
+   value layers, and every land-cover filter moves to the new targeting band.
+   Classes absent from the new legend are removed and listed. To reopen the
+   dialog later, for example after importing the package, choose **Reassign
+   missing datasets...** in the same settings menu.
 
    For Colombia 2 and 3, also download the `Colombia ANR effectiveness
    raster
@@ -177,27 +191,20 @@ Common preparation
    for the first run.
 
 7. Confirm **Land cover for targeting** uses the imported package's
-   **Land cover, 2022** band. For these verified packages, it is band **45**;
-   the latest LPD is band **41**, the latest SDG status is band **56**, the
-   baseline indicator is band **1**, 2022 SOC is band **49**, and 2023 female
-   population density is band **54**. For band 54, verify the band name,
-   year, female sex type, and units (people per hectare) in the imported
-   dataset.
-   The package has been updated to store these values as per-hectare
-   densities; older imports may still contain per-pixel counts and must be
-   re-imported. Prefer band names and recorded metadata over band numbers when
-   inspecting another package version. The setups retain these
-   targeting references:
+   **Land cover, 2022** band. Band numbers differ between package versions,
+   so identify bands by name and year. Use the **Land Productivity Dynamics**
+   band for 2008–2023, the **SDG 15.3.1 Indicator (status)** band reporting
+   to 2023, the **SDG 15.3.1 Indicator** baseline band for 2001–2015,
+   **Soil organic carbon** for 2022, and the female **Population** band for
+   2023. For the population band, verify the female sex type and units
+   (people per hectare) in the imported dataset. The packages are being
+   updated to store population as per-hectare densities. Re-import a package
+   whose population band still reports people per pixel.
 
-   * Colombia job ID: ``d6af6345-c4b6-4cdb-9fc9-e451b37a87ca``.
-   * Kenya job ID: ``1f690d90-0b5a-4ec9-b54e-58da73d6f3b7``.
-
-   These public dataset IDs identify the land-cover band across installations.
-   If the targeting layer says **Unavailable**, first check that you imported
-   the full job JSON from the specified package. If using a different package,
-   select its correct land-cover band and reopen **Applies to > Choose areas
-   and filters...** in **every intervention** to reselect the intended classes
-   and save. Confirm the selected classes against that dataset's legend.
+   If the targeting layer says **Unavailable**, use **Reassign missing
+   datasets...** (step 4). Choosing another band in **Land cover for
+   targeting** also offers to move every intervention's land-cover filter
+   to it. Confirm the kept classes against that dataset's legend.
 
 8. Open each intervention's **Show on map** preview. Confirm its eligible
    area is nonzero and is sufficient for any hard minimum. All templates
@@ -216,10 +223,10 @@ Common preparation
    shortfalls are reported, and eligible area is nonzero.
 
 The setups contain no ARR job IDs, baseline selections, or local raster paths.
-Select ARR and baseline after each import. Land-cover filters are preconfigured
-for the specified public packages. The SOC and female population value layers
-reference bands in the imported package (2022 SOC band 49 and 2023 female
-population-density band 54); no local file paths are saved. The female
+Select ARR and baseline after each import. The targeting land cover and the
+SOC and female population value layers refer to package bands, with each
+band's name, year, type and units saved for reassignment. No local file
+paths are saved. The female
 population band is a per-hectare density, and the reported objective value is
 the estimated number of women living on treated pixels. The ANR effectiveness
 raster is a separate download that users select on the relevant intervention.
@@ -246,7 +253,7 @@ class does not identify dry forest.
 1. Load **colombia-01-conservation.json** and complete
    :ref:`ldn_country_preparation`.
 2. The setup targets exactly **22,000 ha** of **Avoid / Tree-covered** land,
-   using the package's **Soil organic carbon, 2022** band (band **49**) as the
+   using the package's **Soil organic carbon, 2022** band as the
    maximization objective. The SOC layer is existing stock in t C/ha.
 3. Run and check that the target is feasible and met, and that the report
    records an SOC total. The map should select the highest-SOC eligible cells
@@ -308,9 +315,10 @@ are training assumptions, not national targets.
    destination **Tree-covered**. Its two maximize objectives are
    effectiveness-weighted ANR area and the female population on pixels
    treated by either intervention. Population is read from the package's
-   female density band **54** (people/ha).
-3. Keep **Combine objectives: Weighted sum**, with both weights at **1**, and
-   run **Most benefit** with a **300** training-unit budget. Compare both
+   2023 female population density band (people/ha).
+3. Under **Objectives**, keep **Combine objectives: Weighted sum**, with both
+   weights at **1**, and run **Most benefit** with a **300** training-unit
+   budget. Compare both
    objective values and **Share of best** in the report. The weighted run
    normalizes each objective against its own best and balances their
    contributions; inspect the allocation map to see where the budget went.
@@ -342,7 +350,7 @@ it does not model productivity response or assess national progress.
    :ref:`ldn_country_preparation` for Kenya.
 2. The setup applies SLM to **Reduce and Reverse** land in Tree-covered,
    Grassland, and Cropland. It constrains treatment to exactly **16% of
-   eligible area** and maximizes **Soil organic carbon, 2022** (band **49**).
+   eligible area** and maximizes **Soil organic carbon, 2022**.
 3. Run and check the percentage target, selected area, SOC total, and map.
    The allocation should select the highest-SOC eligible cells available to
    the optimizer.
@@ -366,11 +374,11 @@ pixels is a spatial population measure, not a measure of forest dependence or
 pressure.
 
 1. Load **kenya-02-forest.json** and select the Kenya inputs.
-2. The setup protects **Avoid and Reduce** Tree-covered land, caps treatment
-   at **30% of eligible area**. It maximizes existing SOC from band **49** and
-   female population from band **54** (people/ha).
-3. Run **Most benefit** with **Combine objectives: Weighted sum** and both
-   weights at **1**. Compare each objective's value and **Share of best** in
+2. The setup protects **Avoid and Reduce** Tree-covered land. In **Targets**,
+   it caps treatment at **30% of eligible area**. In **Objectives**, it maximizes
+   existing 2022 SOC and 2023 female population density (people/ha).
+3. Run **Most benefit** with **Combine objectives: Weighted sum** under
+   **Objectives** and both weights at **1**. Compare each objective's value and **Share of best** in
    the report, and inspect the allocation map.
 4. For a priority-based alternative, change **Combine objectives** to **In
    listed order**. SOC is first; set **Objective tolerance** to **10%** and run
@@ -402,7 +410,7 @@ national assessment.
 2. The setup uses **Reduce** (70%, cost 2/km²) and **Reverse** (60%, cost
    5/km²), both on Tree-covered, Grassland, or Cropland. It includes
    illustrative SOC response targets and a maximize objective on existing
-   SOC stock (band **49**).
+   2022 SOC stock.
 3. Run **Best progress toward targets within a budget**, with **10,000**
    training units. Check each target's achievement or shortfall, budget,
    modeled SOC response, and existing-SOC value in the report.
@@ -456,9 +464,10 @@ population distribution, not observed project beneficiaries.
 Troubleshooting and recording a training result
 -----------------------------------------------
 
-* **Unavailable targeting layer**: Import the specified package job JSON.
-  With another package, reselect the targeting band and every intervention's
-  class filter before running.
+* **Unavailable targeting layer or value layer**: Import the package job JSON,
+  then choose **Reassign missing datasets...** in the setup settings menu and
+  select the imported package. Editing an unavailable value layer also offers
+  to choose a replacement dataset.
 * **Population values appear implausibly large**: Confirm the imported
   population band reports values in people per hectare. Older imports may
   still contain counts per pixel; re-import the refreshed package.

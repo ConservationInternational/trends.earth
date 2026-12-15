@@ -157,7 +157,7 @@ method for one or more interventions:
 | Maximize | Objective | Capture as much soil organic carbon as possible |
 | Minimize | Objective | Treat as little erosion-prone land as possible |
 
-The run objective decides how targets and objectives are traded:
+The **Run mode** decides how targets and objectives are traded:
 
 | Objective | Targets | Order of optimization | Budget |
 | --- | --- | --- | --- |
@@ -177,8 +177,8 @@ With two or more objectives, choose how they combine:
 - **Weighted sum**: each objective is scaled by its best achievable value, so
   objectives in different units are comparable, and the weights set their relative
   importance.
-- **In listed order**: objectives are optimized in the order of the targets and
-  objectives table, each kept within the **objective tolerance** (default 0.1%)
+- **In listed order**: objectives are optimized in the numbered order of the
+  **Objectives** table, each kept within the **objective tolerance** (default 0.1%)
   of its best before the next is considered. Use the arrows in the table to
   reorder them.
 

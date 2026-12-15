@@ -155,11 +155,11 @@ before stratum summaries and model construction, not before all raster
 processing, so it is not a memory guarantee. **Risk classes** (default 32)
 controls the bounded loss-risk raster separately from value layers.
 
-A row with **At least** or **At most** is a *target* with an amount, in ha,
+In **Targets**, **At least** and **At most** set an amount, in ha,
 km², % of eligible area, % of selected area, or a custom unit for area, and in
-the layer's unit or % of eligible value for a value layer. A row with
-**Maximize** or **Minimize** is an *objective* without an amount; without a
-value layer it maximizes or minimizes treated area. The run objective decides
+the layer's unit or % of eligible value for a value layer. In **Objectives**,
+**Maximize** and **Minimize** specify a measure without an amount; without a
+value layer it maximizes or minimizes treated area. The **Run mode** decides
 how targets and objectives are traded:
 
 * **Meet all targets at lowest cost** (default) meets every target at minimum
@@ -181,12 +181,13 @@ budget would remain unused and a request such as "maximize soil carbon within
 this budget" would be ignored. Choose **Meet all targets at lowest cost** for the
 cheapest plan. The report shows any unspent budget.
 
-With two or more objectives, **Combine objectives** offers two choices.
+With two or more objectives, **Combine objectives** in **Objectives** offers two choices.
 **Weighted sum** scales each objective by its best achievable value, so
 objectives in different units are comparable, and uses the objective weights as
-relative importance. **In listed order** optimizes objectives in the order of
-the targets and objectives table, keeping each within the **Objective tolerance** (default 0.1%) of its
-best before the next is considered.
+relative importance. **In listed order** optimizes objectives in numbered
+order. Use the up and down arrows to change their priority. The optimizer
+keeps each within the **Objective tolerance** (default 0.1%) of its best
+before considering the next. Targets are not ranked.
 
 The default cost is relative cost per km². Each intervention can also have its
 own optional **Cost raster** of per-pixel multipliers, set in the intervention
@@ -292,14 +293,30 @@ loaded together when opening a completed plan's maps.
 Choose a setup at the top of the panel before preparing inputs. Its name field
 is directly below the selector; use **Save name** or press Enter to save a
 name change. Other edits save automatically. The adjacent settings button opens
-actions to create a blank setup or save/load setup files.
+actions to create, delete, save, or load setups.
 Each named setup stores ARR, land types, value layers, exclusions, targets and objectives, interventions,
 baseline, reporting settings, years, regions, and optimizer settings. Use
 the settings button's **New blank setup** action to start another setup with
 the current inputs.
+
+Choose **Delete active setup...** and confirm to permanently remove the selected
+setup. The panel switches to the first remaining setup, or opens a fresh blank
+setup if none remain. Datasets, exported setup files, and completed runs are
+not deleted.
+
 **Save setup to file...** exports JSON and **Load setup from file...** imports
 it as an editable setup; these files store references and configuration, not
-raster data. Completed runs remain immutable. **Copy completed run to new setup...**
+raster data. Each dataset reference also saves its band's name, year, type and
+units. Dataset IDs and band numbers change when a dataset is republished and
+differ between installations. When a loaded setup uses an unavailable
+dataset, **Reassign missing datasets** opens. Choose a replacement for each
+missing dataset; bands are preselected by matching the saved band details.
+Value layers keep their links to targets and objectives, and land-cover
+filters move to the new targeting band. Choose **Reassign missing
+datasets...** from the settings button to reopen the dialog later. Editing an
+unavailable value layer also offers a replacement dataset, and choosing
+another **Land cover for targeting** band offers to move existing
+land-cover filters to it. Completed runs remain immutable. **Copy completed run to new setup...**
 creates a new editable setup using a completed plan's settings.
 
 Degraded classes in SDG 15.3.1 indicator and status bands are cumulative over

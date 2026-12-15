@@ -21,6 +21,7 @@ from te_algorithms.gdal.land_deg.ldn_planning import (
     compute_hotspots,
     project_scenario_against_bau,
     summarize_land_types,
+    validate_plan_comparison_inputs,
 )
 from te_algorithms.gdal.land_deg.ldn_planning_inputs import area_checksum
 from te_algorithms.gdal.land_deg.ldn_planning_report import (
@@ -370,6 +371,8 @@ def compute_plan_local(
         params["input_checksums"], input_checksums
     ):
         raise ValueError("Plan inputs changed before optimization started.")
+    params["input_checksums"] = input_checksums
+    validate_plan_comparison_inputs(params)
     arr_path = params["arr_layer_path"]
     arr_band_index = params.get("arr_band_index", 1)
     arr_ds = gdal.Open(arr_path)
@@ -716,7 +719,6 @@ def compute_plan_local(
         optimization_summary=optimization_report,
         extra_data=extra_data,
     )
-    params["input_checksums"] = input_checksums
     intervention_codes = optimization_report["allocation"]["intervention_codes"]
     intervention_names = {
         row["id"]: row.get("name") or row["id"]

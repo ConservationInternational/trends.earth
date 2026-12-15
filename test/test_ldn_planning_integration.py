@@ -2572,8 +2572,19 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             )
             self.assertTrue(Path(plan.results.uri.uri).is_file())
             workflow.panel._setup()["comparison_job_id"] = str(plan.id)
-            comparison_params = workflow.panel._scenario_params(check_files=False)
-            self.assertEqual(comparison_params["comparison"]["job_id"], str(plan.id))
+            workflow.panel.step_buttons["scenario"].click()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(workflow.exceptions + workflow.errors, [])
+            comparison_plan = workflow.submitted[-1]
+            self.assertNotEqual(comparison_plan.id, plan.id)
+            self.assertEqual(
+                comparison_plan.status, te_jobs.JobStatus.GENERATED_LOCALLY
+            )
+            comparison = comparison_plan.results.data["report"]["saved_plan_comparison"]
+            self.assertEqual(comparison["previous_job_id"], str(plan.id))
+            self.assertTrue(
+                all(row["difference"] == 0 for row in comparison["metrics"])
+            )
 
     def test_panel_maximizes_value_layer_on_share_of_land_with_exclusions(self):
         """'Maximize SOC by treating at most 30 % of land', outside the west."""

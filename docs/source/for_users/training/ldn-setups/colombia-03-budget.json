@@ -2,7 +2,7 @@
   "format": "trends-earth-ldn-planning-setup",
   "version": 1,
   "setup": {
-    "task_name": "COL 03 - Agricultural portfolio within a budget (training)",
+    "task_name": "COL 03 - Restoration success vs women on treated land (training)",
     "interventions": [
       {
         "id": "slm",
@@ -29,48 +29,37 @@
     ],
     "goals": [
       {
-        "id": "slm-area",
-        "name": "Treat 800 ha with SLM (training analogue)",
-        "intervention_ids": ["slm"],
-        "direction": "at_least",
-        "amount": 800,
-        "unit": "ha",
-        "counting": "treated_area",
-        "weight": 1,
-        "value_layer_id": null
-      },
-      {
-        "id": "restoration-area",
-        "name": "Achieve 6000 effectiveness-weighted hectares",
+        "id": "maximize-anr-effective-area",
+        "name": "Maximize ANR effectiveness-weighted area",
         "intervention_ids": ["restore-pasture"],
-        "direction": "at_least",
-        "amount": 6000,
+        "direction": "maximize",
+        "amount": null,
         "unit": "ha",
         "counting": "effective_area",
         "weight": 1,
         "value_layer_id": null
       },
       {
-        "id": "maximize-soil-carbon",
-        "name": "Maximize existing soil organic carbon treated",
+        "id": "maximize-women-on-treated-land",
+        "name": "Maximize resident women on treated land",
         "intervention_ids": ["slm", "restore-pasture"],
         "direction": "maximize",
         "amount": null,
         "unit": "value",
         "counting": "treated_area",
         "weight": 1,
-        "value_layer_id": "soc-2022"
+        "value_layer_id": "female-population-2023"
       }
     ],
     "value_layers": [
       {
-        "id": "soc-2022",
-        "name": "Existing soil organic carbon (2022)",
+        "id": "female-population-2023",
+        "name": "Female population density (2023)",
         "kind": "density_per_ha",
-        "unit": "t C",
+        "unit": "women",
         "job_id": "d6af6345-c4b6-4cdb-9fc9-e451b37a87ca",
         "path": null,
-        "band_index": 49,
+        "band_index": 54,
         "field": null,
         "bins": 32,
         "categories": null,
@@ -87,7 +76,9 @@
     },
     "comparison_job_id": null,
     "optimization_settings": {
-      "objective": "best_progress",
+      "objective": "max_benefit",
+      "objective_combination": "weighted",
+      "objective_tolerance": 0.001,
       "budget": 300,
       "planning_unit_target_cells": 500000,
       "solver_backend": "scipy",

@@ -634,7 +634,7 @@ def compute_plan_local(
             if not row["satisfied"]
         ]
         logger.warning(
-            "Whole-pixel allocation does not meet all goals: %s",
+            "Whole-pixel allocation does not meet all targets: %s",
             ", ".join(row["id"] for row in gaps),
         )
 

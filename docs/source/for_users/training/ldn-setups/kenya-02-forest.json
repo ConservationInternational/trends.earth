@@ -2,7 +2,7 @@
   "format": "trends-earth-ldn-planning-setup",
   "version": 1,
   "setup": {
-    "task_name": "KEN 02 - Forest protection with an area cap (training)",
+    "task_name": "KEN 02 - Forest carbon vs women living on protected land (training)",
     "interventions": [
       {
         "id": "protect",
@@ -27,7 +27,7 @@
         "value_layer_id": null
       },
       {
-        "id": "forest-benefit",
+        "id": "maximize-soil-carbon",
         "name": "Maximize existing soil organic carbon on protected land",
         "intervention_ids": ["protect"],
         "direction": "maximize",
@@ -36,6 +36,17 @@
         "counting": "treated_area",
         "weight": 1,
         "value_layer_id": "soc-2022"
+      },
+      {
+        "id": "maximize-women-on-protected-land",
+        "name": "Maximize resident women on protected land",
+        "intervention_ids": ["protect"],
+        "direction": "maximize",
+        "amount": null,
+        "unit": "value",
+        "counting": "treated_area",
+        "weight": 1,
+        "value_layer_id": "female-population-2023"
       }
     ],
     "value_layers": [
@@ -47,6 +58,19 @@
         "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
         "path": null,
         "band_index": 49,
+        "field": null,
+        "bins": 32,
+        "categories": null,
+        "category_labels": null
+      },
+      {
+        "id": "female-population-2023",
+        "name": "Female population density (2023)",
+        "kind": "density_per_ha",
+        "unit": "women",
+        "job_id": "1f690d90-0b5a-4ec9-b54e-58da73d6f3b7",
+        "path": null,
+        "band_index": 54,
         "field": null,
         "bins": 32,
         "categories": null,
@@ -64,6 +88,8 @@
     "comparison_job_id": null,
     "optimization_settings": {
       "objective": "max_benefit",
+      "objective_combination": "weighted",
+      "objective_tolerance": 0.001,
       "budget": null,
       "planning_unit_target_cells": 500000,
       "solver_backend": "scipy",

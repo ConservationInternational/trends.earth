@@ -39,10 +39,11 @@ conservation of 22,000 ha by 2030, a 10,000 ha agroforestry/silvopastoral
 intervention on pasture, and an 800 ha agroforestry/agrosilvopastoral intervention
 in Santander and Boyaca. Other listed commitments concern the Sinu catchment,
 Sucre aquifer recharge areas, La Mojana, Antioquia, and Orinoquia. The exercises
-use the first three quantities to teach avoiding and reversing degradation, and
-competing demands on a budget. Each exercise uses proxy areas within the
-package's coverage; representing the projects requires their boundaries and
-suitability data.
+use the first three quantities to motivate avoiding and reversing degradation
+and to explore competing objectives. The training exercises do not directly
+model those targets. Each exercise uses proxy areas within the package's
+coverage; representing the projects requires their boundaries and suitability
+data.
 
 The `UNCCD Kenya target dashboard
 <https://data.unccd.int/country-ldntargets?country=KEN>`_ lists neutrality by 2030
@@ -51,12 +52,12 @@ commitments include a 16.7% net improvement in Tana River. It also lists a 16%
 net productivity increase on declining forest, shrub/grassland and cropland;
 5.1 million ha of forest-cover interventions; a cropland SOC increase of
 319,626 tonnes; halting forest conversion; and rehabilitation of abandoned
-mining and quarrying areas. The exercises address SLM, forest protection,
+mining and quarrying areas. The exercises address SLM, competing forest-protection objectives,
 budget-limited recovery, and prioritization by existing SOC stock. Kenya 1's
 16% area quota and Kenya 3's response assumptions are training analogues, not
-measures of the national productivity or net-improvement commitments. Assessing
-those commitments requires country-appropriate response data, BAU-risk
-estimates, and monitoring.
+measures of the national productivity or net-improvement commitments.
+Assessing those commitments requires country-appropriate response data,
+BAU-risk estimates, and monitoring.
 
 Sources were consulted on 7 December 2026. Follow the dashboards from the
 `Colombia country page <https://www.unccd.int/countries/colombia>`_ and
@@ -85,14 +86,14 @@ Trends.Earth region unchanged.
      - :download:`Assisted natural regeneration <ldn-setups/colombia-02-silvopastoral.json>`
      - Spatially varying effectiveness and an assumed land-cover transition
    * - Colombia 3
-     - :download:`Agricultural budget <ldn-setups/colombia-03-budget.json>`
-     - Budget trade-off between SLM and natural regeneration
+     - :download:`Restoration vs women on treated land <ldn-setups/colombia-03-budget.json>`
+     - Trade off ANR effectiveness against resident women on treated land
    * - Kenya 1
      - :download:`SLM area quota <ldn-setups/kenya-01-productivity.json>`
      - Prioritize soil carbon under an SLM area quota
    * - Kenya 2
-     - :download:`Forest protection <ldn-setups/kenya-02-forest.json>`
-     - Maximize soil carbon under a forest-treatment cap
+     - :download:`Forest carbon vs women on protected land <ldn-setups/kenya-02-forest.json>`
+     - Trade off existing soil carbon against resident women on protected land
    * - Kenya 3
      - :download:`Recovery and prevention budget <ldn-setups/kenya-03-budget.json>`
      - Budget-limited recovery and prevention
@@ -119,7 +120,8 @@ Common preparation
 2. In **Datasets**, open the import menu and choose **Load existing
    Trends.Earth output file...**. Select the extracted
    **sdg-15-3-1-summary.json**. Check that the imported dataset has the
-   expected country and bands.
+   expected country and bands. The competing-objective examples require
+   the refreshed package with per-hectare population density values.
 
 3. Use **Change region** to select that country, all regions, with
    **geoBoundaries** boundaries and no buffer, matching the package. Check
@@ -176,9 +178,15 @@ Common preparation
 
 7. Confirm **Land cover for targeting** uses the imported package's
    **Land cover, 2022** band. For these verified packages, it is band **45**;
-   the latest LPD is band **41**, the latest SDG status is band **56**, and
-   the baseline indicator is band **1**. Prefer the band names and recorded
-   years when inspecting another package version. The setups retain these
+   the latest LPD is band **41**, the latest SDG status is band **56**, the
+   baseline indicator is band **1**, 2022 SOC is band **49**, and 2023 female
+   population density is band **54**. For band 54, verify the band name,
+   year, female sex type, and units (people per hectare) in the imported
+   dataset.
+   The package has been updated to store these values as per-hectare
+   densities; older imports may still contain per-pixel counts and must be
+   re-imported. Prefer band names and recorded metadata over band numbers when
+   inspecting another package version. The setups retain these
    targeting references:
 
    * Colombia job ID: ``d6af6345-c4b6-4cdb-9fc9-e451b37a87ca``.
@@ -197,8 +205,8 @@ Common preparation
    classes are eligible; water and artificial land are excluded. **Grassland**
    is a coarse pasture/rangeland proxy. Identify native grasslands and review
    ecological suitability before considering tree planting. Imported or drawn
-   polygon scopes can further restrict an intervention or goal to a project
-   area, administrative unit, or catchment.
+   polygon scopes can further restrict an intervention, target or objective to
+   a project area, administrative unit, or catchment.
 
 9. Run **Optimize and run plan**. Under **Completed runs**, open the report
    and allocation map. Record achieved amounts, target denominators, shared
@@ -209,11 +217,14 @@ Common preparation
 
 The setups contain no ARR job IDs, baseline selections, or local raster paths.
 Select ARR and baseline after each import. Land-cover filters are preconfigured
-for the specified public packages. SOC value layers reference the public
-package's 2022 SOC band (band 49); no local file path is saved. The ANR
-effectiveness raster is a separate download that users select on the relevant
-intervention. Save your configured setup with **Save setup to file...** for
-later use on your installation.
+for the specified public packages. The SOC and female population value layers
+reference bands in the imported package (2022 SOC band 49 and 2023 female
+population-density band 54); no local file paths are saved. The female
+population band is a per-hectare density, and the reported objective value is
+the estimated number of women living on treated pixels. The ANR effectiveness
+raster is a separate download that users select on the relevant intervention.
+Save your configured setup with **Save setup to file...** for later use on
+your installation.
 
 All costs below use arbitrary **training cost units per km²**. Base
 effectiveness, response estimates, and transition destinations are illustrative
@@ -265,7 +276,8 @@ commitment. This national exercise is a spatial proxy, not a project design.
    estimate regeneration probability. Base effectiveness is 100%; base cost
    is 5 training units/km².
    The setup assumes allocated pixels transition to **Tree-covered**.
-3. Run the **At least 6,000 ha**, **Effectiveness-weighted area** goal at
+3. Run the **At least 6,000 ha** target with the
+   **Effective area** accounting method, at
    lowest cost. Check the achieved effective area, treated area, actual cost,
    and that the allocation is restricted to eligible Reverse/tree-cover
    transition pixels.
@@ -277,32 +289,42 @@ tenure, and the restoration design locally.
 
 .. _ldn_colombia_budget:
 
-Colombia 3: a budget portfolio of SLM and ANR
----------------------------------------------
+Colombia 3: restoration success vs women on treated land
+--------------------------------------------------------
 
-**Question:** How does a limited budget divide between SLM and ANR when their
-eligible areas and modeled benefits vary across the landscape?
+**Question:** Under a limited budget, how does the plan trade off
+effectiveness-weighted ANR area against the number of resident women living on
+treated land?
 
 **Policy motivation:** Colombia's agricultural SLM and pasture-restoration
-commitments. The 800 ha SLM target is a national training analogue of a
-subnational project; the 6,000 effective-ha ANR target is a simplified
-restoration proxy.
+commitments motivate a portfolio exercise. The objective values and budget
+are training assumptions, not national targets.
 
 1. Download the Colombia ANR effectiveness raster and load
    **colombia-03-budget.json**. Complete :ref:`ldn_country_preparation`.
-2. Set the **Effectiveness raster** on the ANR intervention and select **1**
-   in the **Band number** dropdown.
-   The setup includes **Reduce** on Grassland/Cropland and **Reverse** on
-   Grassland/Cropland. ANR assumes the destination **Tree-covered**.
-   SOC band **49** supplies the maximize objective across both interventions.
-3. Run **Best progress toward targets within a budget**, with a **300**
-   training-unit budget. Check the report for the budget, achieved/shortfall
-   on both area goals, and SOC value. The optimizer allocates the budget among
-   interventions and locations subject to the goals and SOC objective.
+2. Set **Effectiveness raster** on the ANR intervention to the downloaded
+   ``colombia-anr-effectiveness.tif`` and choose band **1**. The setup includes
+   **Reduce** SLM and **Reverse** ANR on Grassland/Cropland; ANR assumes the
+   destination **Tree-covered**. Its two maximize objectives are
+   effectiveness-weighted ANR area and the female population on pixels
+   treated by either intervention. Population is read from the package's
+   female density band **54** (people/ha).
+3. Keep **Combine objectives: Weighted sum**, with both weights at **1**, and
+   run **Most benefit** with a **300** training-unit budget. Compare both
+   objective values and **Share of best** in the report. The weighted run
+   normalizes each objective against its own best and balances their
+   contributions; inspect the allocation map to see where the budget went.
+4. For a priority-based alternative, change **Combine objectives** to **In
+   listed order**. Leave ANR effectiveness first, set **Objective tolerance**
+   to **10%**, and run again. Compare the women's objective value and map with
+   the weighted run. This asks how much resident-women value is available
+   while keeping ANR effectiveness within 10% of its best achievable value.
 
-This is a screening exercise: the cost and outcome assumptions are illustrative,
-and project boundaries, verified suitability, and locally justified priorities
-are needed for operational planning.
+The population measure counts estimated resident women on treated pixels; it
+does not identify project beneficiaries, gender outcomes, or who uses the
+land. Costs, effectiveness, and transitions are illustrative. Verify
+suitability, tenure, native grasslands, and project boundaries before using
+these results for planning.
 
 .. _ldn_kenya_productivity:
 
@@ -331,24 +353,38 @@ commitment requires a validated response model and monitoring.
 
 .. _ldn_kenya_forest:
 
-Kenya 2: forest protection under an area cap
---------------------------------------------
+Kenya 2: forest carbon vs women living on protected land
+--------------------------------------------------------
 
-**Question:** Which eligible tree-covered pixels maximize existing SOC
-protected when treatment is capped at 30% of eligible forest?
+**Question:** Under a 30% forest-treatment cap, how does the allocation trade
+off existing soil carbon against the number of resident women living on
+protected tree-covered pixels?
 
 **Policy motivation:** Kenya's commitment to halt forest conversion by 2030.
-The cap is an illustrative training assumption.
+The cap is an illustrative training assumption. Women living on protected
+pixels is a spatial population measure, not a measure of forest dependence or
+pressure.
 
 1. Load **kenya-02-forest.json** and select the Kenya inputs.
 2. The setup protects **Avoid and Reduce** Tree-covered land, caps treatment
-   at **30% of eligible area**, and maximizes existing SOC from band **49**.
-3. Run and check that the cap is respected, the report includes the SOC total,
-   and selected pixels are the highest-SOC eligible forest.
+   at **30% of eligible area**. It maximizes existing SOC from band **49** and
+   female population from band **54** (people/ha).
+3. Run **Most benefit** with **Combine objectives: Weighted sum** and both
+   weights at **1**. Compare each objective's value and **Share of best** in
+   the report, and inspect the allocation map.
+4. For a priority-based alternative, change **Combine objectives** to **In
+   listed order**. SOC is first; set **Objective tolerance** to **10%** and run
+   again. Compare the women's objective value and the map with the weighted
+   run. This shows how much resident-women value can be gained while keeping
+   SOC within 10% of its best achievable value.
 
-This ranks existing SOC stock, not avoided emissions or incremental
-sequestration. Tree-covered pixels need local verification against legal
-forest definitions.
+The population measure counts estimated resident women on protected pixels.
+It does not indicate proximity to settlements, forest use or dependence,
+pressure on forests, beneficiaries, or gender outcomes. Those questions
+require suitable separate data, such as settlement-distance layers or
+forest-use surveys. Existing SOC is not avoided emissions or incremental
+sequestration, and tree cover needs local verification against legal forest
+definitions.
 
 .. _ldn_kenya_budget:
 
@@ -368,7 +404,7 @@ national assessment.
    illustrative SOC response targets and a maximize objective on existing
    SOC stock (band **49**).
 3. Run **Best progress toward targets within a budget**, with **10,000**
-   training units. Check each goal's achievement or shortfall, budget,
+   training units. Check each target's achievement or shortfall, budget,
    modeled SOC response, and existing-SOC value in the report.
 
 Response rates, target values, and costs are assumptions for this exercise.
@@ -410,22 +446,32 @@ The rasters can be regenerated with
 Williams, B. et al. (2023), Zenodo record 7428804,
 https://doi.org/10.5281/zenodo.7428804, CC BY 4.0.
 
+The competing-objective examples also use the female component of the
+sex-disaggregated population density layer included in the national packages.
+This layer is produced by the UNCCD from publicly available
+`WorldPop <https://www.worldpop.org>`_ data and is licensed CC BY 4.0; see
+:doc:`../datasets/input_data` for dataset context. It represents modeled
+population distribution, not observed project beneficiaries.
+
 Troubleshooting and recording a training result
 -----------------------------------------------
 
 * **Unavailable targeting layer**: Import the specified package job JSON.
   With another package, reselect the targeting band and every intervention's
   class filter before running.
+* **Population values appear implausibly large**: Confirm the imported
+  population band reports values in people per hectare. Older imports may
+  still contain counts per pixel; re-import the refreshed package.
 * **No ARR in the list**: Confirm its footprint covers the setup area and
   select the correct country's completed ARR classification.
 * **No eligible Reduce land**: Check the LPD input, assignment reasons, and
   overlap between Reduce and the intervention's land-cover classes.
-* **An infeasible hard target**: Inspect eligible area, counting method, and
+* **An infeasible hard target**: Inspect eligible area, accounting method, and
   exclusions. Label any reduced target as a training assumption in a clearly
   renamed copy.
 * **A large or slow model**: Start without SOC or jurisdictions, as the
   supplied setups do. For a smaller-area practice run, choose a real
-  subnational area, adopt it explicitly, and scale absolute hectare goals
+  subnational area, adopt it explicitly, and scale absolute hectare targets
   as documented local training assumptions. Keep percentage denominators
   explicit. Interpret results for the selected area; national target assessment
   requires national coverage and appropriate outcome measures.

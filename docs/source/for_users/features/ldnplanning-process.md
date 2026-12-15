@@ -9,22 +9,23 @@ for interpretation, see the [feature guide](ldnplanning.rst).
 ## Overview: from setup inputs to optimized plans
 
 The three panel sections take a user from raster inputs to an optimized plan.
-Interventions, goals, value layers and exclusions define what is planned.
+Interventions, targets and objectives, value layers and exclusions define what
+is planned.
 
 ```mermaid
 flowchart TD
     Region["Choose region"] --> Prepare["1. Prepare inputs"]
-    Prepare --> Design["2. Interventions and goals"]
+    Prepare --> Design["2. Plan design"]
     Design --> Run["3. Run plan"]
     Run --> Results["Completed runs: maps and reports"]
 ```
 
 The workflow is **ARR eligibility → exclusions → targets → objective →
-allocation**. Goals replace spatial targets, and the optimizer replaces manual
-pixel selection. A goal is either a *target* (at least or at most an amount of
-area or value) or an *objective* (maximize or minimize area or value). Value
-layers such as soil organic carbon let goals measure what the treated land
-holds, not just its area. Shared baseline, land-type, and
+allocation**. Targets and objectives replace hand-drawn target areas, and the optimizer
+replaces manual pixel selection. A *target* sets at least or at most an amount
+of area or value; an *objective* maximizes or minimizes area or value. Value
+layers such as soil organic carbon let targets and objectives measure what the
+treated land holds, not just its area. Shared baseline, land-type, and
 jurisdiction settings belong in **Prepare inputs**. Completed runs are
 immutable, and setup edits do not change past outputs.
 
@@ -32,10 +33,11 @@ The **Plan setup** selector and settings button are at the top of the panel,
 with the setup name directly below. Choose or create the setup before preparing
 its inputs; changes are saved automatically.
 
-## Shared intervention and goal scopes
+## Shared intervention, target and objective scopes
 
-Each intervention and goal has a compact summary row with map, edit and delete
-actions. Use the final **Add intervention...** or **Add goal...** row to create
+Each intervention, target and objective has a compact summary row with map,
+edit and delete actions. Use the final **Add intervention...** or **Add target
+or objective...** row to create
 a record. The edit action opens a resizable dialog; only **Save** commits edits.
 Within it, **Choose areas and filters...** opens the **Applies to** editor.
 Areas, land types and land-cover classes use searchable, scrollable tables in
@@ -52,8 +54,8 @@ colours. Land-type choices update as soon as a land-type result is selected.
 The **Show on map** button previews the exact eligible pixels
 on the ARR grid, reports their area, and clears temporary preview data when the
 scope or setup changes. Search fields filter long area, land-type, and land-cover
-lists. Saved areas can be renamed, while removal is disabled as long as a goal
-or intervention references the area.
+lists. Saved areas can be renamed, while removal is disabled as long as a target,
+objective or intervention references the area.
 
 ## Prepare inputs: classify Avoid / Reduce / Reverse
 
@@ -100,14 +102,14 @@ flowchart TD
     Map --> Use["Use for land-type reporting"]
 ```
 
-Land types can be used in intervention and goal scopes, scenario breakdowns, or
+Land types can be used in intervention, target and objective scopes, scenario breakdowns, or
 observed counterbalancing. Keep their definitions consistent when comparing scenarios.
 Assess gains and losses separately within each land type.
 
-## Value layers: what a goal can measure
+## Value layers: what targets and objectives can measure
 
 A value layer gives every pixel a value per hectare. It is defined once per
-plan in **Interventions and goals > Value layers**, from a band of any
+plan in **Plan design > Value layers**, from a band of any
 Trends.Earth dataset or from an imported raster or polygon dataset. Importing
 a dataset preserves its values; the value layer states how to read them.
 
@@ -118,7 +120,7 @@ flowchart TD
     Kind --> Amount["Amount per hectare<br/>(e.g. t C/ha)"]
     Kind --> Score["Score per hectare<br/>(unitless index)"]
     Kind --> Classes["Categories with a value<br/>per hectare"]
-    Amount --> Goal["Use in goals"]
+    Amount --> Goal["Use in targets and objectives"]
     Score --> Goal
     Classes --> Goal
 ```
@@ -126,26 +128,27 @@ flowchart TD
 For categories, such as land-cover classes, the dialog lists every class,
 using the band's stored legend for land cover, and each class gets a value per
 hectare. Classes can also be marked **No data**. The optimizer multiplies values
-by pixel area, so goal totals are in the layer's unit (for example t C).
+by pixel area, so target and objective totals are in the layer's unit (for example t C).
 
-Pixels where a value layer used by a goal has no data are **ineligible** for
-every intervention: a goal is never met or maximized on land whose value is
-unknown. The run report gives the area removed this way. Value layers that no
-goal uses do not affect the plan.
+Pixels where a value layer used by a target or objective has no data are
+**ineligible** for every intervention: a target is never met, and an objective
+never maximized, on land whose value is unknown. The run report gives the area
+removed this way. Value layers that no target or objective uses do not affect
+the plan.
 
 ## Exclusions
 
 **Exclusions** remove areas or land-cover classes, such as protected areas or
-urban land, from the whole plan. They apply to every intervention and goal.
+urban land, from the whole plan. They apply to every intervention, target and objective.
 Excluded land is not eligible, so targets in "% of eligible area" leave it out;
 targets in "% of selected area" still include it in the region's area.
 
-## Interventions, goals, and optimizer
+## Interventions, targets, objectives and optimizer
 
 Interventions identify an action, eligible ARR classes and land types,
-effectiveness, and relative cost per km². Goals define what is measured (area
-or a value layer), the direction, the region, and the accounting method for one
-or more interventions:
+effectiveness, and relative cost per km². Targets and objectives define what is
+measured (area or a value layer), the direction, the region, and the accounting
+method for one or more interventions:
 
 | Direction | Kind | Example |
 | --- | --- | --- |
@@ -162,21 +165,22 @@ The run objective decides how targets and objectives are traded:
 | Most benefit | Must be met | Objectives, then cost | Optional |
 | Best progress toward targets within a budget | As close as possible | Target shortfall, then objectives, then cost | Required |
 
-*Most benefit* needs at least one objective goal; an at-most target or a budget
+*Most benefit* needs at least one objective; an at-most target or a budget
 limits how much land it treats. In budget mode, objectives come before cost
 because the budget is money available to spend: once targets are as close as
 possible, the rest of the budget is used to increase the objectives, and cost is
 then minimized among equally good plans. A plan never spends money that adds
 no benefit, and the report shows any unspent budget.
 
-With two or more objective goals, choose how they combine:
+With two or more objectives, choose how they combine:
 
 - **Weighted sum**: each objective is scaled by its best achievable value, so
-  goals in different units are comparable, and the weights set their relative
+  objectives in different units are comparable, and the weights set their relative
   importance.
-- **In goal order**: objectives are optimized in the order of the goal table,
-  each kept within the **objective tolerance** (default 0.1%) of its best before
-  the next is considered. Use the arrows in the goal table to reorder goals.
+- **In listed order**: objectives are optimized in the order of the targets and
+  objectives table, each kept within the **objective tolerance** (default 0.1%)
+  of its best before the next is considered. Use the arrows in the table to
+  reorder them.
 
 ```mermaid
 flowchart TD
@@ -189,11 +193,11 @@ flowchart TD
     Model --> Solve["Solve with open-source HiGHS"]
     Solve --> Allocation["Allocate whole raster pixels"]
     Allocation --> BAU["Evaluate allocation against BAU"]
-    BAU --> Results["Map, goal diagnostics, and report"]
+    BAU --> Results["Map, target and objective diagnostics,<br/>and report"]
 ```
 
 Planning units are automatically derived from the raster grid with a target of
-about 500,000 cells. Blocks are split at goal and jurisdiction boundaries and
+about 500,000 cells. Blocks are split at target, objective and jurisdiction boundaries and
 where ARR class, land type, value class, or risk class differs. Value classes
 are quantile classes of each used value layer. Set **Value classes** in each
 value-layer editor (default 32 each); adding layers never reduces these
@@ -241,7 +245,7 @@ boundary and patch statistics.
 
 If the plan has more than about 3,000,000 candidate combinations of planning
 area and intervention, or the time limit runs out first, the exact compactness
-solve is skipped and a faster approximate grouping is used. Goals, budgets and
+solve is skipped and a faster approximate grouping is used. Targets, budgets and
 limits are still met, but areas may be more scattered. The plan's result
 summary then shows **Exact compactness solve skipped**, and the report explains
 why.
@@ -249,7 +253,7 @@ why.
 Compactness is not functional connectivity. It does not evaluate paths,
 corridors, or whether selected areas connect to habitat or to each other. A
 connectivity-importance surface can be used as a value layer with a maximize
-goal, but this only favors locations valued by that surface; it does not
+objective, but this only favors locations valued by that surface; it does not
 guarantee connected patches. Connectivity-dependent requirements need a
 connectivity model or constraint, not just a compactness objective.
 
@@ -257,8 +261,8 @@ connectivity model or constraint, not just a compactness objective.
 
 1. Add a value layer **Soil organic carbon** (amount per hectare, unit t C).
 2. Add an intervention scoped to the forest land-cover class.
-3. Add a goal: **Area**, **At most**, 30 **% of eligible area**, scoped to forest.
-4. Add a goal: **Value: Soil organic carbon**, **Maximize**, scoped to forest.
+3. Add a target: **Area**, **At most**, 30 **% of eligible area**, scoped to forest.
+4. Add an objective: **Value: Soil organic carbon**, **Maximize**, scoped to forest.
 5. Optionally exclude protected areas, choose **Most benefit**, and run.
 
 The plan treats the 30% of eligible forest with the most soil carbon.

@@ -321,8 +321,8 @@ class PlanningPanel(QtWidgets.QWidget):
         body_layout = QtWidgets.QVBoxLayout(body)
         note = QtWidgets.QLabel(
             self.tr(
-                "Prepare inputs, define interventions, value layers and goals, "
-                "then run an open-source allocation optimizer."
+                "Prepare inputs, define interventions, value layers, targets and "
+                "objectives, then run an open-source allocation optimizer."
             )
         )
         note.setWordWrap(True)
@@ -333,7 +333,7 @@ class PlanningPanel(QtWidgets.QWidget):
         self.section_titles = {}
         for key, title in (
             ("prepare", self.tr("1  Prepare inputs")),
-            ("goals", self.tr("2  Interventions and goals")),
+            ("goals", self.tr("2  Plan design")),
             ("scenario", self.tr("3  Run plan")),
         ):
             section = QgsCollapsibleGroupBox(title)
@@ -2132,7 +2132,7 @@ class PlanningPanel(QtWidgets.QWidget):
             }
         plan = self.scenario_editor.draft_values()
         if not plan["goals"]:
-            raise ValueError(self.tr("Add at least one measurable goal."))
+            raise ValueError(self.tr("Add at least one target or objective."))
         if not plan["interventions"]:
             raise ValueError(self.tr("Add at least one intervention."))
         selected_region_ids = {
@@ -2280,12 +2280,16 @@ class PlanningPanel(QtWidgets.QWidget):
             message = str(exc)
             lowered = message.lower()
             if (
-                "goal" in lowered
+                "target" in lowered
+                or "objective" in lowered
                 or "intervention" in lowered
                 or "value layer" in lowered
                 or "exclusion" in lowered
             ):
-                focus, label = "goals", self.tr("Review interventions and goals")
+                focus, label = (
+                    "goals",
+                    self.tr("Review plan design"),
+                )
             elif (
                 "baseline" in lowered
                 or "jurisdiction" in lowered
@@ -2301,7 +2305,10 @@ class PlanningPanel(QtWidgets.QWidget):
             elif "arr" in lowered:
                 focus, label = "prepare", self.tr("Review inputs")
             else:
-                focus, label = "goals", self.tr("Review interventions and goals")
+                focus, label = (
+                    "goals",
+                    self.tr("Review plan design"),
+                )
             self.readiness_label.setText(
                 self.tr("Needs attention: %s") % html.escape(message)
                 + f' <a href="{focus}">{label}</a>'
@@ -2323,10 +2330,15 @@ class PlanningPanel(QtWidgets.QWidget):
                 self.tr("Check inputs") if unverified else self.tr("Ready to run")
             )
             goals = self._setup().get("goals", [])
+            objectives = sum(
+                1 for goal in goals if goal.get("direction") in ("maximize", "minimize")
+            )
             ready_text = self.tr(
-                "%d goals, %d interventions and %d value layers configured."
+                "%d targets, %d objectives, %d interventions and %d value layers "
+                "configured."
             ) % (
-                len(goals),
+                len(goals) - objectives,
+                objectives,
                 len(self._setup().get("interventions", [])),
                 len(self._setup().get("value_layers", [])),
             )
@@ -2664,7 +2676,7 @@ class PlanningPanel(QtWidgets.QWidget):
             state_label = (
                 self.tr("Configured")
                 if (self._setup() or {}).get("goals")
-                else self.tr("Add goals")
+                else self.tr("Add targets or objectives")
             )
         else:
             result_key = {"prepare": "arr"}[key]

@@ -1,4 +1,4 @@
-"""Editable interventions, goals, and optimizer settings for LDN plans."""
+"""Editable interventions, targets, objectives and optimizer settings for LDN plans."""
 
 import copy
 import math
@@ -500,9 +500,9 @@ class PlanRowDialog(QtWidgets.QDialog):
             if is_new and kind == "intervention"
             else self.tr("Edit intervention")
             if kind == "intervention"
-            else self.tr("Add goal")
+            else self.tr("Add target or objective")
             if is_new
-            else self.tr("Edit goal")
+            else self.tr("Edit target or objective")
         )
         layout = QtWidgets.QVBoxLayout(self)
         scroll = QtWidgets.QScrollArea()
@@ -679,8 +679,15 @@ class PlanRowDialog(QtWidgets.QDialog):
             self.counting = self._combo(
                 editor._counting_options(), record.get("counting", "treated_area")
             )
+            for index in range(self.counting.count()):
+                self.counting.setItemData(
+                    index,
+                    editor._counting_tooltips().get(self.counting.itemData(index), ""),
+                    QtCore.Qt.ItemDataRole.ToolTipRole,
+                )
             self._counting_selected = self.counting.currentData()
-            form.addRow(self.tr("Counting method"), self.counting)
+            self._update_counting_tooltip()
+            form.addRow(self.tr("Accounting method"), self.counting)
             self.conversion = self._spin(record.get("hectares_per_unit") or 0)
             self.conversion_label = QtWidgets.QLabel(
                 self.tr("Hectares per custom unit")
@@ -779,6 +786,7 @@ class PlanRowDialog(QtWidgets.QDialog):
             if selected >= 0:
                 self.counting.setCurrentIndex(selected)
         self.counting.blockSignals(False)
+        self._update_counting_tooltip()
         is_objective = self.direction.currentData() in ("maximize", "minimize")
         for widget in (self.amount, self.amount_label, self.unit, self.unit_label):
             widget.setVisible(not is_objective)
@@ -791,6 +799,16 @@ class PlanRowDialog(QtWidgets.QDialog):
     def _counting_changed(self, *_args):
         if self.counting.isEnabled():
             self._counting_selected = self.counting.currentData()
+        self._update_counting_tooltip()
+
+    def _update_counting_tooltip(self):
+        tooltip = self._editor._counting_tooltips().get(self.counting.currentData(), "")
+        if not self.counting.isEnabled():
+            tooltip = self.tr(
+                "Outcome responses are given per treated hectare, so they always "
+                "use treated area."
+            )
+        self.counting.setToolTip(tooltip)
 
     def _edit_scope(self):
         dialog = ScopeDialog(
@@ -952,9 +970,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
         value_note = QtWidgets.QLabel(
             self.tr(
                 "A value layer gives a value per hectare for each pixel, such as "
-                "soil organic carbon or biodiversity, so goals can count value "
-                "instead of area. Pixels where a goal's value layer has no data "
-                "cannot receive the interventions that goal counts."
+                "soil organic carbon or biodiversity, so targets and objectives can "
+                "measure value instead of area. Pixels where a value layer used by a "
+                "target or objective has no data cannot receive the interventions "
+                "it counts."
             )
         )
         value_note.setWordWrap(True)
@@ -983,7 +1002,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         value_layout.addWidget(self.value_layer_table)
         layout.addWidget(value_group)
 
-        goal_group = QtWidgets.QGroupBox(self.tr("Goals"))
+        goal_group = QtWidgets.QGroupBox(self.tr("Targets and objectives"))
         goal_layout = QtWidgets.QVBoxLayout(goal_group)
         self.goals = self._summary_table("goal")
         goal_layout.addWidget(self.goals)
@@ -1045,12 +1064,12 @@ class LDNPlanEditor(QtWidgets.QWidget):
         form.addRow(self.objective_hint)
         self.combination = QtWidgets.QComboBox()
         self.combination.addItem(self.tr("Weighted sum"), "weighted")
-        self.combination.addItem(self.tr("In goal order"), "ordered")
+        self.combination.addItem(self.tr("In listed order"), "ordered")
         self.combination.setToolTip(
             self.tr(
                 "Weighted sum: trade objectives off against each other using their "
                 "weights, each scaled by the best value it could reach alone.\n"
-                "In goal order: get as much as possible of the first objective, "
+                "In listed order: get as much as possible of the first objective, "
                 "then the second without giving up the first, and so on."
             )
         )
@@ -1121,7 +1140,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.compactness.setToolTip(
             self.tr(
                 "Group interventions into fewer, larger patches where this costs "
-                "little. Goals and budgets remain in force."
+                "little. Targets and budgets remain in force."
             )
         )
         form.addRow(self.compactness)
@@ -1475,7 +1494,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         hint = ""
         if objective == "max_benefit" and not self._objective_goal_count():
             hint = self.tr(
-                "Add a goal that maximizes or minimizes something, such as "
+                "Add an objective that maximizes or minimizes something, such as "
                 "'Maximize soil organic carbon'."
             )
         elif (
@@ -1499,6 +1518,26 @@ class LDNPlanEditor(QtWidgets.QWidget):
             (self.tr("Effective area"), "effective_area"),
             (self.tr("Net improvement vs BAU"), "net_bau"),
         ]
+
+    def _counting_tooltips(self):
+        return {
+            "treated_area": self.tr(
+                "Counts every allocated hectare in full, whether or not the "
+                "intervention fully succeeds."
+            ),
+            "effective_area": self.tr(
+                "Counts each allocated hectare multiplied by the intervention's "
+                "effectiveness. For example, 100 ha at 60% effectiveness counts "
+                "as 60 ha."
+            ),
+            "net_bau": self.tr(
+                "Counts only the improvement over business as usual. Reverse on "
+                "degraded land counts like effective area. Avoid and Reduce count "
+                "effective area times the BAU loss-risk probability, because land "
+                "that would not have degraded gains nothing. Needs a loss-risk "
+                "raster."
+            ),
+        }
 
     def _summary_table(self, kind):
         table = QtWidgets.QTableWidget(0, 3)
@@ -1651,7 +1690,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             add = QtWidgets.QPushButton(
                 self.tr("Add intervention...")
                 if kind == "intervention"
-                else self.tr("Add goal...")
+                else self.tr("Add target or objective...")
             )
             add.setIcon(FileUtils.get_icon("symbologyAdd.svg"))
             add.setObjectName("addRowButton")
@@ -1806,7 +1845,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
             QtWidgets.QMessageBox.warning(
                 self,
                 self.tr("Value layer in use"),
-                self.tr("Update these goals before deleting this value layer: %s")
+                self.tr(
+                    "Update these targets and objectives before deleting this value "
+                    "layer: %s"
+                )
                 % ", ".join(used_by),
             )
             return
@@ -1839,7 +1881,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
             title=self.tr("Exclusions"),
             note=self.tr(
                 "No intervention is placed in the selected areas or on the selected "
-                "land-cover classes, whatever the goals say. Targets in '% of "
+                "land-cover classes, whatever the targets and objectives say. Targets in '% of "
                 "eligible area' leave excluded land out; targets in '% of selected "
                 "area' still count it."
             ),
@@ -1899,7 +1941,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 + uuid.uuid4().hex[:12],
                 "name": self.tr("New intervention")
                 if kind == "intervention"
-                else self.tr("New goal"),
+                else self.tr("New target"),
                 **self._record_scope({}),
             }
             if kind == "intervention":
@@ -1965,7 +2007,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 QtWidgets.QMessageBox.warning(
                     self,
                     self.tr("Intervention in use"),
-                    self.tr("Update these goals before deleting this intervention: %s")
+                    self.tr(
+                        "Update these targets and objectives before deleting this "
+                        "intervention: %s"
+                    )
                     % ", ".join(used_by),
                 )
                 return
@@ -2257,11 +2302,14 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 or not set(record["intervention_ids"]) <= ids
             ):
                 raise ValueError(
-                    self.tr("Each goal needs a name and valid intervention IDs.")
+                    self.tr(
+                        "Each target and objective needs a name and valid "
+                        "intervention IDs."
+                    )
                 )
             direction = record["direction"]
             if direction not in ("at_least", "at_most", "maximize", "minimize"):
-                raise ValueError(self.tr("Goal direction is invalid."))
+                raise ValueError(self.tr("Direction for '%s' is invalid.") % name)
             if direction in ("at_least", "at_most") and (
                 record.get("amount") is None or record["amount"] < 0
             ):
@@ -2278,8 +2326,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 )
             if layer_id and self._value_layer(layer_id) is None:
                 raise ValueError(
-                    self.tr("Goal '%s' uses a value layer that no longer exists.")
-                    % name
+                    self.tr("'%s' uses a value layer that no longer exists.") % name
                 )
             if outcome_id:
                 selected_interventions = [
@@ -2316,7 +2363,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                     raise ValueError(
                         self.tr(
                             "Outcome responses are specified per treated hectare "
-                            "and require treated-area counting."
+                            "and require the treated-area accounting method."
                         )
                     )
                 valid_units = ("outcome", "percent_outcome")
@@ -2331,20 +2378,22 @@ class LDNPlanEditor(QtWidgets.QWidget):
                     "custom",
                 )
             if record["unit"] not in valid_units:
-                raise ValueError(self.tr("Goal unit is invalid."))
+                raise ValueError(self.tr("Unit for '%s' is invalid.") % name)
             if record["counting"] not in (
                 "treated_area",
                 "effective_area",
                 "net_bau",
             ):
-                raise ValueError(self.tr("Goal counting method is invalid."))
+                raise ValueError(
+                    self.tr("Accounting method for '%s' is invalid.") % name
+                )
             if (
                 record["unit"] == "custom"
                 and (record.get("hectares_per_unit") or 0) <= 0
             ):
                 raise ValueError(
                     self.tr(
-                        "Custom goals need a positive hectares-per-unit conversion."
+                        "Custom units need a positive hectares-per-unit conversion."
                     )
                 )
 
@@ -2378,7 +2427,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
         if objective == "max_benefit" and not self._objective_goal_count():
             raise ValueError(
                 self.tr(
-                    "Most benefit needs at least one goal that maximizes or "
+                    "Most benefit needs at least one objective that maximizes or "
                     "minimizes something."
                 )
             )

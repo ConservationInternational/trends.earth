@@ -1728,6 +1728,20 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 **editor._record_scope({}),
             }
             invalid_goal = PlanRowDialog(editor, "goal", goal_record)
+            counting = invalid_goal.counting
+            item_tips = {
+                counting.itemData(i): counting.itemData(
+                    i, QtCore.Qt.ItemDataRole.ToolTipRole
+                )
+                for i in range(counting.count())
+            }
+            self.assertEqual(
+                set(item_tips), {"treated_area", "effective_area", "net_bau"}
+            )
+            self.assertTrue(all(item_tips.values()))
+            self.assertEqual(counting.toolTip(), item_tips["treated_area"])
+            counting.setCurrentIndex(counting.findData("net_bau"))
+            self.assertEqual(counting.toolTip(), item_tips["net_bau"])
             invalid_goal.intervention_choices.set_options(
                 [(row["name"], row["id"]) for row in editor._intervention_rows],
                 ["avoid", "reduce"],
@@ -1735,6 +1749,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             invalid_goal.measure.setCurrentIndex(
                 invalid_goal.measure.findData("outcome:productivity_gain")
             )
+            self.assertIn("per treated hectare", counting.toolTip())
             invalid_goal.amount.setValue(10)
             invalid_goal.buttons.button(
                 QtWidgets.QDialogButtonBox.StandardButton.Save
@@ -1983,6 +1998,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 cover = np.where(rows < 3, 1, np.where(rows < 7, 2, 3))
                 lpd = np.where(rows % 2 == 0, 3, 4)
                 soc = np.broadcast_to(rows + 1.0, (SIZE, SIZE))
+                female_population = np.broadcast_to(SIZE - rows + 1.0, (SIZE, SIZE))
                 path = write_raster(
                     workflow.inputs / "package.tif",
                     [np.zeros((SIZE, SIZE))] * 40
@@ -1990,14 +2006,16 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     + [np.zeros((SIZE, SIZE))] * 3
                     + [cover]
                     + [np.zeros((SIZE, SIZE))] * 3
-                    + [soc],
+                    + [soc]
+                    + [np.zeros((SIZE, SIZE))] * 4
+                    + [female_population],
                     gdal.GDT_Float32,
                 )
                 package = sdg_job(path, "Public package stand-in", 2001, 2015)
                 package.id = uuid.UUID(template["scope_land_cover"]["job_id"])
                 raster = next(iter(package.results.rasters.values()))
                 raster.bands = [
-                    JobBand(name="Unused training band", metadata={}) for _ in range(49)
+                    JobBand(name="Unused training band", metadata={}) for _ in range(54)
                 ]
                 raster.bands[40] = JobBand(
                     name=ld_config.TE_LPD_BAND_NAME,
@@ -2011,11 +2029,23 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                     name="Soil organic carbon",
                     metadata={"year": 2022},
                 )
+                raster.bands[53] = JobBand(
+                    name="Population (number of people)",
+                    metadata={
+                        "source": "WorldPop (gender breakdown)",
+                        "type": "female",
+                        "year": 2023,
+                        "units": "people per hectare",
+                    },
+                )
                 job_manager.write_job_metadata_file(package)
                 job_manager.import_job(package, job_manager.get_job_file_path(package))
                 workflow.panel.refresh()
                 setup_to_import = setup_path
-                if setup_path.name == "colombia-02-silvopastoral.json":
+                if setup_path.name in (
+                    "colombia-02-silvopastoral.json",
+                    "colombia-03-budget.json",
+                ):
                     intervention_raster = write_raster(
                         workflow.inputs / "intervention-raster.tif",
                         [
@@ -2024,14 +2054,22 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                             np.broadcast_to((rows + 1.0) / SIZE, (SIZE, SIZE)),
                         ],
                     )
-                    template["interventions"][0].update(
-                        cost_raster_path=str(intervention_raster),
-                        cost_raster_band=2,
-                        cost_classes=4,
+                    template["interventions"][-1].update(
                         effectiveness_raster_path=str(intervention_raster),
                         effectiveness_raster_band=3,
                         effectiveness_classes=4,
                     )
+                    if setup_path.name == "colombia-02-silvopastoral.json":
+                        template["interventions"][0].update(
+                            cost_raster_path=str(intervention_raster),
+                            cost_raster_band=2,
+                            cost_classes=4,
+                        )
+                    else:
+                        # The 0.1-degree test cells are much larger than the
+                        # real planning grid, so give the test budget enough
+                        # room to allocate at least one whole cell.
+                        template["optimization_settings"]["budget"] = 10_000
                     setup_envelope = json.loads(setup_path.read_text())
                     setup_envelope["setup"] = template
                     setup_to_import = workflow.base_dir / "configured-input.json"
@@ -2047,6 +2085,47 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(panel._inputs()["selections"], {})
                 self.assertEqual(panel._setup()["goals"], template["goals"])
+                if setup_path.name in (
+                    "colombia-03-budget.json",
+                    "kenya-02-forest.json",
+                ):
+                    objectives = [
+                        goal
+                        for goal in template["goals"]
+                        if goal["direction"] in ("maximize", "minimize")
+                    ]
+                    self.assertEqual(len(objectives), 2)
+                    self.assertTrue(
+                        all(goal["direction"] == "maximize" for goal in objectives)
+                    )
+                    self.assertEqual(
+                        [goal["id"] for goal in objectives],
+                        (
+                            [
+                                "maximize-anr-effective-area",
+                                "maximize-women-on-treated-land",
+                            ]
+                            if setup_path.name == "colombia-03-budget.json"
+                            else [
+                                "maximize-soil-carbon",
+                                "maximize-women-on-protected-land",
+                            ]
+                        ),
+                    )
+                    if setup_path.name == "colombia-03-budget.json":
+                        self.assertEqual(objectives[0]["counting"], "effective_area")
+                    self.assertEqual(
+                        template["optimization_settings"]["objective_combination"],
+                        "weighted",
+                    )
+                    population_layer = next(
+                        layer
+                        for layer in template["value_layers"]
+                        if layer["id"] == "female-population-2023"
+                    )
+                    self.assertEqual(population_layer["band_index"], 54)
+                    self.assertEqual(population_layer["kind"], "density_per_ha")
+                    self.assertEqual(population_layer["unit"], "women")
                 restored = panel.scenario_editor.draft_values()["interventions"]
                 self.assertEqual(len(restored), len(template["interventions"]))
                 for actual, expected in zip(restored, template["interventions"]):
@@ -2118,10 +2197,22 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 else:
                     self.assertTrue(all(g["satisfied"] for g in allocation["goals"]))
                 if settings["objective"] == "max_benefit":
-                    self.assertGreater(allocation["objectives"][0]["value"], 0)
-                if setup_path.name == "colombia-03-budget.json":
+                    self.assertGreater(
+                        allocation["objectives"][0]["value"],
+                        0,
+                        allocation,
+                    )
+                if setup_path.name in (
+                    "colombia-03-budget.json",
+                    "kenya-02-forest.json",
+                ):
+                    self.assertEqual(len(allocation["objectives"]), 2)
                     self.assertTrue(
-                        any(not g["satisfied"] for g in allocation["goals"])
+                        all(
+                            objective["value"] > 0
+                            and objective["share_of_best"] is not None
+                            for objective in allocation["objectives"]
+                        )
                     )
                 if setup_path.name == "colombia-02-silvopastoral.json":
                     raster_input = report(plan)["optimization"]["intervention_rasters"][

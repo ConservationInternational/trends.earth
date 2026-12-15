@@ -17,18 +17,19 @@ Land Degradation Neutrality Planning
 .. only:: html
 
    Use the :ref:`ldn_planning_process` diagrams to see how the tools connect,
-   including how goals, value layers, and planning units work together.
+   including how targets and objectives, value layers, and planning units work
+   together.
 
 Prepare for analysis
 --------------------
 
 1. Open the **LDN Planning** tab in Trends.Earth, after **Datasets** and before
    **News**. An editable setup is created automatically. The three sections
-   are **Prepare inputs**, **Interventions and goals**, and **Run plan**. All
+   are **Prepare inputs**, **Plan design**, and **Run plan**. All
    calculations run locally.
    Sections can be collapsed independently; each run creates a separate result
-   and preserves earlier outputs. Define interventions and goals to describe
-   the plan; the optimizer allocates eligible pixels to interventions.
+   and preserves earlier outputs. Define interventions, targets and objectives
+   to describe the plan; the optimizer allocates eligible pixels to interventions.
 2. Set the area of interest with **Change region**. Prepare an SDG 15.3.1
    status dataset for that region using the :ref:`land degradation tutorial
    <tut_land_degradation>`. For a scenario using a reporting-period indicator
@@ -43,7 +44,7 @@ area in the panel. Review affected selections and update or rerun results as
 needed. Setup selections are stored in QGIS settings; the datasets themselves
 remain in the usual Trends.Earth data directory. Each plan remembers its
 area fingerprint, selected datasets, value layers, exclusions, interventions,
-goals, name, years, and optimizer settings. Switching setups restores those selections. The current region
+targets and objectives, name, years, and optimizer settings. Switching setups restores those selections. The current region
 is a global Trends.Earth setting, so switch it back manually if it differs
 from the restored scenario area. Working edits persist when switching tabs or
 reopening QGIS.
@@ -153,9 +154,9 @@ Build and run an optimized plan
    target year. Results are broken down by the selected land types. Without
    land types, you can choose a land-cover dataset for the breakdown, or
    leave it unset for no breakdown. Choose optional jurisdictions.
-   Jurisdiction polygons define regional goals and
+   Jurisdiction polygons define regional targets and objectives and
    reporting boundaries. The optimizer generates the planning units.
-2. In **Interventions and goals**, review the default Avoid, Reduce, and
+2. In **Plan design**, review the default Avoid, Reduce, and
    Reverse interventions. The tables show compact summaries, with map, pencil
    (edit), and delete icons on each row. Click the **Add intervention...** row
    at the end of the table to open an editor, or click a pencil icon (or
@@ -177,7 +178,8 @@ Build and run an optimized plan
    scenario assumptions. **Save** applies and automatically saves the row;
    **Cancel** discards its edits, including newly imported or drawn areas.
    Costs can use any consistent relative or monetary unit.
-3. Choose **Land cover for targeting** if goals or interventions should filter
+3. Choose **Land cover for targeting** if interventions, targets or objectives
+   should filter
    by land-cover class. Its class labels come from the selected dataset's
    legend. In the row editor, open **Choose areas and filters...** under
    **Applies to** and select any combination of
@@ -197,7 +199,8 @@ Build and run an optimized plan
    Use **Add areas...** to import or draw areas or retry loading administrative
    units if a download fails. **Show on map** highlights the row's eligible
    pixels and reports their area.
-4. Optionally add **Value layers** for goals that measure something other than
+4. Optionally add **Value layers** for targets and objectives that measure
+   something other than
    area, such as soil organic carbon or a biodiversity score. Click **Add value
    layer...** and choose a band of a Trends.Earth dataset (land cover is listed
    separately) or a previously imported planning input, or choose **Import new
@@ -217,24 +220,25 @@ Build and run an optimized plan
      Check **No data** for categories that should count as missing.
 
    Values are multiplied by pixel area. Pixels where a value layer used by any
-   goal has no data are not eligible for any intervention, so check the layer
+   target or objective has no data are not eligible for any intervention, so check the layer
    covers the land you want to plan. Set **Value classes** for this layer
    (default 32, range 2–1024). More classes give the optimizer finer choices,
    at the cost of a larger model. Each layer retains its requested count when
    additional layers are added. Layers with fewer distinct values can use
    fewer classes. Each value layer row shows its
    class count and has **Add to map**, edit and delete actions; a value layer
-   cannot be deleted while a goal uses it.
+   cannot be deleted while a target or objective uses it.
 5. Optionally choose **Edit exclusions...** under **Exclusions** to remove areas
    or land-cover classes, such as protected areas or urban land, from the whole
-   plan. Exclusions apply to every intervention and goal. Targets in "% of
+   plan. Exclusions apply to every intervention, target and objective. Targets in "% of
    eligible area" leave excluded land out.
-6. Use the **Add goal...** row to add at least one goal. In its editor,
+6. Use the **Add target or objective...** row to add at least one target or
+   objective. In its editor,
    enter a name, choose the interventions that count, and set its **Applies
    to** scope. Choose the **Measure**: **Area**, a value layer, or an outcome
    response configured on the selected interventions. Outcome responses
    require every selected intervention to have the same unit and reporting
-   period, and use treated-area counting. Then choose a direction:
+   period, and use the treated-area accounting method. Then choose a direction:
 
    * **At least** or **At most** makes a *target*: enter an amount and unit.
      Area units include hectares, km², % of eligible area, % of selected area,
@@ -243,23 +247,42 @@ Build and run an optimized plan
    * **Maximize** or **Minimize** makes an *objective*, which has no amount.
      Set its **Weight** if several objectives are combined as a weighted sum.
 
-   Goals can count treated area or effectiveness-weighted area. **Net
-   improvement vs BAU** counts Reverse by effectiveness and Avoid/Reduce by
-   effectiveness multiplied by the supplied per-pixel BAU loss-risk
-   probability. Provide a bounded risk raster for Avoid/Reduce goals using
-   this method. Its results are area-equivalent scenario estimates; interpret
-   them with the selected baseline, denominator, risk assumptions, and land
-   type scope. Goals are numbered; use the up and down arrows to change their
-   order, which matters when objectives are combined in goal order. The
+   The **Accounting method** sets how much each allocated hectare counts
+   (hover over each option for a short explanation):
+
+   * **Treated area** counts every allocated hectare in full. Use it for
+     commitments stated as area under management, such as "restore 10,000 ha".
+   * **Effective area** multiplies each hectare by the intervention's
+     effectiveness (and any effectiveness raster), so 100 ha at 60%
+     effectiveness counts as 60 ha. Use it when only successful treatment
+     should count toward a target.
+   * **Net improvement vs BAU** counts only the gain over business as usual.
+     Reverse on degraded land counts as effective area, because that land
+     stays degraded without action. Avoid and Reduce count effective area
+     multiplied by the per-pixel BAU loss-risk probability, because land that
+     would not have degraded anyway gains nothing from protection. A pixel
+     with a 20% loss risk treated at 100% effectiveness counts as 0.2 ha per
+     hectare. Provide a bounded (0–1) loss-risk raster when Avoid or Reduce
+     targets and objectives use this method.
+
+   The three methods give the same result when effectiveness is 100% and, for
+   net improvement, only Reverse is counted. Net-improvement results are
+   area-equivalent scenario estimates; interpret them with the selected
+   baseline, denominator, risk assumptions, and land type scope. Outcome
+   responses are already given per treated hectare, so they always use
+   **Treated area**. Rows in the targets and objectives table are numbered; use the
+   up and down arrows to change their order, which matters when objectives are
+   combined in listed order. The
    hectares-per-unit conversion is displayed only for custom units and must
    be positive. Delete rows with their delete icon; an intervention cannot be
-   deleted while any goal uses it, so first edit or delete those goals.
+   deleted while any target or objective uses it, so first edit or delete
+   those rows.
 7. In **Run settings**, choose the **Objective**:
 
    * **Meet all targets at lowest cost**: every target is met at minimum cost;
      objectives then choose among the cheapest plans.
    * **Most benefit**: every target is met and the objectives are optimized
-     first, then cost. It needs at least one objective goal. The **Budget** is
+     first, then cost. It needs at least one objective. The **Budget** is
      optional; without one, an at-most target should limit how much land is
      treated. A hint below the objective warns if neither limits the plan.
    * **Best progress toward targets within a budget**: requires a positive
@@ -271,16 +294,20 @@ Build and run an optimized plan
    good plans, so money is never spent without adding benefit. Choose the
    lowest-cost objective for the cheapest plan; the report shows unspent budget.
 
-   With two or more objective goals, **Combine objectives** appears. **Weighted
+   With two or more objectives, **Combine objectives** appears. **Weighted
    sum** scales each objective by its best achievable value and applies the
-   goal weights. **In goal order** optimizes objectives in goal-table order,
+   objective weights. **In listed order** optimizes objectives in the order of
+   the targets and objectives table,
    keeping each within the **Objective tolerance** (default 0.1%) of its best.
+   The report lists each objective's achieved value, its best value, and
+   **Share of best**. In listed-order runs, a later objective's best is
+   conditional on the earlier objectives remaining within tolerance.
    Set value-layer resolution in each layer's **Value classes** control;
    pixels within a class are still chosen using their own values. The
    advanced **Risk classes** setting (default 32) affects only the loss-risk
    raster; each intervention's optional cost raster has its own **Cost
    classes**. The automatic planning-unit target is about 500,000 cells. Grid
-   units are split at goal and jurisdiction boundaries and where ARR, land
+   units are split at target, objective and jurisdiction boundaries and where ARR, land
    type, value class, or risk class changes. This preserves useful local
    choices without creating a solver variable for every raster pixel.
 
@@ -302,9 +329,9 @@ Build and run an optimized plan
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
    the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include
-   an assumed scenario land-cover band. Outcome goals and the report identify
-   units, periods, denominators, achieved amounts, and areas shared across
-   goals.
+   an assumed scenario land-cover band. Outcome targets and objectives,
+   and the report, identify units, periods, denominators, achieved amounts,
+   and areas shared between them.
    **Completed runs** lists immutable results; use **Open map** and
    **Open report** to inspect them. **Copy completed run to new setup...** makes a
    new editable setup from the completed run. Setup edits persist in QGIS
@@ -325,9 +352,9 @@ carbon as possible:
    with values as **Amount per hectare** and unit **t C**.
 3. Edit an intervention (for example Avoid or Reduce) so it applies to the
    forest land-cover class.
-4. Add a goal **Treat at most 30%**: **Area**, **At most**, 30 **% of eligible
+4. Add a target **Treat at most 30%**: **Area**, **At most**, 30 **% of eligible
    area**, applying to forest.
-5. Add a goal **Maximize SOC**: **Value: Soil organic carbon**, **Maximize**,
+5. Add an objective **Maximize SOC**: **Value: Soil organic carbon**, **Maximize**,
    applying to forest.
 6. Optionally exclude protected areas under **Exclusions**.
 7. Choose **Most benefit** and run the plan.

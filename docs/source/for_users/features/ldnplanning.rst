@@ -12,11 +12,12 @@ hierarchy of **Avoid**, **Reduce**, and **Reverse**: protect land from
 degradation, reduce ongoing degradation, and reverse degradation on degraded land.
 
 The experimental LDN Planning tools in Trends.Earth combine SDG 15.3.1 data,
-planner-defined interventions and goals, and an open-source optimizer to
-identify candidate allocations. The **LDN Planning** tab, after **Datasets**
-and before **News**, groups work into **Prepare inputs**, **Interventions and
-goals**, and **Run plan**. Goals replace spatial targets, and the optimizer
-replaces manual pixel selection. Goals can measure treated area or the total of
+planner-defined interventions, targets and objectives, and an open-source
+optimizer to identify candidate allocations. The **LDN Planning** tab, after
+**Datasets** and before **News**, groups work into **Prepare inputs**,
+**Plan design**, and **Run plan**. Targets and objectives replace
+hand-drawn target areas, and the optimizer replaces manual pixel
+selection. Targets and objectives can measure treated area or the total of
 a **value layer**, such as soil organic carbon, so a plan can, for example,
 treat the 30% of forest that holds the most carbon. A completed plan includes an allocation
 map, optimization diagnostics, and a BAU comparison. **Completed runs** opens
@@ -80,10 +81,11 @@ Other inputs depend on the analysis:
   each category. For land cover, class names, colors and codes come from the
   selected band's stored legend.
 * Interventions specify eligible ARR classes, effectiveness, and relative
-  cost. Goals specify what is measured (area or a value layer), the direction
-  (at least, at most, maximize, minimize), an amount for targets, and how
-  outcomes are counted. Plan-level **exclusions** remove areas or land-cover
-  classes, such as protected areas, from every intervention and goal.
+  cost. Targets and objectives specify what is measured (area or a value
+  layer), the direction (at least, at most, maximize, minimize), an amount for
+  targets, and the accounting method. Plan-level **exclusions** remove areas or
+  land-cover classes, such as protected areas, from every intervention, target
+  and objective.
   All three use **Applies to** to combine selected areas, land types, and classes
   from an optional targeting land-cover layer. Selected areas are unioned;
   land filters intersect them. Areas can be drawn, imported from a polygon
@@ -96,7 +98,8 @@ Other inputs depend on the analysis:
   areas still respect any ARR, land-type, and land-cover filters.
   Search fields help find areas, land types,
   and land-cover classes. Saved areas can be renamed; an area cannot be
-  removed while a goal, intervention, or exclusion still references it.
+  removed while a target, objective, intervention, or exclusion still
+  references it.
 * The business-as-usual (BAU) rate uses the SDG band used to create ARR.
   The baseline indicator defines the neutrality reference. A separate baseline
   is needed for a status band or a later-period indicator. Jurisdiction
@@ -109,14 +112,16 @@ Methods and interpretation
 classified as degraded. It is an independent analysis.
 
 A **value layer** gives every pixel a value per hectare. The optimizer
-multiplies values by pixel area, so goal totals are in the layer's unit (for
+multiplies values by pixel area, so target and objective totals are in the
+layer's unit (for
 example t C). Continuous rasters are aligned to the ARR grid by averaging;
 categorical rasters use the most common category, and polygon fields are
 rasterized. For categories, each class receives a value per hectare in a
 table, and classes can be marked as no data. Pixels where a value layer used by
-any goal has no data are **ineligible** for every intervention, so a goal is
-never met or maximized on land whose value is unknown. Value layers that no
-goal uses do not affect the plan. The run report gives the area removed by
+any target or objective has no data are **ineligible** for every intervention,
+so a target is never met, and an objective never maximized, on land whose value
+is unknown. Value layers that no target or objective uses do not affect the
+plan. The run report gives the area removed by
 exclusions and by missing values.
 
 Choose **Add value layer...** to select a band of a Trends.Earth dataset or a
@@ -124,21 +129,23 @@ previously imported planning input, or to import a new raster or polygon
 dataset into managed Trends.Earth storage. The picker lists datasets whose
 raster or vector bounding footprints cover at least 99% of the current area.
 This does not guarantee valid values throughout the area. Value layers are
-stored in the setup; a value layer cannot be deleted while a goal uses it.
+stored in the setup; a value layer cannot be deleted while a target or
+objective uses it.
 
 ARR classification and saved land-types dropdowns include only datasets whose
 footprints cover at least 99% of the current setup area. This excludes
 classifications with less than 99% setup-area coverage.
 
 Planning units are derived automatically from the raster grid, targeting about
-500,000 cells overall. Grid blocks are split at goal-region and jurisdiction
+500,000 cells overall. Grid blocks are split at target, objective and jurisdiction
 boundaries and wherever ARR class, land type, value class, or risk class
 differs. Set **Value classes** in each value-layer editor (default 32 per
 layer). These are quantile classes; each layer keeps its own count even when
 other layers are added. Fewer classes may be populated when values repeat.
 The model uses original value totals, and pixels within a class are chosen
-using their own values. Administrative level-1 boundaries can define goals or
-reporting regions, but are never used as single, coarse planning units.
+using their own values. Administrative level-1 boundaries can define regions
+for targets, objectives or reporting, but are never used as single, coarse
+planning units.
 
 The advanced **Maximum planning strata** setting (default 2,000,000) stops the
 run if the actual number of strata is too large. Reduce class counts, use a
@@ -148,9 +155,9 @@ before stratum summaries and model construction, not before all raster
 processing, so it is not a memory guarantee. **Risk classes** (default 32)
 controls the bounded loss-risk raster separately from value layers.
 
-A goal with **At least** or **At most** is a *target* with an amount, in ha,
+A row with **At least** or **At most** is a *target* with an amount, in ha,
 km², % of eligible area, % of selected area, or a custom unit for area, and in
-the layer's unit or % of eligible value for a value layer. A goal with
+the layer's unit or % of eligible value for a value layer. A row with
 **Maximize** or **Minimize** is an *objective* without an amount; without a
 value layer it maximizes or minimizes treated area. The run objective decides
 how targets and objectives are traded:
@@ -158,7 +165,7 @@ how targets and objectives are traded:
 * **Meet all targets at lowest cost** (default) meets every target at minimum
   cost; objectives then choose among the cheapest plans.
 * **Most benefit** meets every target and optimizes the objectives first, then
-  minimizes cost. It needs at least one objective goal. A budget is optional;
+  minimizes cost. It needs at least one objective. A budget is optional;
   without one, an at-most target (for example "at most 30% of forest") limits
   how much land is treated.
 * **Best progress toward targets within a budget** minimizes the weighted
@@ -174,11 +181,11 @@ budget would remain unused and a request such as "maximize soil carbon within
 this budget" would be ignored. Choose **Meet all targets at lowest cost** for the
 cheapest plan. The report shows any unspent budget.
 
-With two or more objective goals, **Combine objectives** offers two choices.
-**Weighted sum** scales each objective by its best achievable value, so goals
-in different units are comparable, and uses the goal weights as relative
-importance. **In goal order** optimizes objectives in the order of the goal
-table, keeping each within the **Objective tolerance** (default 0.1%) of its
+With two or more objectives, **Combine objectives** offers two choices.
+**Weighted sum** scales each objective by its best achievable value, so
+objectives in different units are comparable, and uses the objective weights as
+relative importance. **In listed order** optimizes objectives in the order of
+the targets and objectives table, keeping each within the **Objective tolerance** (default 0.1%) of its
 best before the next is considered.
 
 The default cost is relative cost per km². Each intervention can also have its
@@ -196,7 +203,7 @@ no raster of its own.
 .. _ldn_planning_compactness:
 
 The **Prefer compact intervention areas** checkbox is selected by default.
-Compactness favors fewer, larger patches while preserving goals and hard
+Compactness favors fewer, larger patches while preserving targets and hard
 constraints. Uncheck it for a quicker run when patch shape is not a priority.
 
 The collapsed **Advanced compactness settings** group lets you adjust the
@@ -207,7 +214,7 @@ trade-off:
   to give up less cost or benefit, or **More compact** to favor larger patches.
 * **Maximum cost or benefit given up** (default 10%, range 0–50%) is an upper
   limit on how much worse that result may be than the best non-compact plan.
-  The actual change can be smaller. Goals and budgets remain in force.
+  The actual change can be smaller. Targets and budgets remain in force.
 * **Allow patches to combine different interventions** is off by default.
   Turn it on when adjacent areas assigned different interventions should count
   together as one patch.
@@ -222,7 +229,7 @@ changes in boundary and patch statistics.
 For very large plans (more than about 3,000,000 candidate combinations of
 planning area and intervention), or when the time limit runs out first, the
 exact compactness solve is skipped. A faster approximate method then groups
-the intervention areas, which may leave them more scattered. Goals, budgets
+the intervention areas, which may leave them more scattered. Targets, budgets
 and limits are still met. When this happens, the plan's result summary shows
 **Exact compactness solve skipped**, and the report gives the reason under
 **Warning** and **Exact compactness solve**. To get an exact solve, plan a
@@ -263,7 +270,8 @@ computer without ``highspy``. To install it, close QGIS and then:
 Restart QGIS. If the installation succeeded, **HiGHS via highspy (parallel)**
 appears in the **Solver** list.
 
-Goals can measure treated area, effectiveness-weighted area, or net results
+Targets and objectives can measure treated area, effectiveness-weighted area,
+or net results
 against BAU when the required outcome assumptions are available. Each plan
 creates an allocation map and evaluates it against the BAU projection in the
 same run. Projected effects are estimates based on the input data and
@@ -285,7 +293,7 @@ Choose a setup at the top of the panel before preparing inputs. Its name field
 is directly below the selector; use **Save name** or press Enter to save a
 name change. Other edits save automatically. The adjacent settings button opens
 actions to create a blank setup or save/load setup files.
-Each named setup stores ARR, land types, value layers, exclusions, goals, interventions,
+Each named setup stores ARR, land types, value layers, exclusions, targets and objectives, interventions,
 baseline, reporting settings, years, regions, and optimizer settings. Use
 the settings button's **New blank setup** action to start another setup with
 the current inputs.

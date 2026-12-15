@@ -3,7 +3,7 @@
 Planning inputs are imported once through the normal Trends.Earth dataset
 workflow, keeping their raw values and provenance. A value layer describes how
 one band or numeric field of a dataset gives a value per hectare (for example
-t C/ha or a unitless score) that plan goals can measure, constrain or maximize.
+t C/ha or a unitless score) that plan targets and objectives can measure.
 Value layers are stored with the plan, so users never retype dataset properties
 or handwrite field names and category JSON.
 """
@@ -798,7 +798,8 @@ class DlgValueLayer(QtWidgets.QDialog):
         self.stats_label = QtWidgets.QLabel(
             self.tr(
                 "Raw values are used as they are. Pixels with no data are "
-                "ineligible wherever a goal uses this layer. Finer data are "
+                "ineligible wherever a target or objective uses this layer. Finer "
+                "data are "
                 "averaged onto the planning grid."
             )
         )
@@ -844,8 +845,8 @@ class DlgValueLayer(QtWidgets.QDialog):
         self.category_note = QtWidgets.QLabel(
             self.tr(
                 "Categories marked 'No data', and codes not listed, have no "
-                "value: those pixels are ineligible wherever a goal uses this "
-                "layer. To keep interventions out of a category everywhere, "
+                "value: those pixels are ineligible wherever a target or "
+                "objective uses this layer. To keep interventions out of a category everywhere, "
                 "use the plan's exclusions instead."
             )
         )
@@ -956,7 +957,8 @@ class DlgValueLayer(QtWidgets.QDialog):
             self.category_note.setText(
                 self.tr(
                     "Note: %s. Codes not listed here have no value; those "
-                    "pixels are ineligible wherever a goal uses this layer."
+                    "pixels are ineligible wherever a target or objective uses "
+                    "this layer."
                 )
                 % "; ".join(notes)
             )

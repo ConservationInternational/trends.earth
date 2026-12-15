@@ -159,3 +159,97 @@ Population
 
 .. _UNCCD: https://www.unccd.int
 .. _WorldPop: https://www.worldpop.org
+
+Restoration
+--------------------------------
+
++-------------------------------------------------+-----------+---------+-------------------+--------------------+
+| Sensor/Dataset                                  | Temporal  | Spatial | Extent            | License            |
++=================================================+===========+=========+===================+====================+
+| `WePlan-Forests`_                               | 2020      | 1 km    | Tropics (25N-25S) | Not published      |
++-------------------------------------------------+-----------+---------+-------------------+--------------------+
+| `Areas of Global Significance for Restoration`_ | 1992-2015 | 10 km   | Global            | `CC BY-NC-SA 4.0`_ |
++-------------------------------------------------+-----------+---------+-------------------+--------------------+
+| `World Terrestrial Ecosystems`_                 | 2015      | 250 m   | Global            | `CC BY 4.0`_       |
++-------------------------------------------------+-----------+---------+-------------------+--------------------+
+
+.. note::
+    The restoration datasets are hosted by the `UN Biodiversity Lab`_ (UNBL)
+    and are downloaded through its `STAC catalog`_. They are listed under the
+    **Restoration** category of the **Download raw data** tool.
+
+    - **WePlan-Forests** (v2, 2020): WePlan - Forests is a decision support
+      platform for tropical and subtropical forest ecosystem restoration
+      planning that aims to maximise the climate change mitigation,
+      biodiversity conservation and poverty alleviation benefits arising from
+      forest restoration. The project provides quantitative, spatial,
+      evidence-based planning support to developing countries that are party
+      to the Convention on Biological Diversity in order to facilitate the
+      realisation of forest restoration pledges and targets. The platform
+      consists of a user-friendly web-based interface that automates the
+      technical and computing requirements of complex spatial analyses and
+      allows users without spatial modelling and optimisation expertise to
+      explore a broad range of results and scenarios. This project is
+      developed by the Institute for Capacity Exchange in Environmental
+      Decisions (formerly International Institute for Sustainability
+      Australia) and International Institute for Sustainability Rio, in
+      partnership with the Convention on Biological Diversity Secretariat.
+      This work is generously supported by the Korea Forest Service of the
+      Republic of Korea as part of the Forest Ecosystem Restoration
+      Initiative, with additional financial assistance from the European
+      Union. Licence: not published by WePlan-Forests (ICEED and IIS-Rio).
+
+    - **Areas of Global Significance for Restoration** (v1, 2020): This map
+      shows the preliminary results of a global prioritization analysis for
+      the restoration of habitats for terrestrial species and carbon
+      sequestering. Species data used in the analysis consisted in fine-scale
+      distributions maps of more than 180,000 terrestrial vertebrate and plant
+      species globally. These data were then refined by removing unsuitable
+      areas using information on species' habitat preferences and species'
+      known altitudinal limits or, where unknown, by removing
+      anthropogenically modified land. Given existing biases in taxonomic
+      coverage for plant species, we calculated for the analysis in total 10
+      representative sets of species, containing approximately 10% of species
+      of each taxonomic group. For carbon we used the combined amount of
+      above-ground and below-ground biomass carbon density and vulnerable soil
+      organic carbon density. The carbon-related benefit was measured by the
+      amount of carbon dioxide sequestered following restoration up to a
+      reference ecosystem structure in each geographical zone, considering
+      above and below-ground biomass and soil carbon. This information was
+      used to build the objective function of an optimization algorithm,
+      selecting the top-priority currently anthropic areas in a hierarchical
+      manner by setting targets ranging from 5% to 100% of the overall
+      anthropic area, using the land-cover maps of the European Space Agency
+      “Climate Change Initiative” (ESA CCI) land use and cover map for 2015.
+      Restoration in each 5 sq km landspace is aimed at restoring the original
+      distribution of natural land cover as computed from the map of 1992, the
+      earliest in the ESA CCI series. Mammal, amphibian and bird distribution
+      data were obtained from the International Union for Conservation of
+      Nature and Birdlife International (IUCN 2019). Plant range maps came
+      from a variety of sources, including the BIEN (Botanical Information and
+      Ecology Network) plant database, IUCN and Botanic Garden Conservation
+      International (BGCI). A representative subset of the data was obtained
+      relative to the taxonomic representativeness in a region (according to
+      Kier et al. 2005). This was needed in order to reduce the spatial bias
+      of plant species globally. For carbon we used the combined amount of
+      above-ground and below-ground biomass carbon density and vulnerable soil
+      organic carbon density.
+
+    - **World Terrestrial Ecosystems** (v1, 2015): The new map of terrestrial
+      World Ecosystems was derived from the objective development and
+      integration of 1) global temperature domains, 2) global moisture
+      domains, 3) global landforms, and 4) 2015 global vegetation and land
+      use. A total of 431 World Ecosystems were identified, and of these a
+      total of 278 units were natural or semi-natural vegetation/environment
+      combinations, including different kinds of forestlands, shrublands,
+      grasslands, bare areas, and ice/snow regions.
+
+.. _UN Biodiversity Lab: https://unbiodiversitylab.org
+.. _STAC catalog: https://stac.unbiodiversitylab.org
+.. _WePlan-Forests:
+   https://stac.unbiodiversitylab.org/collections/iceed-weplan-forests
+.. _Areas of Global Significance for Restoration:
+   https://stac.unbiodiversitylab.org/collections/naturemap-areas-global-significance-for-restoration
+.. _World Terrestrial Ecosystems:
+   https://stac.unbiodiversitylab.org/collections/usgs-world-terrestrial-ecosystems
+.. _CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/

@@ -3,9 +3,26 @@ Changelog
 
 This page lists the version history of |trends.earth|.
 
-`2.3.6 (October 6, 2026) <https://github.com/ConservationInternational/trends.earth/releases/tag/v2.3.6>`_
+`2.3.10 (November 30, 2026) <https://github.com/ConservationInternational/trends.earth/releases/tag/v2.3.10>`_
 -----------------------------------------------------------------------------------------------------------------------------
 
+  - Fixed report subprocess plugin discovery and saved startup errors to report process logs
+  - Mask report maps using each job's saved area of interest rather than attempting to march job to an admin boundary
+  - Ensured soil organic carbon analysis always uses an initial year before the final year
+  - Prevent CCD report datasets from showing the export button (so .tar.gz doesn't ger wrapped in .zip)
+  - Improved population-density handling for drought vulnerability analyses
+
+`2.3.8 (October 16, 2026) <https://github.com/ConservationInternational/trends.earth/releases/tag/v2.3.8>`_
+-----------------------------------------------------------------------------------------------------------------------------
+
+  - Added support for using custom total or sex-disaggregated population data in drought and land degradation population-exposure analyses
+  - Standardized population data handling as densities and improved preservation of population totals and precision during resampling
+  - Other misc fixes
+
+`2.3.6 (October 9, 2026) <https://github.com/ConservationInternational/trends.earth/releases/tag/v2.3.6>`_
+-----------------------------------------------------------------------------------------------------------------------------
+
+  - Ensure results VRTs do not reference tiffs written to temp folder
   - Fixed drought vulnerability calculations to preserve population values as floating-point numbers
   - Improved compatibility with QGIS 4 and Qt 6
   - Requires QGIS 3.44 or newer, changed supported Python version to 3.12 or newer

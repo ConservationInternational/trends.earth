@@ -246,6 +246,45 @@
          </widget>
         </item>
         <item>
+         <widget class="QGroupBox" name="aoi_box">
+          <property name="styleSheet">
+           <string notr="true">QGroupBox { font-weight: bold; }</string>
+          </property>
+          <property name="title">
+           <string>Area of Interest</string>
+          </property>
+          <layout class="QVBoxLayout" name="aoi_layout">
+           <item>
+            <layout class="QHBoxLayout" name="horizontalLayout">
+             <item>
+              <widget class="QLabel" name="region_la">
+               <property name="sizePolicy">
+                <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
+                 <horstretch>0</horstretch>
+                 <verstretch>0</verstretch>
+                </sizepolicy>
+               </property>
+               <property name="text">
+                <string>region name</string>
+               </property>
+               <property name="wordWrap">
+                <bool>true</bool>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="region_button">
+               <property name="text">
+                <string>Change region</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
          <widget class="QGroupBox" name="child_project_box">
           <property name="styleSheet">
            <string notr="true">QGroupBox { font-weight: bold; }</string>
@@ -630,12 +669,12 @@
          </spacer>
         </item>
         <item>
-         <widget class="QGroupBox" name="land_degradation_box">
-          <property name="styleSheet">
-           <string notr="true">QGroupBox { font-weight: bold; }</string>
-          </property>
+         <widget class="QgsCollapsibleGroupBox" name="land_degradation_box">
           <property name="title">
            <string>SDG 15.3.1. Land degradation</string>
+          </property>
+          <property name="collapsed">
+           <bool>true</bool>
           </property>
           <layout class="QVBoxLayout" name="land_degradation_box_layout">
            <item>
@@ -982,33 +1021,6 @@
            <enum>Qt::Horizontal</enum>
           </property>
          </widget>
-        </item>
-        <item>
-         <layout class="QHBoxLayout" name="horizontalLayout">
-          <item>
-           <widget class="QLabel" name="region_la">
-            <property name="sizePolicy">
-             <sizepolicy hsizetype="Preferred" vsizetype="Fixed">
-              <horstretch>0</horstretch>
-              <verstretch>0</verstretch>
-             </sizepolicy>
-            </property>
-            <property name="text">
-             <string>region name</string>
-            </property>
-            <property name="wordWrap">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="region_button">
-            <property name="text">
-             <string>Change region</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
         </item>
         <item>
          <widget class="QLabel" name="execution_name_label">

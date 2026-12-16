@@ -472,9 +472,7 @@ class DlgEcosystemRestorationProgress(
         reporting_scope = self._reporting_scope()
         self.child_project_box.setVisible(reporting_scope == REPORTING_SCOPE_PROJECT)
         self.country_box.setVisible(reporting_scope == REPORTING_SCOPE_COUNTRY)
-        is_custom_aoi = reporting_scope == REPORTING_SCOPE_CUSTOM_AOI
-        self.region_la.setVisible(is_custom_aoi)
-        self.region_button.setVisible(is_custom_aoi)
+        self.aoi_box.setVisible(reporting_scope == REPORTING_SCOPE_CUSTOM_AOI)
 
     def _setup_land_degradation_layers(self):
         """Get the land degradation, land cover and population layers list."""

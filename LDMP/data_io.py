@@ -39,7 +39,13 @@ from te_algorithms.gdal.population import (
 from te_schemas.jobs import JobStatus
 from te_schemas.productivity import ProductivityMode
 from te_schemas.results import Band as JobBand
-from te_schemas.results import RasterResults, RasterType, ResultType, VectorResults
+from te_schemas.results import (
+    FileResults,
+    RasterResults,
+    RasterType,
+    ResultType,
+    VectorResults,
+)
 
 from . import (
     GetTempFilename,
@@ -2922,6 +2928,11 @@ def _connect_usable_data_cache_invalidation():
 _connect_usable_data_cache_invalidation()
 
 
+# Vector files of file results listed to add to the map, not the other files
+# of a Shapefile
+VECTOR_FILE_SUFFIXES = (".geojson", ".gpkg", ".kml", ".kmz", ".shp")
+
+
 class DlgDataIOAddLayersToMap(QtWidgets.QDialog, Ui_DlgDataIOAddLayersToMap):
     layers_view: QtWidgets.QListView
     layers_model: QtCore.QStringListModel
@@ -2945,12 +2956,19 @@ class DlgDataIOAddLayersToMap(QtWidgets.QDialog, Ui_DlgDataIOAddLayersToMap):
 
     def ok_clicked(self):
         band_numbers = []
+        vector_paths = []
 
         for i in self.layers_view.selectionModel().selectedRows():
-            band_numbers.append(i.row() + 1)  # band numbers start at 1
+            if i.row() < len(self.layer_list):
+                band_numbers.append(i.row() + 1)  # band numbers start at 1
+            else:
+                vector_paths.append(self.vector_paths[i.row() - len(self.layer_list)])
 
-        if len(band_numbers) > 0:
-            job_manager.display_selected_job_results(self.job, band_numbers)
+        if band_numbers or vector_paths:
+            if band_numbers:
+                job_manager.display_selected_job_results(self.job, band_numbers)
+            for path in vector_paths:
+                layers.add_vector_layer(str(path), f"{path.parent.name} {path.stem}")
             self.close()
 
             # QtWidgets.QMessageBox.critical(
@@ -2972,6 +2990,19 @@ class DlgDataIOAddLayersToMap(QtWidgets.QDialog, Ui_DlgDataIOAddLayersToMap):
         band_strings = [
             f"Band {n}: {layers.get_band_title(JobBand.Schema().dump(band))}"
             for n, band in enumerate(self.layer_list, start=1)
+        ]
+        # Add vector files of the file results to the layer selector
+        self.vector_paths = [
+            Path(uri.uri)
+            for result in self.job.get_results_by_type(FileResults)
+            for uri in result.other_uris
+            if uri
+            and uri.uri
+            and Path(uri.uri).suffix.lower() in VECTOR_FILE_SUFFIXES
+            and Path(uri.uri).is_file()
+        ]
+        band_strings += [
+            f"Vector: {path.parent.name}/{path.name}" for path in self.vector_paths
         ]
         self.layers_model.setStringList(band_strings)
         self.layers_view.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)

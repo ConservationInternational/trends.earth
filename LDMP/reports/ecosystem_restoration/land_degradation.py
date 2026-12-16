@@ -400,16 +400,19 @@ def calculate_land_degradation(
     if total_area > 0 and output_layers:
         outputs_dir = output_dir / SDG_OUTPUTS_DIR_NAME
         outputs_dir.mkdir(parents=True, exist_ok=True)
-        tif_path = crop_layers(
-            output_layers, mask, outputs_dir / SDG_OUTPUTS_FILE_NAME
-        )
+        tif_path = crop_layers(output_layers, mask, outputs_dir / SDG_OUTPUTS_FILE_NAME)
         values, row_areas = _read_bands(tif_path)
         bands = dict(zip(output_layers, values))
 
     land_degradation = None
     if layers:
         land_degradation = _land_degradation_results(
-            layers, population_layers or {}, bands, row_areas, total_area, reporting_year
+            layers,
+            population_layers or {},
+            bands,
+            row_areas,
+            total_area,
+            reporting_year,
         )
     land_cover = None
     if land_cover_layers:

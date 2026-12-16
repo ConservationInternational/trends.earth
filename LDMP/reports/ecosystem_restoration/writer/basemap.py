@@ -28,9 +28,7 @@ def imagery_note(years: list[int]) -> str:
             f"{', '.join(str(year) for year in available)})."
         )
     if missing:
-        notes.append(
-            f"No imagery for {', '.join(str(year) for year in missing)}."
-        )
+        notes.append(f"No imagery for {', '.join(str(year) for year in missing)}.")
     return " ".join(notes)
 
 

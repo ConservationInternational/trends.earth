@@ -13,6 +13,7 @@ from ..models import slugify
 from .land_degradation import INTEGRATED_CLASSES, LAND_DEGRADATION_LAYERS, NO_DATA_CLASS
 from .model import IndicatorDataModel, RestorationDataModel, SpatialSupportedOvertime
 from .spatial import EXAMPLE_GEF_CP_ID, GEF_CP_ID_REGEX
+from .writer.basemap import imagery_note
 from .writer.chart import (
     write_current_progress_indicator_chart,
     write_land_cover_change_chart,
@@ -22,7 +23,6 @@ from .writer.chart import (
     write_sdg_population_chart,
     write_sdg_share_chart,
 )
-from .writer.basemap import imagery_note
 from .writer.map import sites_extent
 from .writer.pdf import write_pdf
 

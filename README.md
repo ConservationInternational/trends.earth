@@ -37,6 +37,7 @@ University with additional funding from the Global Environment Facility (GEF).
 See the [user guide](http://trends.earth) for information on how to use
 the plugin.
 
+
 ## Installation of stable version of plugin
 
 The plugin requires Python 3.12 or newer, including the Python runtime bundled

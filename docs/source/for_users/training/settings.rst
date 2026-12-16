@@ -81,6 +81,8 @@ Country/Region
 Select a country from the **First level** drop-down list. Sub-national analysis is possible using the
 **Second level** selections to identify a province or city for your region of interest.
 
+Country and province boundaries come from geoBoundaries.
+
 .. note::
     The `geoBoundaries Administrative Boundaries`_ provided in Trends.Earth 
     are under the CC BY 4.0 license. The boundaries and names used, and the 

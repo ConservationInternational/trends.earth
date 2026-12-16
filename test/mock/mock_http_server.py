@@ -6,13 +6,18 @@ from flask import request
 from .trends_api_server_app import app
 
 
+def run_mock_api_server(port):
+    """Construct the server in the child, without pickling Flask or a Thread."""
+    MockApiServer(port=port).run()
+
+
 class MockApiServer:
     """Mock a live API server with health check support"""
 
     def __init__(self, port=5000):
         self.port = port
         self.app = app
-        self.url = "http://localhost:%s" % self.port
+        self.url = f"http://localhost:{self.port}"
 
         try:
             self.app.add_url_rule("/shutdown", view_func=self._shutdown_server)
@@ -38,7 +43,7 @@ class MockApiServer:
         return "Shutting down"
 
     def shutdown_server(self):
-        requests.get("http://localhost:%s/shutdown" % self.port)
+        requests.get(f"http://localhost:{self.port}/shutdown")
 
     def wait_until_ready(self, timeout=10):
         """Wait for the server to be ready to accept connections

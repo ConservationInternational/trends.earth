@@ -16,12 +16,13 @@ import json
 from qgis.core import QgsNetworkAccessManager
 from qgis.PyQt import QtCore, QtNetwork, QtWidgets
 
-from . import stac_conf
-from .constants import UNBL_API_URL
+from . import api, stac_conf
+from .constants import get_api_url
 from .jobs.manager import job_manager
 from .logger import log
 
 GEOTIFF_TYPE = "image/tiff; application=geotiff"
+UNBL_API_URL = "/api/v1/data/unbl"
 
 try:
     _NO_ERROR = QtNetwork.QNetworkReply.NetworkError.NoError  # PyQt6
@@ -43,7 +44,7 @@ def _stac_dataset_item(category, collection_id, stac):
         "Source": collection_id,
         "Citation": stac.get("Citation", ""),
         "stac_collection": collection_id,
-        "stac_items_url": f"{UNBL_API_URL.rstrip('/')}/collections/{collection_id}/items",
+        "stac_items_url": f"{get_api_url()}{UNBL_API_URL}/collections/{collection_id}/items",
         "stac_style": stac["style"],
         "stac_asset_styles": stac.get("asset_styles", {}),
     }
@@ -144,6 +145,9 @@ class DlgDownloadStacMixin:
         self._show_layers_loading(self.tr("Loading layers..."))
 
         request = QtNetwork.QNetworkRequest(QtCore.QUrl(dataset["stac_items_url"]))
+        token = api.get_default_api_client().login()
+        if token:
+            request.setRawHeader(b"Authorization", f"Bearer {token}".encode())
         reply = QgsNetworkAccessManager.instance().get(request)
         self._stac_reply = reply
         reply.finished.connect(lambda: self._stac_items_loaded(reply, dataset))

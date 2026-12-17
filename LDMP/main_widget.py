@@ -47,6 +47,7 @@ DockWidgetTrendsEarthUi, _ = uic.loadUiType(
 
 
 ICON_PATH = os.path.join(os.path.dirname(__file__), "icons")
+INVALID_MODEL_INDEX = QtCore.QModelIndex()
 
 
 class NetworkImageTextBrowser(QtWidgets.QTextBrowser):
@@ -191,6 +192,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
     lineEdit_search: QtWidgets.QLineEdit
     import_dataset_pb: QtWidgets.QPushButton
     create_layer_pb: QtWidgets.QPushButton
+    manage_webmap_shares_pb: QtWidgets.QPushButton
     pushButton_load: QtWidgets.QPushButton
     pushButton_download: QtWidgets.QPushButton
     pushButton_refresh: QtWidgets.QPushButton
@@ -544,7 +546,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
                 script_names = sorted(
                     {m["script_name"] for m in metadata if m["script_name"]}
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # Fall back to empty if cache unavailable
                 statuses = []
                 script_names = []
@@ -981,6 +983,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
 
         self.pushButton_load.setIcon(QtGui.QIcon(os.path.join(ICON_PATH, "globe.svg")))
         self.pushButton_load.clicked.connect(self.load_base_map)
+        self.manage_webmap_shares_pb.clicked.connect(self.run_webmap_shares)
         self.pushButton_refresh.clicked.connect(self.perform_single_update)
 
         # Connect search box filter once here (not in refresh_after_cache_update)
@@ -1225,7 +1228,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
 
     def _on_finish_updating_local_state(self):
         # Slot raised when job_manager has finished refreshing the local state.
-        self.last_refreshed_local_state = dt.datetime.now(tz=dt.timezone.utc)
+        self.last_refreshed_local_state = dt.datetime.now(tz=dt.UTC)
         self.refreshing_local_state = False
         # Clear references to allow garbage collection - must be done here
         # before any deleteLater would execute to avoid accessing deleted objects
@@ -1263,7 +1266,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         # QgsApplication.authManager() is not thread-safe from worker threads.
         try:
             job_manager.api_client.pre_cache_credentials()
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log(
                 f"Failed to pre-cache credentials before remote refresh: {e}",
                 level=2,
@@ -1286,7 +1289,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
 
     def _on_finish_updating_remote_state(self):
         # Slot raised when job_manager has finished refreshing the remote state.
-        self.last_refreshed_remote_state = dt.datetime.now(tz=dt.timezone.utc)
+        self.last_refreshed_remote_state = dt.datetime.now(tz=dt.UTC)
         self.set_remote_refresh_running(False)
         self.update_refresh_button_status()
         # Clear references to allow garbage collection - must be done here
@@ -1402,7 +1405,7 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         self.tabWidget.setCurrentIndex(self._SUB_INDICATORS_TAB_PAGE)
 
     def _open_all_algorithm_persistent_editors(
-        self, parent_index: QtCore.QModelIndex = QtCore.QModelIndex()
+        self, parent_index: QtCore.QModelIndex = INVALID_MODEL_INDEX
     ):
         model = self.algorithms_tv.model()
         for row in range(model.rowCount(parent_index)):
@@ -1523,6 +1526,16 @@ class MainWidget(QtWidgets.QDockWidget, DockWidgetTrendsEarthUi):
         )
         dialogue.exec()
 
+    def run_webmap_shares(self):
+        from .webmap_dialog import WebmapSharesDialog
+
+        WebmapSharesDialog(self).exec()
+
+    def share_dataset(self, job):
+        from .webmap_create_dialog import CreateWebmapDialog
+
+        CreateWebmapDialog(self, job=job).exec()
+
     def import_known_dataset(self, action: QtWidgets.QAction):
         dialogue = DlgDataIOLoadTE(self)
         dialogue.exec()
@@ -1558,13 +1571,13 @@ def maybe_download_finished_results():
 
 def _should_run(periodic_frequency_seconds: int, last_run: dt.datetime):
     """Check whether some periodic task should be run"""
-    now = dt.datetime.now(tz=dt.timezone.utc)
+    now = dt.datetime.now(tz=dt.UTC)
     try:
         delta = now - last_run
     except TypeError:
         delta = dt.timedelta(seconds=periodic_frequency_seconds)
 
-    return True if delta.seconds >= periodic_frequency_seconds else False
+    return delta.seconds >= periodic_frequency_seconds
 
 
 def _get_script(

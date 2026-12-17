@@ -29,10 +29,10 @@ def _run_tests(test_suite, package_name, with_coverage=False):
     version = int(version)
 
     print("########")
-    print("%s tests has been discovered in %s" % (count, package_name))
-    print("QGIS : %s" % version)
-    print("Python GDAL : %s" % gdal.VersionInfo("VERSION_NUM"))
-    print("QT : %s" % QT_VERSION_STR)
+    print(f"{count} tests has been discovered in {package_name}")
+    print(f"QGIS : {version}")
+    print("Python GDAL : {}".format(gdal.VersionInfo("VERSION_NUM")))
+    print(f"QT : {QT_VERSION_STR}")
     print("Run slow tests : %s" % (not os.environ.get("ON_TRAVIS", "")))
     print("########")
     if with_coverage:
@@ -42,18 +42,18 @@ def _run_tests(test_suite, package_name, with_coverage=False):
         )
         cov.start()
 
-    unittest.TextTestRunner(verbosity=3, stream=sys.stdout).run(test_suite)
+    result = unittest.TextTestRunner(verbosity=3, stream=sys.stdout).run(test_suite)
 
     if with_coverage:
         cov.stop()
         cov.save()
-        report = tempfile.NamedTemporaryFile(delete=False)
-        cov.report(file=report)
+        with tempfile.NamedTemporaryFile(delete=False) as report:
+            cov.report(file=report)
         # Produce HTML reports in the `htmlcov` folder and open index.html
         # cov.html_report()
-        report.close()
         with open(report.name, "r") as fin:
             print(fin.read())
+    return result
 
 
 def test_package(package="test"):
@@ -87,4 +87,19 @@ def test_e2e(package="test"):
     test_suite = unittest.defaultTestLoader.discover(
         package, pattern="test_remote_pipelines.py"
     )
-    _run_tests(test_suite, package)
+    test_suite.addTests(
+        unittest.defaultTestLoader.discover(
+            package, pattern="test_custom_population.py"
+        )
+    )
+    if not _run_tests(test_suite, package).wasSuccessful():
+        raise AssertionError("End-to-end tests failed")
+
+
+def test_e2e_custom(package="test"):
+    """Run generated custom-data E2E tests without network access or credentials."""
+    test_suite = unittest.defaultTestLoader.discover(
+        package, pattern="test_custom_population.py"
+    )
+    if not _run_tests(test_suite, package).wasSuccessful():
+        raise AssertionError("Custom-data end-to-end tests failed")

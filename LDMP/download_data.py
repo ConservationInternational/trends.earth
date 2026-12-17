@@ -164,7 +164,9 @@ class DlgDownload(DlgDownloadStacMixin, calculate.DlgCalculateBase, DlgDownloadU
     def selection_changed(self):
         if self.data_view.selectedIndexes():
             # Note there can only be one row selected at a time by default
-            row = list({index.row() for index in self.data_view.selectedIndexes()})[0]
+            row = next(
+                iter({index.row() for index in self.data_view.selectedIndexes()})
+            )
             year_initial = self.datasets[row]["Start year"]
             year_final = self.datasets[row]["End year"]
             if (year_initial == "NA") or (year_final == "NA"):
@@ -304,7 +306,7 @@ class DlgDownload(DlgDownloadStacMixin, calculate.DlgCalculateBase, DlgDownloadU
             if isinstance(band_add_to_map, bool):
                 payload["band_add_to_map"] = band_add_to_map
 
-            resp = job_manager.submit_remote_job(payload, self.script.id)
+            resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
             if resp:
                 main_msg = "Success"
                 description = "Download request submitted to Trends.Earth server."

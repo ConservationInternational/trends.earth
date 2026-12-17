@@ -15,7 +15,7 @@ import gzip
 import json
 import time
 import typing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from qgis.PyQt import QtCore
@@ -140,7 +140,7 @@ class BoundariesCache:
         try:
             cache_data = {
                 "_cache_metadata": {
-                    "cached_at": datetime.now(timezone.utc).isoformat(),
+                    "cached_at": datetime.now(UTC).isoformat(),
                     "server_last_updated": server_timestamp,
                 },
                 "data": data,
@@ -518,7 +518,7 @@ class BoundariesCache:
                     except OSError as e:
                         log(f"Error deleting cache file {cache_file}: {e}")
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             log(f"Error during cache cleanup: {e}")
 
         if cleared_count > 0:

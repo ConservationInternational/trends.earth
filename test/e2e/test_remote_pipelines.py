@@ -3,7 +3,8 @@
 For each country this submits remote jobs to the real Trends.Earth API through
 the plugin's own dialogs, waits for them, downloads the results, runs the
 summary tools, and builds UNCCD/PRAIS packages (SDG only, drought only, and
-combined).
+combined). It also submits productivity, land cover and SOC separately and
+calculates and checks an SDG baseline using those three returned outputs.
 
 The test authenticates as a dedicated test user with an OAuth2 service
 credential and only runs via ``test_suite.test_e2e`` with
@@ -21,6 +22,8 @@ from .harness import (
     E2EConfig,
     LocalJobTracker,
     copy_job_artifacts,
+    country_aoi_area_km2,
+    describe_remote_outcome,
     download_jobs,
     e2e_enabled,
     find_job,
@@ -37,6 +40,16 @@ from .harness import (
     validate_package,
     wait_for_remote,
 )
+from .subindicators import (
+    check_population_bands,
+    check_subindicator_bands,
+    configure_land_cover,
+    configure_productivity,
+    configure_soc,
+    select_separate_inputs,
+    verify_separate_input_paths,
+)
+from .summary_checks import Thresholds, check_drought_summary, check_sdg_summary
 
 SDG_PRESET = "UNCCD Reporting (2026 reporting cycle - Default Data, Trends.Earth)"
 TASK_NOTES = "Automated e2e test"
@@ -45,18 +58,40 @@ MIN_DROUGHT_YEARS = 5
 STAGES = (
     "sdg_remote",
     "sdg_summary",
+    "sdg_checks",
     "sdg_package",
     "drought_remote",
     "drought_summary",
+    "drought_checks",
     "drought_package",
     "combined_package",
+    "productivity_remote",
+    "productivity_outputs",
+    "land_cover_remote",
+    "land_cover_outputs",
+    "soc_remote",
+    "soc_outputs",
+    "sdg_separate_summary",
+    "sdg_separate_checks",
 )
 DEPENDS_ON = {
     "sdg_summary": ("sdg_remote",),
-    "sdg_package": ("sdg_summary",),
+    "sdg_checks": ("sdg_summary",),
+    "sdg_package": ("sdg_checks",),
     "drought_summary": ("drought_remote",),
-    "drought_package": ("drought_summary",),
-    "combined_package": ("sdg_summary", "drought_summary"),
+    "drought_checks": ("drought_summary",),
+    "drought_package": ("drought_checks",),
+    "combined_package": ("sdg_checks", "drought_checks"),
+    "productivity_outputs": ("productivity_remote",),
+    "land_cover_outputs": ("land_cover_remote",),
+    "soc_outputs": ("soc_remote",),
+    "sdg_separate_summary": (
+        "productivity_outputs",
+        "land_cover_outputs",
+        "soc_outputs",
+        "sdg_remote",
+    ),
+    "sdg_separate_checks": ("sdg_separate_summary",),
 }
 
 
@@ -79,6 +114,7 @@ class RemotePipelinesE2ETest(unittest.TestCase):
         cls.remote_jobs = {}
         cls.summary_jobs = {}
         cls.packages = {}
+        cls.checks = {}
         cls._stack = contextlib.ExitStack()
         cls.tracker = None
         try:
@@ -154,12 +190,15 @@ class RemotePipelinesE2ETest(unittest.TestCase):
                 set_country_aoi(iso3)
             except Exception as exc:  # noqa: BLE001
                 reason = cls.client.redact(f"failed: {exc}")
-                cls.status[(iso3, "sdg_remote")] = reason
-                cls.status[(iso3, "drought_remote")] = reason
+                for chain in ("sdg", "drought", "productivity", "land_cover", "soc"):
+                    cls.status[(iso3, f"{chain}_remote")] = reason
                 continue
             for chain, submit in (
                 ("sdg", cls._submit_sdg),
                 ("drought", cls._submit_drought),
+                ("productivity", cls._submit_productivity),
+                ("land_cover", cls._submit_land_cover),
+                ("soc", cls._submit_soc),
             ):
                 try:
                     cls.remote_jobs[(iso3, chain)] = submit(iso3)
@@ -192,11 +231,13 @@ class RemotePipelinesE2ETest(unittest.TestCase):
         if not run.remote:
             raise RuntimeError("the dialog did not submit any job")
         periods = {}
-        for params, job in run.remote:
-            period = (params.get("period") or {}).get("name", "baseline")
-            if job is None:
-                raise RuntimeError(f"the API rejected the {period} job")
-            periods[period] = job
+        for submission in run.remote:
+            period = (submission.params.get("period") or {}).get("name", "baseline")
+            if submission.job is None:
+                raise RuntimeError(
+                    f"the {period} job was not submitted: {submission.failure}"
+                )
+            periods[period] = submission.job
         if "baseline" not in periods:
             raise RuntimeError(f"no baseline period submitted: {sorted(periods)}")
         # Summary dialog keys: baseline, report_1, report_2, ...
@@ -225,10 +266,60 @@ class RemotePipelinesE2ETest(unittest.TestCase):
             raise RuntimeError("; ".join(run.errors))
         if len(run.remote) != 1:
             raise RuntimeError(f"expected 1 submission, got {len(run.remote)}")
-        job = run.remote[0][1]
-        if job is None:
-            raise RuntimeError("the API rejected the drought job")
-        return {"drought": job}
+        submission = run.remote[0]
+        if submission.job is None:
+            raise RuntimeError(
+                f"the drought job was not submitted: {submission.failure}"
+            )
+        return {"drought": submission.job}
+
+    @classmethod
+    def _submit_subindicator(cls, iso3, chain, dlg_cls, script_name, configure):
+        def configure_named(dlg):
+            configure(dlg)
+            dlg.execution_name_le.setText(cls._task_name(iso3, chain))
+            dlg.task_notes.setPlainText(TASK_NOTES)
+            dlg.options_tab.task_notes.setPlainText(TASK_NOTES)
+
+        run = cls.driver.run(dlg_cls, script_name, configure_named)
+        if run.errors:
+            raise RuntimeError("; ".join(run.errors))
+        if len(run.remote) != 1:
+            raise RuntimeError(f"expected 1 {chain} submission, got {len(run.remote)}")
+        submission = run.remote[0]
+        if submission.job is None:
+            raise RuntimeError(
+                f"the {chain} job was not submitted: {submission.failure}"
+            )
+        return {chain: submission.job}
+
+    @classmethod
+    def _submit_productivity(cls, iso3):
+        from LDMP.calculate_prod import DlgCalculateProd
+
+        return cls._submit_subindicator(
+            iso3,
+            "productivity",
+            DlgCalculateProd,
+            "productivity",
+            configure_productivity,
+        )
+
+    @classmethod
+    def _submit_land_cover(cls, iso3):
+        from LDMP.calculate_lc import DlgCalculateLC
+
+        return cls._submit_subindicator(
+            iso3, "land_cover", DlgCalculateLC, "land-cover", configure_land_cover
+        )
+
+    @classmethod
+    def _submit_soc(cls, iso3):
+        from LDMP.calculate_soc import DlgCalculateSOC
+
+        return cls._submit_subindicator(
+            iso3, "soc", DlgCalculateSOC, "soil-organic-carbon", configure_soc
+        )
 
     @classmethod
     def _wait_and_download(cls):
@@ -248,8 +339,10 @@ class RemotePipelinesE2ETest(unittest.TestCase):
             for key, job in jobs.items():
                 st = final.get(job.id)
                 if st not in REMOTE_SUCCESS_STATUSES:
-                    label = st.value.lower() if st else "not finished before timeout"
-                    problems.append(f"{key} job {job.id} ended as {label}")
+                    problems.append(
+                        f"{key} job {job.id} "
+                        + describe_remote_outcome(st, cls.config.timeout_min)
+                    )
                 elif download_errors.get(job.id):
                     problems.append(f"{key} job {job.id}: {download_errors[job.id]}")
                 else:
@@ -328,6 +421,10 @@ class RemotePipelinesE2ETest(unittest.TestCase):
             bands = job_band_names(job)
             if not bands:
                 raise AssertionError(f"{key} results have no bands")
+            if chain in ("productivity", "land_cover", "soc"):
+                check_subindicator_bands(chain, bands)
+            elif chain in ("sdg", "drought"):
+                check_population_bands(job.results.get_bands())
             say(f"{iso3} {chain} {key} bands: {bands}")
 
     def _make_package(self, iso3, name, sdg_summary=None, drought_summary=None):
@@ -362,6 +459,33 @@ class RemotePipelinesE2ETest(unittest.TestCase):
         target.write_bytes(package.read_bytes())
         self.packages[(iso3, name)] = str(target)
         say(f"{iso3} {name} package: {target.name} {json.dumps(found)}")
+
+    def _check_summary(self, iso3, chain, check):
+        """Sanity check a summary JSON before it is packaged."""
+        path = find_summary_json(self.summary_jobs[(iso3, chain)])
+        data = json.loads(path.read_text())
+        report = check(
+            data,
+            aoi_area_km2=country_aoi_area_km2(iso3),
+            thresholds=Thresholds.from_env(),
+        )
+        self.checks[(iso3, chain)] = report.as_dict()
+        dest = self._artifact_dir(iso3, chain, "checks")
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "checks.json").write_text(json.dumps(report.as_dict(), indent=2))
+        for warning in report.warnings:
+            say(f"{iso3} {chain} check warning: {warning}")
+        say(
+            f"{iso3} {chain} checks: {len(report.errors)} error(s), "
+            f"{len(report.warnings)} warning(s); "
+            f"area {report.metrics.get('total_area_km2') or 0:,.0f} sq km "
+            f"(AOI {report.metrics.get('aoi_area_km2') or 0:,.0f} sq km)"
+        )
+        if report.errors:
+            raise AssertionError(
+                f"{len(report.errors)} summary check(s) failed: "
+                + "; ".join(report.errors)
+            )
 
     # ------------------------------------------------------------------
     # SDG 15.3.1 chain
@@ -426,6 +550,9 @@ class RemotePipelinesE2ETest(unittest.TestCase):
         self.summary_jobs[(iso3, "sdg")] = job
         copy_job_artifacts(job, self._artifact_dir(iso3, "sdg", "summary"))
 
+    def _sdg_checks(self, iso3):
+        self._check_summary(iso3, "sdg", check_sdg_summary)
+
     def _sdg_package(self, iso3):
         self._make_package(iso3, "sdg", sdg_summary=self.summary_jobs[(iso3, "sdg")])
 
@@ -436,6 +563,7 @@ class RemotePipelinesE2ETest(unittest.TestCase):
                 (
                     ("sdg_remote", None),
                     ("sdg_summary", self._sdg_summary),
+                    ("sdg_checks", self._sdg_checks),
                     ("sdg_package", self._sdg_package),
                 ),
             )
@@ -468,6 +596,9 @@ class RemotePipelinesE2ETest(unittest.TestCase):
         self.summary_jobs[(iso3, "drought")] = job
         copy_job_artifacts(job, self._artifact_dir(iso3, "drought", "summary"))
 
+    def _drought_checks(self, iso3):
+        self._check_summary(iso3, "drought", check_drought_summary)
+
     def _drought_package(self, iso3):
         self._make_package(
             iso3, "drought", drought_summary=self.summary_jobs[(iso3, "drought")]
@@ -480,6 +611,7 @@ class RemotePipelinesE2ETest(unittest.TestCase):
                 (
                     ("drought_remote", None),
                     ("drought_summary", self._drought_summary),
+                    ("drought_checks", self._drought_checks),
                     ("drought_package", self._drought_package),
                 ),
             )
@@ -507,6 +639,83 @@ class RemotePipelinesE2ETest(unittest.TestCase):
             "The e2e run must authenticate only with the service credential",
         )
         self.assertGreaterEqual(self.client.token_mints, 1)
+
+    # ------------------------------------------------------------------
+    # Separate productivity, land cover and SOC -> SDG 15.3.1
+    # ------------------------------------------------------------------
+
+    def test_5_productivity_dialog_pipeline(self):
+        for iso3 in self.config.countries:
+            self._run_chain(
+                iso3,
+                (
+                    ("productivity_remote", None),
+                    (
+                        "productivity_outputs",
+                        lambda iso: self._check_remote_outputs(iso, "productivity"),
+                    ),
+                ),
+            )
+
+    def test_6_land_cover_dialog_pipeline(self):
+        for iso3 in self.config.countries:
+            self._run_chain(
+                iso3,
+                (
+                    ("land_cover_remote", None),
+                    (
+                        "land_cover_outputs",
+                        lambda iso: self._check_remote_outputs(iso, "land_cover"),
+                    ),
+                ),
+            )
+
+    def test_7_soc_dialog_pipeline(self):
+        for iso3 in self.config.countries:
+            self._run_chain(
+                iso3,
+                (
+                    ("soc_remote", None),
+                    ("soc_outputs", lambda iso: self._check_remote_outputs(iso, "soc")),
+                ),
+            )
+
+    def _sdg_separate_summary(self, iso3):
+        from LDMP.calculate_ldn import DlgCalculateLDNSummaryTableAdmin
+        from LDMP.data_io import invalidate_usable_data_caches
+
+        productivity = self.remote_jobs[(iso3, "productivity")]["productivity"]
+        land_cover = self.remote_jobs[(iso3, "land_cover")]["land_cover"]
+        soc = self.remote_jobs[(iso3, "soc")]["soc"]
+        population = self.remote_jobs[(iso3, "sdg")]["baseline"]
+        set_country_aoi(iso3)
+
+        def configure(dlg):
+            invalidate_usable_data_caches()
+            select_separate_inputs(dlg, productivity, land_cover, soc, population)
+            dlg.execution_name_le.setText(self._task_name(iso3, "sdg-separate-summary"))
+            dlg.task_notes.setPlainText(TASK_NOTES)
+
+        job = self._run_local(
+            DlgCalculateLDNSummaryTableAdmin, "sdg-15-3-1-summary", configure
+        )
+        verify_separate_input_paths(job, productivity, land_cover, soc)
+        find_summary_json(job)
+        self.summary_jobs[(iso3, "sdg_separate")] = job
+        copy_job_artifacts(job, self._artifact_dir(iso3, "sdg_separate", "summary"))
+
+    def _sdg_separate_checks(self, iso3):
+        self._check_summary(iso3, "sdg_separate", check_sdg_summary)
+
+    def test_8_sdg_from_separate_subindicators(self):
+        for iso3 in self.config.countries:
+            self._run_chain(
+                iso3,
+                (
+                    ("sdg_separate_summary", self._sdg_separate_summary),
+                    ("sdg_separate_checks", self._sdg_separate_checks),
+                ),
+            )
 
     # ------------------------------------------------------------------
     # Reporting
@@ -543,12 +752,23 @@ class RemotePipelinesE2ETest(unittest.TestCase):
                         "packages": {
                             f"{k[0]}/{k[1]}": v for k, v in cls.packages.items()
                         },
+                        "checks": {f"{k[0]}/{k[1]}": v for k, v in cls.checks.items()},
                     },
                     indent=2,
                 )
             )
+            notes = [
+                f"- {key[0]} {key[1]}: {warning}"
+                for key, report in cls.checks.items()
+                for warning in report["warnings"]
+            ]
+            warnings_md = (
+                "\n### Summary check warnings\n\n" + "\n".join(notes) + "\n"
+                if notes
+                else ""
+            )
             (out / "summary.md").write_text(
-                f"## E2E remote pipelines ({cls.stamp})\n\n{table}\n"
+                f"## E2E remote pipelines ({cls.stamp})\n\n{table}\n{warnings_md}"
             )
         except OSError as exc:
             say(f"could not write summary: {exc}")

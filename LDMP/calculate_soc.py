@@ -178,11 +178,11 @@ class DlgCalculateSOC(calculate.DlgCalculateBase, DlgCalculateSocUi):
         if self.fl_radio_custom.isChecked():
             return float(self.fl_custom_lineEdit.text())
         elif self.fl_radio_chooseRegime.isChecked():
-            return [
+            return next(
                 r[1]
                 for r in self.regimes
                 if r[0] == self.fl_chooseRegime_comboBox.currentText()
-            ][0]
+            )
         else:
             return "per pixel"
 
@@ -251,7 +251,7 @@ class DlgCalculateSOC(calculate.DlgCalculateBase, DlgCalculateSocUi):
                 self.tr("Warning"),
                 self.tr(
                     f"The initial year ({year_initial}) is greater than or "
-                    "equal to the final year ({year_final}) - this analysis "
+                    f"equal to the final year ({year_final}) - this analysis "
                     "might generate strange results."
                 ),
             )
@@ -347,6 +347,17 @@ class DlgCalculateSOC(calculate.DlgCalculateBase, DlgCalculateSocUi):
             )
             return
 
+        if year_initial >= year_final:
+            QtWidgets.QMessageBox.critical(
+                None,
+                self.tr("Error"),
+                self.tr(
+                    f"The initial year ({year_initial}) must be less than the final "
+                    f"year ({year_final}). Please select a valid time period."
+                ),
+            )
+            return
+
         self.close()
 
         crosses_180th, geojsons = self.gee_bounding_box
@@ -368,7 +379,7 @@ class DlgCalculateSOC(calculate.DlgCalculateBase, DlgCalculateSocUi):
             "task_notes": self.options_tab.task_notes.toPlainText(),
         }
 
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Soil organic carbon task submitted to Trends.Earth server."

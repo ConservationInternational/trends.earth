@@ -15,7 +15,6 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
-import backoff
 import te_algorithms.gdal.land_deg.config as ld_conf
 from marshmallow.exceptions import ValidationError
 from osgeo import gdal
@@ -96,12 +95,10 @@ def _find_error_recode_result(job: Job) -> VectorResults | None:
         The VectorResults with ERROR_RECODE type, or None if not found.
     """
     for result in job._get_results_list():
-        if isinstance(result, VectorResults):
-            if (
-                result.vector is not None
-                and result.vector.type == VectorType.ERROR_RECODE
-            ):
-                return result
+        if isinstance(result, VectorResults) and (
+            result.vector is not None and result.vector.type == VectorType.ERROR_RECODE
+        ):
+            return result
     return None
 
 
@@ -180,7 +177,7 @@ def _get_extent_tuple_raster(path):
     except (OSError, RuntimeError, MemoryError) as exc:
         log(f"Failed to calculate extent for {path} - {type(exc).__name__}: {exc}")
         return None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log(
             f"Unexpected error calculating extent for {path} - {type(exc).__name__}: {exc}"
         )
@@ -220,7 +217,7 @@ def _get_extent_tuple_vector(path):
 
         try:
             is_empty = hasattr(rect, "isEmpty") and rect.isEmpty()
-        except Exception:
+        except Exception:  # noqa: BLE001
             is_empty = False
 
         if (not rect) or is_empty:
@@ -254,7 +251,7 @@ def _get_extent_tuple_vector(path):
     except (OSError, RuntimeError, MemoryError) as exc:
         log(f"Failed to calculate extent for {path} - {type(exc).__name__}: {exc}")
         return None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log(
             f"Unexpected error calculating extent for {path} - {type(exc).__name__}: {exc}"
         )
@@ -359,26 +356,28 @@ def _set_results_extents_if_missing(job) -> bool:
                     if not hasattr(raster, "extent") or raster.extent is None:
                         raster.extent = _get_extent_tuple_raster(raster.uri.uri)
                         changed = True
-                elif raster.type == results.RasterType.TILED_RASTER:
-                    if not hasattr(raster, "extents") or raster.extents is None:
-                        raster.extents = []
-                        for raster_tile_uri in raster.tile_uris:
-                            extent = _get_extent_tuple_raster(raster_tile_uri.uri)
-                            if extent is None:
-                                raise RuntimeError(
-                                    f"Failed to calculate extent for tile {raster_tile_uri.uri} in job {job.id}. "
-                                    f"File may be missing, corrupted, or inaccessible."
-                                )
-                            raster.extents.append(extent)
-                        changed = True
-        elif isinstance(result, VectorResults):
-            if not hasattr(result, "extent") or result.extent is None:
-                uri_to_use = result.uri
-                if uri_to_use is None and result.vector is not None:
-                    uri_to_use = result.vector.uri
-                if uri_to_use is not None and uri_to_use.uri is not None:
-                    result.extent = _get_extent_tuple_vector(uri_to_use.uri)
+                elif raster.type == results.RasterType.TILED_RASTER and (
+                    not hasattr(raster, "extents") or raster.extents is None
+                ):
+                    raster.extents = []
+                    for raster_tile_uri in raster.tile_uris:
+                        extent = _get_extent_tuple_raster(raster_tile_uri.uri)
+                        if extent is None:
+                            raise RuntimeError(
+                                f"Failed to calculate extent for tile {raster_tile_uri.uri} in job {job.id}. "
+                                f"File may be missing, corrupted, or inaccessible."
+                            )
+                        raster.extents.append(extent)
                     changed = True
+        elif isinstance(result, VectorResults) and (
+            not hasattr(result, "extent") or result.extent is None
+        ):
+            uri_to_use = result.uri
+            if uri_to_use is None and result.vector is not None:
+                uri_to_use = result.vector.uri
+            if uri_to_use is not None and uri_to_use.uri is not None:
+                result.extent = _get_extent_tuple_vector(uri_to_use.uri)
+                changed = True
     return changed
 
 
@@ -505,7 +504,7 @@ class LocalJobTask(QgsTask):
 
     def finished(self, result):
         logger.debug("Finished task")
-        self.job.end_date = dt.datetime.now(dt.timezone.utc)
+        self.job.end_date = dt.datetime.now(dt.UTC)
         self.job.progress = 100
         if result:
             self.job.results = self.results
@@ -568,9 +567,7 @@ def _is_download_lock_stale(lock_path: Path) -> bool:
 
     if pid is not None and not _is_pid_alive(pid):
         return True
-    if time.time() - ts > _DOWNLOAD_LOCK_STALE_SECONDS:
-        return True
-    return False
+    return time.time() - ts > _DOWNLOAD_LOCK_STALE_SECONDS
 
 
 def _try_acquire_download_lock(job_dir: Path) -> bool:
@@ -721,20 +718,23 @@ class DownloadJobResultsTask(QgsTask):
 
             try:
                 success = self._qgs_download(url, output_path, progress_fn=progress_fn)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log(
                     f"Download attempt {attempt + 1} failed for {output_path.name}: {e}"
                 )
                 output_path.unlink(missing_ok=True)
                 success = False
 
-            if success and expected_etag is not None:
-                if not ldmp_download.verify_file_against_etag(
+            if (
+                success
+                and expected_etag is not None
+                and not ldmp_download.verify_file_against_etag(
                     output_path, expected_etag
-                ):
-                    log(f"Etag verification failed for {output_path}")
-                    output_path.unlink(missing_ok=True)
-                    success = False
+                )
+            ):
+                log(f"Etag verification failed for {output_path}")
+                output_path.unlink(missing_ok=True)
+                success = False
 
             if success:
                 # Refresh the download lock to prove we're still alive and
@@ -934,7 +934,7 @@ class DownloadJobResultsTask(QgsTask):
         # Setup the main URI (may be a VRT combining multiple rasters)
         if len(raster_result.rasters) > 1 or (
             len(raster_result.rasters) == 1
-            and [*raster_result.rasters.values()][0].type
+            and next(iter(raster_result.rasters.values())).type
             == results.RasterType.TILED_RASTER
         ):
             vrt_file = base_output_path.parent / f"{result_base_path.name}.vrt"
@@ -949,7 +949,7 @@ class DownloadJobResultsTask(QgsTask):
             )
             raster_result.uri = results.URI(uri=vrt_file)
         else:
-            raster_result.uri = [*raster_result.rasters.values()][0].uri
+            raster_result.uri = next(iter(raster_result.rasters.values())).uri
 
         _set_results_extents_raster(raster_result, self.job)
         return True, files_done
@@ -1120,7 +1120,7 @@ class JobManager(QtCore.QObject):
             return stat_info.st_size > 0
         except (OSError, PermissionError):
             return False
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
     @property
@@ -1403,7 +1403,7 @@ class JobManager(QtCore.QObject):
                         f"is no longer running)"
                     )
                     if j.end_date is None:
-                        j.end_date = dt.datetime.now(dt.timezone.utc)
+                        j.end_date = dt.datetime.now(dt.UTC)
                     self._change_job_status(j, jobs.JobStatus.FAILED)
                 else:
                     self._known_running_jobs[j.id] = j
@@ -1513,7 +1513,7 @@ class JobManager(QtCore.QObject):
           job metadata file to the `finished-jobs` directory on disk
 
         """
-        now = dt.datetime.now(tz=dt.timezone.utc)
+        now = dt.datetime.now(tz=dt.UTC)
 
         # Determine if we need a full refresh (auto-trigger after interval)
         do_full_refresh = full_refresh
@@ -1696,6 +1696,7 @@ class JobManager(QtCore.QObject):
         self,
         params: dict,
         script_id: uuid.UUID,
+        area_of_interest: areaofinterest.AOI,
     ) -> Job | None:
         """Submit a job for remote execution
 
@@ -1708,6 +1709,9 @@ class JobManager(QtCore.QObject):
 
         # Note - this is a reimplementation of api.run_script
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         final_params["task_notes"] = params["task_notes"]
         final_params["local_context"] = (
             jobs.JobLocalContext().Schema().dump(_get_local_context())
@@ -1722,11 +1726,15 @@ class JobManager(QtCore.QObject):
             job = None
         else:
             job = _get_job_schema().load(raw_job)
+            if not job.params:
+                job.params = final_params
+            else:
+                job.params["report_aoi"] = final_params["report_aoi"]
 
             # Safely set result extents to prevent crashes from file access issues
             try:
                 set_results_extents(job)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log(
                     f"Failed to set extents for job {job.id}: {type(exc).__name__}: {exc}"
                 )
@@ -1744,13 +1752,16 @@ class JobManager(QtCore.QObject):
         area_of_interest: areaofinterest.AOI,
     ):
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         task_name = final_params.pop("task_name")
         task_notes = final_params.pop("task_notes")
         job = Job(
             id=uuid.uuid4(),
             params=final_params,
             progress=0,
-            start_date=dt.datetime.now(dt.timezone.utc),
+            start_date=dt.datetime.now(dt.UTC),
             status=jobs.JobStatus.PENDING,
             local_context=_get_local_context(),
             task_name=task_name,
@@ -1823,13 +1834,16 @@ class JobManager(QtCore.QObject):
         area_of_interest: areaofinterest.AOI,
     ):
         final_params = params.copy()
+        final_params["report_aoi"] = area_of_interest.get_geojson()
+        if not final_params["report_aoi"]:
+            raise ValueError("Unable to save the area of interest for the job.")
         task_name = final_params.pop("task_name")
         task_notes = final_params.pop("task_notes")
         job = Job(
             id=uuid.uuid4(),
             params=final_params,
             progress=0,
-            start_date=dt.datetime.now(dt.timezone.utc),
+            start_date=dt.datetime.now(dt.UTC),
             status=jobs.JobStatus.PENDING,
             local_context=_get_local_context(),
             task_name=task_name,
@@ -1857,14 +1871,14 @@ class JobManager(QtCore.QObject):
             logger.exception("Execution handler raised an exception")
             job_logger.error(traceback.format_exc())
             job.status = jobs.JobStatus.FAILED
-            job.end_date = dt.datetime.now(dt.timezone.utc)
+            job.end_date = dt.datetime.now(dt.UTC)
             self.fail_local_job(job)
             return
 
         if done_job is None:
             job_logger.error("Execution handler returned no results")
             job.status = jobs.JobStatus.FAILED
-            job.end_date = dt.datetime.now(dt.timezone.utc)
+            job.end_date = dt.datetime.now(dt.UTC)
             self.fail_local_job(job)
             return
 
@@ -2125,7 +2139,7 @@ class JobManager(QtCore.QObject):
         # Safely set result extents to prevent crashes from file access issues
         try:
             set_results_extents(job)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log(
                 f"Failed to set extents for imported job {job.id}: {type(exc).__name__}: {exc}"
             )
@@ -2241,12 +2255,17 @@ class JobManager(QtCore.QObject):
             script = conf.KNOWN_SCRIPTS["sdg-15-3-1-sub-indicators"]
         else:
             raise RuntimeError(f"Invalid band name: {band_name!r}")
-        now = dt.datetime.now(tz=dt.timezone.utc)
+        now = dt.datetime.now(tz=dt.UTC)
+        datatype = (
+            DataType.FLOAT32
+            if band_name == ld_conf.POPULATION_BAND_NAME
+            else DataType.INT16
+        )
         rasters = {
-            DataType.INT16.value: Raster(
+            datatype.value: Raster(
                 uri=URI(uri=dataset_path),
                 bands=[band_info],
-                datatype=DataType.INT16,
+                datatype=datatype,
                 filetype=RasterFileType.GEOTIFF,
                 extent=_get_extent_tuple_raster(dataset_path),
             )
@@ -2255,7 +2274,7 @@ class JobManager(QtCore.QObject):
             id=uuid.uuid4(),
             params=params,
             progress=100,
-            start_date=dt.datetime.now(dt.timezone.utc),
+            start_date=dt.datetime.now(dt.UTC),
             status=jobs.JobStatus.GENERATED_LOCALLY,
             local_context=_get_local_context(),
             results=RasterResults(
@@ -2272,7 +2291,7 @@ class JobManager(QtCore.QObject):
         return job
 
     def create_error_recode(self, task_name, lc, soil, prod, sdg):
-        now = dt.datetime.now(dt.timezone.utc)
+        now = dt.datetime.now(dt.UTC)
         job_id = uuid.uuid4()
         job = Job(
             id=job_id,
@@ -2335,7 +2354,7 @@ class JobManager(QtCore.QObject):
             # Safely set result extents to prevent crashes from file access issues
             try:
                 set_results_extents(job)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log(
                     f"Failed to set extents for job {job.id}: {type(exc).__name__}: {exc}"
                 )
@@ -2446,7 +2465,7 @@ class JobManager(QtCore.QObject):
                 if param and param.get("path"):
                     try:
                         rext = _get_extent_tuple_raster(Path(param["path"]))
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         rext = None
                     union_extent = _union(union_extent, rext)
 
@@ -2557,7 +2576,7 @@ class JobManager(QtCore.QObject):
                         f"is no longer running)"
                     )
                     if old_running_job.end_date is None:
-                        old_running_job.end_date = dt.datetime.now(dt.timezone.utc)
+                        old_running_job.end_date = dt.datetime.now(dt.UTC)
                     self._change_job_status(old_running_job, jobs.JobStatus.FAILED)
                 else:
                     self._known_running_jobs[old_running_job.id] = old_running_job
@@ -2747,7 +2766,7 @@ class JobManager(QtCore.QObject):
         except (OSError, PermissionError, RuntimeError) as exc:
             log(f"Error scanning directory {base_dir}: {type(exc).__name__}: {exc}")
             return grouped
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log(
                 f"Unexpected error scanning directory {base_dir}: {type(exc).__name__}: {exc}"
             )
@@ -2789,7 +2808,7 @@ class JobManager(QtCore.QObject):
                                 f"Skipping unsafe or corrupted file {job_metadata_path!r}"
                             )
                         continue
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     self._job_cache.cache_job(job_metadata_path, file_mtime, None)
                     log(
                         f"Error checking safety of file {job_metadata_path!r}: {type(exc).__name__}: {exc}"
@@ -2823,7 +2842,7 @@ class JobManager(QtCore.QObject):
                         log(
                             f"Failed to set extents for job {job.id} during loading: {type(exc).__name__}: {exc}"
                         )
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         log(
                             f"Unexpected error setting extents for job {job.id}: {type(exc).__name__}: {exc}"
                         )
@@ -2833,7 +2852,7 @@ class JobManager(QtCore.QObject):
                             self.write_job_metadata_file(job)
                             # Update mtime after writing
                             file_mtime = job_metadata_path.stat().st_mtime
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001
                             log(
                                 f"Failed to persist extents for job {job.id}: {type(exc).__name__}: {exc}"
                             )
@@ -2867,7 +2886,7 @@ class JobManager(QtCore.QObject):
                     log(f"Runtime error processing file {job_metadata_path!r}: {exc}")
             except (OSError, PermissionError) as exc:
                 log(f"File system error accessing {job_metadata_path!r}: {exc}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log(
                     f"Unexpected error processing {job_metadata_path!r}: {type(exc).__name__}: {exc}"
                 )
@@ -2912,7 +2931,7 @@ class JobManager(QtCore.QObject):
         def is_naive(d):
             return d.tzinfo is None or d.tzinfo.utcoffset(d) is None
 
-        now = dt.datetime.now(tz=dt.timezone.utc)
+        now = dt.datetime.now(tz=dt.UTC)
 
         self._known_finished_jobs = {}
 
@@ -2947,7 +2966,7 @@ class JobManager(QtCore.QObject):
         deleted from disk.
         """
 
-        now = dt.datetime.now(tz=dt.timezone.utc)
+        now = dt.datetime.now(tz=dt.UTC)
         self._known_failed_jobs = {}
 
         for failed_job in self._get_local_jobs(jobs.JobStatus.FAILED):
@@ -3041,6 +3060,7 @@ class JobManager(QtCore.QObject):
         """
         if local_job is not None:
             # Remote response excluded params - preserve the local ones
+            self.ensure_params_loaded(local_job)
             if not remote_job.params and local_job.params:
                 remote_job.params = local_job.params
             # Also preserve task_name, task_notes, and local_context
@@ -3300,7 +3320,7 @@ def _get_local_context() -> str:
 
 def find_job(target: Job, source: list[Job]) -> Job | None:
     try:
-        result = [j for j in source if j.id == target.id][0]
+        result = next(j for j in source if j.id == target.id)
     except IndexError:
         log(f"Could not find job {target.id!r} on the list of jobs")
         result = None
@@ -3390,16 +3410,6 @@ def _get_raster_vrt(tiles: list[Path], out_file: Path):
     ds = None
 
 
-def backoff_hdlr(details):
-    log(
-        "Backing off {wait:0.1f} seconds after {tries} tries "
-        "calling function {target}".format(**details)
-    )
-
-
-@backoff.on_predicate(
-    backoff.expo, lambda x: x is None, max_tries=5, on_backoff=backoff_hdlr
-)
 def _delete_job_datasets(job: Job):
     if job.results is not None:
         try:

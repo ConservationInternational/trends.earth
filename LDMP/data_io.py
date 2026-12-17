@@ -29,6 +29,13 @@ import te_algorithms.gdal.land_deg.config as ld_conf
 from osgeo import gdal, osr
 from qgis.PyQt import QtCore, QtWidgets, uic
 from qgis.PyQt.QtCore import QSettings
+from te_algorithms.gdal.population import (
+    COUNTS,
+    DENSITY_HA,
+    DENSITY_KM2,
+    normalize_population_raster,
+    validate_population_count_grid,
+)
 from te_schemas.jobs import JobStatus
 from te_schemas.productivity import ProductivityMode
 from te_schemas.results import Band as JobBand
@@ -427,15 +434,15 @@ class RasterImportWorker(worker.AbstractWorker):
         self.toggle_show_progress.emit(True)
         self.toggle_show_cancel.emit(True)
 
-        warp_kwargs = dict(
-            format="GTiff",
-            dstNodata=-32768,
-            dstSRS="epsg:4326",
-            outputType=self.out_data_type,
-            resampleAlg=self.resample_mode,
-            creationOptions=["COMPRESS=LZW", "NUM_THREADS=ALL_CPUS"],
-            callback=self.progress_callback,
-        )
+        warp_kwargs = {
+            "format": "GTiff",
+            "dstNodata": -32768,
+            "dstSRS": "epsg:4326",
+            "outputType": self.out_data_type,
+            "resampleAlg": self.resample_mode,
+            "creationOptions": ["COMPRESS=LZW", "NUM_THREADS=ALL_CPUS"],
+            "callback": self.progress_callback,
+        }
 
         if self.out_res:
             warp_kwargs["xRes"] = self.out_res
@@ -839,7 +846,7 @@ class DlgDataIOLoadTE(QtWidgets.QDialog, Ui_DlgDataIOLoadTE):
             aoi_name = path.stem.replace("_", " ").replace("-", " ")
 
             # Generate current timestamp
-            now = datetime.datetime.now(datetime.timezone.utc)
+            now = datetime.datetime.now(datetime.UTC)
             timestamp = now.isoformat()
 
             # Build the wrapped Job structure
@@ -1121,10 +1128,7 @@ def extents_within_tolerance(
 
     tolerance = conf.settings_manager.get_value(conf.Setting.IMPORT_AREA_TOLERANCE)
 
-    if (1 - diff_ratio) > tolerance:
-        return True
-
-    return False
+    return 1 - diff_ratio > tolerance
 
 
 class DlgDataIOImportBase(QtWidgets.QDialog):
@@ -1380,7 +1384,7 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
         if not extents_within_tolerance(region_geom, layer_bbox_geom):
             # Notify user
             if user_warning:
-                reg_name = self.region_selector.region_info.area_name
+                reg_name = conf.settings_manager.get_value(conf.Setting.AREA_NAME)
                 push_message(
                     self.msg_bar,
                     self.tr(f"Output file will be resized to '{reg_name}' extent."),
@@ -1419,17 +1423,16 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
 
         Returns True if validation passes, False otherwise (with error message shown).
         """
-        if self.is_clip_to_region_enabled():
-            if try_get_aoi_geometry() is None:
-                QtWidgets.QMessageBox.critical(
-                    self,
-                    tr_data_io.tr("Error"),
-                    tr_data_io.tr(
-                        "No region is selected. Either select a region or uncheck "
-                        "'Clip to region' to import the full dataset extent."
-                    ),
-                )
-                return False
+        if self.is_clip_to_region_enabled() and try_get_aoi_geometry() is None:
+            QtWidgets.QMessageBox.critical(
+                self,
+                tr_data_io.tr("Error"),
+                tr_data_io.tr(
+                    "No region is selected. Either select a region or uncheck "
+                    "'Clip to region' to import the full dataset extent."
+                ),
+            )
+            return False
         return True
 
     def get_resample_mode(self, f):
@@ -1555,6 +1558,7 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
             out_file,
             out_res,
             attribute,
+            self.warp_data_type,
         )
 
         if not rasterize_worker.success:
@@ -1573,12 +1577,12 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
         temp_tif = GetTempFilename(".tif")
         target_bounds = self.extent_as_list()
 
-        gdal.Translate(
-            temp_tif,
-            in_file,
-            bandList=[band_number],
-            outputType=self.warp_data_type,
-        )
+        try:
+            self._prepare_import_raster(in_file, temp_tif, band_number)
+        except (ValueError, RuntimeError):
+            if os.path.exists(temp_tif):
+                os.remove(temp_tif)
+            raise
 
         # Convert target_bounds [xmin, ymin, xmax, ymax] to the
         # outputBounds format expected by gdal.Warp: [minX, minY, maxX, maxY]
@@ -1619,6 +1623,11 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
             return False
         else:
             return True
+
+    def _prepare_import_raster(self, in_file, out_file, band_number):
+        gdal.Translate(
+            out_file, in_file, bandList=[band_number], outputType=self.warp_data_type
+        )
 
     def open_metadata_editor(self):
         dlg = metadata_dialog.DlgDatasetMetadata(self)
@@ -1750,6 +1759,13 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
         Args:
             job: The Job object created by job_manager.create_job_from_dataset()
         """
+        if self.is_clip_to_region_enabled():
+            aoi = try_prepare_area_of_interest()
+            if aoi is None:
+                raise RuntimeError("Unable to save the area of interest for the job.")
+            job.params["report_aoi"] = aoi.get_geojson()
+            if not job.params["report_aoi"]:
+                raise RuntimeError("Unable to save the area of interest for the job.")
         job_manager.import_job(job, Path(self._output_raster_path))
         job_manager.move_job_results(job)
         self.save_metadata(job)
@@ -1758,10 +1774,55 @@ class DlgDataIOImportBase(QtWidgets.QDialog):
 class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulation):
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.datatype = "continuous"
+        self.warp_data_type = gdal.GDT_Float32
+        self.population_grid_warning = QtWidgets.QLabel(self)
+        self.population_grid_warning.setWordWrap(True)
+        self.tab_settings_layout.addWidget(self.population_grid_warning)
+        self.combo_population_units.currentIndexChanged.connect(
+            self._update_population_grid_warning
+        )
+        self.input_widget.lineEdit_raster_file.textChanged.connect(
+            self._update_population_grid_warning
+        )
+        self.input_widget.radio_raster_input.toggled.connect(
+            self._update_population_grid_warning
+        )
+        self._update_population_grid_warning()
+
+    def _update_population_grid_warning(self, *_args):
+        error = ""
+        path = self.input_widget.lineEdit_raster_file.text()
+        if (
+            path
+            and self.input_widget.radio_raster_input.isChecked()
+            and self._population_units() == COUNTS
+        ):
+            try:
+                dataset = gdal.Open(path)
+                validate_population_count_grid(dataset)
+            except (ValueError, RuntimeError) as exc:
+                error = str(exc)
+        self.population_grid_warning.setText(error)
+        self.population_grid_warning.setVisible(bool(error))
+        return error
 
     def _move_dialog_settings_to_tab(self):
         self.groupBox_population_type.setParent(None)
         self.tab_settings_layout.addWidget(self.groupBox_population_type)
+        self.groupBox_population_units.setParent(None)
+        self.tab_settings_layout.addWidget(self.groupBox_population_units)
+
+    def _population_units(self):
+        index = self.combo_population_units.currentIndex()
+        if index not in (0, 1, 2):
+            raise ValueError("Select the input population units")
+        return (COUNTS, DENSITY_HA, DENSITY_KM2)[index]
+
+    def _prepare_import_raster(self, in_file, out_file, band_number):
+        normalize_population_raster(
+            in_file, out_file, self._population_units(), band_number
+        )
 
     def _population_type(self):
         if self.radio_population_male.isChecked():
@@ -1770,8 +1831,30 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
             return "female"
         return "total"
 
+    def _population_band_metadata(self, population_type):
+        return {
+            "year": int(self.input_widget.spinBox_data_year.text()),
+            "source": "custom data",
+            "type": population_type,
+            "units": DENSITY_HA,
+            "input_units": self._population_units(),
+        }
+
     def validate_input(self, value):
         max_max = 10000000  # Maximum value for population
+        if (
+            not self.input_widget.radio_raster_input.isChecked()
+            and self._population_units() == COUNTS
+        ):
+            QtWidgets.QMessageBox.critical(
+                self,
+                tr_data_io.tr("Error"),
+                tr_data_io.tr(
+                    "Vector population inputs must contain density (people per "
+                    "hectare or square kilometre), not counts per polygon."
+                ),
+            )
+            return
         if (
             self.input_widget.spinBox_data_year.text()
             == self.input_widget.spinBox_data_year.specialValueText()
@@ -1787,6 +1870,13 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
         ret = self._validate_base_input(value)
 
         if not ret:
+            return
+
+        error = self._update_population_grid_warning()
+        if error:
+            QtWidgets.QMessageBox.warning(
+                self, tr_data_io.tr("Incompatible population grid"), error
+            )
             return
 
         if self.input_widget.radio_raster_input.isChecked():
@@ -1824,8 +1914,8 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
                 tr_data_io.tr("Error"),
                 tr_data_io.tr(
                     f"The input file ({in_file}) does not appear to be a valid population "
-                    "input file. The file should contain values of soil "
-                    "organic carbon in tonnes / hectare."
+                    "input file. The file must contain non-negative population "
+                    "values in the selected units."
                 ),
             )
 
@@ -1849,19 +1939,30 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
                 self,
                 tr_data_io.tr("Error"),
                 tr_data_io.tr(
-                    f"The input file ({in_file}) does not appear to be a valid soil organic "
-                    f"carbon input file. The maximum value in this file is {stats[1]}. "
-                    f"The maximum value allowed is {max_max} tonnes / hectare."
+                    f"The input file ({in_file}) does not appear to be a valid population "
+                    f"input file. The maximum value in this file is {stats[1]}. "
+                    f"The maximum value allowed is {max_max} in the selected units."
                 ),
             )
 
             return
 
-        super().done(value)
-
-        self.ok_clicked()
+        if self.ok_clicked():
+            super().done(value)
 
     def ok_clicked(self):
+        try:
+            return self._import_population()
+        except (ValueError, RuntimeError) as error:
+            log(f"Population import failed: {error}")
+            QtWidgets.QMessageBox.critical(
+                self,
+                tr_data_io.tr("Error"),
+                tr_data_io.tr("Population import failed: ") + str(error),
+            )
+            return False
+
+    def _import_population(self):
         out_file = self._output_raster_path
         population_type = self._population_type()
 
@@ -1871,6 +1972,16 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
             in_file = self.input_widget.lineEdit_vector_file.text()
             attribute = self.input_widget.comboBox_fieldname.currentText()
             ret = self.rasterize_vector(in_file, out_file, attribute)
+            if ret:
+                density_file = GetTempFilename(".tif")
+                try:
+                    normalize_population_raster(
+                        out_file, density_file, self._population_units()
+                    )
+                    os.replace(density_file, out_file)
+                finally:
+                    if os.path.exists(density_file):
+                        os.remove(density_file)
 
         if not ret:
             return False
@@ -1884,15 +1995,12 @@ class DlgDataIOImportPopulation(DlgDataIOImportBase, Ui_DlgDataIOImportPopulatio
         job = job_manager.create_job_from_dataset(
             dataset_path=Path(out_file),
             band_name="Population (number of people)",
-            band_metadata={
-                "year": int(self.input_widget.spinBox_data_year.text()),
-                "source": "custom data",
-                "type": population_type,
-            },
+            band_metadata=self._population_band_metadata(population_type),
             task_name=layer_name,
             task_notes=self.get_task_notes(),
         )
         self.finalize_import(job)
+        return True
 
 
 class DlgDataIOImportSOC(DlgDataIOImportBase, Ui_DlgDataIOImportSOC):
@@ -2145,7 +2253,13 @@ class DlgDataIOImportProd(DlgDataIOImportBase, Ui_DlgDataIOImportProd):
             return False
 
         layer_name = self.get_layer_name(
-            self.tr(f"Land productivity (imported - {self.datatype_cb.currentText()})")
+            self.tr(
+                "Land productivity (imported - {datatype}, {year_initial}-{year_final})"
+            ).format(
+                datatype=self.datatype_cb.currentText(),
+                year_initial=int(self.spinBox_year_initial.text()),
+                year_final=int(self.spinBox_year_final.text()),
+            )
         )
         job = job_manager.create_job_from_dataset(
             dataset_path=Path(out_file),
@@ -2187,9 +2301,9 @@ PROD_MODE_FOR_BAND = {
 @functools.cache  # not using functools.cache, as it was only introduced in Python 3.9
 def _get_usable_bands(
     band_name: str | tuple[str, ...] | None = "any",
-    selected_job_id: uuid.UUID = None,
-    filter_field: str = None,
-    filter_value: str = None,
+    selected_job_id: uuid.UUID | None = None,
+    filter_field: str | None = None,
+    filter_value: str | None = None,
     aoi=None,
     prod_mode=None,
 ) -> list[Band]:
@@ -2225,13 +2339,13 @@ def _get_usable_bands(
         expected_mode = prod_mode
         if expected_mode is not None:
             cached_pm = getattr(job, "_cached_prod_mode", None)
-            if cached_pm is not None:
-                # Custom LPD always passes
-                if (
-                    cached_pm != ProductivityMode.CUSTOM_5_CLASS_LPD.value
-                    and cached_pm != expected_mode
-                ):
-                    continue
+            # Custom LPD always passes
+            if (
+                cached_pm is not None
+                and cached_pm != ProductivityMode.CUSTOM_5_CLASS_LPD.value
+                and cached_pm != expected_mode
+            ):
+                continue
 
         # Load data only after all the pre-filtering
         job_manager.ensure_params_loaded(job)
@@ -2529,14 +2643,12 @@ def _cached_extent_overlaps_aoi(job, aoi) -> bool | None:
     west, south, east, north = extent
     aoi_rect = aoi.l.extent()
     # Pure arithmetic disjoint check
-    if (
+    return not (
         east < aoi_rect.xMinimum()
         or west > aoi_rect.xMaximum()
         or north < aoi_rect.yMinimum()
         or south > aoi_rect.yMaximum()
-    ):
-        return False
-    return True
+    )
 
 
 @functools.cache  # not using functools.cache, as it was only introduced in Python 3.9
@@ -2592,7 +2704,7 @@ def _check_dataset_overlap_raster(aoi, raster_results, dataset_name=None, job=No
             try:
                 jobs.manager.set_results_extents(job, force=True)
                 extents = [e for e in raster_results.get_extents() if e is not None]
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 log(
                     f"Failed to recalculate extents{dataset_label}: {type(e).__name__}: {e}"
                 )
@@ -2623,10 +2735,7 @@ def _check_dataset_overlap_raster(aoi, raster_results, dataset_name=None, job=No
         )
         return False
 
-    if frac >= 0.99:
-        return True
-    else:
-        return False
+    return frac >= 0.99
 
 
 def _check_dataset_overlap_vector(aoi, vector_results):
@@ -2664,13 +2773,15 @@ def get_usable_datasets(
 
         if dataset_name != "any":
             script = getattr(job, "script", None)
-            if script is not None and hasattr(script, "name"):
-                if not _script_name_matches_dataset(script.name, dataset_name):
-                    # For vectors, also check vector.type which is matched
-                    # differently — we can't exclude here.  Only skip if
-                    # the job is purely raster (no vector results possible).
-                    if not job.is_vector():
-                        continue
+            if (
+                script is not None
+                and hasattr(script, "name")
+                and not _script_name_matches_dataset(script.name, dataset_name)
+                # For vectors, also check vector.type which is matched
+                # differently — we can't exclude here. Only skip raster jobs.
+                and not job.is_vector()
+            ):
+                continue
 
         # Quick bbox pre-filter using cached extent — avoids loading
         # heavy results pickle for jobs outside the selected region.
@@ -2680,12 +2791,11 @@ def get_usable_datasets(
         expected_mode = productivity_mode
         if expected_mode is not None:
             cached_pm = getattr(job, "_cached_prod_mode", None)
-            if cached_pm is not None:
-                if (
-                    cached_pm != ProductivityMode.CUSTOM_5_CLASS_LPD.value
-                    and cached_pm != expected_mode
-                ):
-                    continue
+            if cached_pm is not None and (
+                cached_pm != ProductivityMode.CUSTOM_5_CLASS_LPD.value
+                and cached_pm != expected_mode
+            ):
+                continue
 
         job_manager.ensure_params_loaded(job)
         job_manager.ensure_results_loaded(job)
@@ -2731,23 +2841,22 @@ def get_usable_datasets(
             continue
 
         # Check for raster results
-        if raster_result is not None:
-            if (
-                (
-                    aoi is None
-                    or _check_dataset_overlap_raster(
-                        aoi, raster_result, job.visible_name, job
-                    )
+        if raster_result is not None and (
+            (
+                aoi is None
+                or _check_dataset_overlap_raster(
+                    aoi, raster_result, job.visible_name, job
                 )
-                and _script_name_matches_dataset(job.script.name, dataset_name)
-                and raster_result.uri is not None
-            ):
-                result.append(
-                    Dataset(
-                        job=job,
-                        path=raster_result.uri.uri,
-                    )
+            )
+            and _script_name_matches_dataset(job.script.name, dataset_name)
+            and raster_result.uri is not None
+        ):
+            result.append(
+                Dataset(
+                    job=job,
+                    path=raster_result.uri.uri,
                 )
+            )
 
         # Check for vector results
         vector_result = job.get_first_result_by_type(VectorResults)

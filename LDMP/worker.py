@@ -90,7 +90,7 @@ class AbstractWorker(QtCore.QObject):
             self.finished.emit(result)
         except UserAbortedNotification:
             self.finished.emit(None)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             # forward the exception upstream
             self.error.emit(e)
             self.finished.emit(None)
@@ -242,8 +242,12 @@ class StartWorker:
         self.worker = worker_class(*args)
 
         pause = QEventLoop()
-        self.worker.finished.connect(pause.quit)
-        self.worker.successfully_finished.connect(self.save_success)
+
+        def on_finished(result):
+            if result is not None:
+                self.save_success(result)
+
+        self.worker.finished.connect(on_finished)
         self.worker.error.connect(self.save_exception)
 
         # Inactivity watchdog: resets every time the worker reports any
@@ -261,7 +265,12 @@ class StartWorker:
         self.worker.progress.connect(watchdog.kick)
         self.worker.set_message.connect(watchdog.kick)
 
-        start_worker(self.worker, iface, tr_worker.tr(f"Processing: {process_name}"))
+        thread, _ = start_worker(
+            self.worker, iface, tr_worker.tr(f"Processing: {process_name}")
+        )
+        # A worker result can arrive before its QThread has been stopped.
+        # Do not let the caller destroy the parent window until cleanup finishes.
+        thread.finished.connect(pause.quit)
         watchdog.start()
         pause.exec()
         watchdog.stop()

@@ -318,8 +318,15 @@ style_text_dict = {
     # Population titles
     "population_title": tr_layers.tr("Population ({year})"),
     "population_number_of_people": tr_layers.tr("Population ({type}, {year})"),
+    "population_title_with_units": tr_layers.tr("Population ({year}, {units})"),
+    "population_number_of_people_with_units": tr_layers.tr(
+        "Population ({type}, {year}, {units})"
+    ),
     "population_density_title": tr_layers.tr(
         "Population density ({year}, per sq km / 10)"
+    ),
+    "population_density_title_with_units": tr_layers.tr(
+        "Population density ({year}, {units})"
     ),
     "population_density_affected_by_degradation_title": tr_layers.tr(
         "Population exposed to degradation (population in {population_year}, per sq km / 10, degradation period {deg_year_initial}-{deg_year_final})"
@@ -424,13 +431,13 @@ def round_to_n(x, sf=3):
         elif x == 0:
             return 0
         else:
-            return float(np.round(x, -int(floor(log10(abs(x)))) + (sf - 1)))
+            return float(np.round(x, -floor(log10(abs(x))) + (sf - 1)))
     else:
         # For arrays, use vectorized operations
         if x == 0:
             return 0
         else:
-            return np.around(x, -int(floor(log10(abs(x)))) + (sf - 1))
+            return np.around(x, -floor(log10(abs(x))) + (sf - 1))
 
 
 def get_sample(f, band_number, n=1e6):
@@ -1002,9 +1009,19 @@ def get_band_title(band_info):
     result = band_info["name"]
 
     if style:
-        title_pattern = tr_style_text(style["title"])
+        metadata = band_info["metadata"]
+        title_key = style["title"]
+        title_key_with_units = {
+            "population_title": "population_title_with_units",
+            "population_number_of_people": "population_number_of_people_with_units",
+            "population_density_title": "population_density_title_with_units",
+        }.get(title_key)
+        if title_key_with_units and metadata.get("units"):
+            title_key = title_key_with_units
+
+        title_pattern = tr_style_text(title_key)
         try:
-            result = title_pattern.format(**band_info["metadata"])
+            result = title_pattern.format(**metadata)
         except KeyError as exc:
             log(
                 f"Unable to find a proper name for {band_info['name']} because "
@@ -1050,24 +1067,41 @@ def delete_layer_by_filename(f: str) -> bool:
     return result
 
 
-def _try_load_vector_layer(layer_path: str, name: str) -> "QgsVectorLayer":
-    """Attempt to load a vector layer from the given path.
-
-    Returns the layer if successful, None otherwise.
-    """
+def _load_vector_sublayer(layer_path: str) -> "QgsVectorLayer":
+    """Load the first OGR sublayer with its default style, without adding it."""
     sublayers = (
         QgsProviderRegistry.instance()
         .providerMetadata("ogr")
         .querySublayers(layer_path)
     )
+    if not sublayers:
+        return None
+    options = QgsProviderSublayerDetails.LayerOptions(
+        QgsProject.instance().transformContext()
+    )
+    options.loadDefaultStyle = True
+    return sublayers[0].toLayer(options)
 
-    layer = None
-    if len(sublayers) > 0:
-        options = QgsProviderSublayerDetails.LayerOptions(
-            QgsProject.instance().transformContext()
-        )
-        options.loadDefaultStyle = True
-        layer = sublayers[0].toLayer(options)
+
+def open_vector_layer(layer_path: str, name: str) -> "QgsVectorLayer":
+    """Open a vector output exactly as it is styled and named in the map.
+
+    Unlike add_vector_layer, the layer is not added to the project.
+    """
+    layer = _load_vector_sublayer(layer_path) or QgsVectorLayer(layer_path, name, "ogr")
+    if layer is None or not layer.isValid():
+        return None
+    layer.setName(name)
+    return layer
+
+
+def _try_load_vector_layer(layer_path: str, name: str) -> "QgsVectorLayer":
+    """Attempt to load a vector layer from the given path.
+
+    Returns the layer if successful, None otherwise.
+    """
+    layer = _load_vector_sublayer(layer_path)
+    if layer is not None:
         if layer.isValid():
             found = False
             layers = QgsProject.instance().mapLayers()

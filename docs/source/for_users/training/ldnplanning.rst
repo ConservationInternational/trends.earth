@@ -324,9 +324,9 @@ Build and run an optimized plan
 
    Leave **Prefer compact intervention areas** selected to favor larger
    patches. For a quicker trial run, uncheck it. The collapsed
-   **Advanced compactness settings** can adjust the cost/benefit trade-off,
-   whether neighboring interventions combine into one patch, and the time
-   limit. See :ref:`the compactness settings <ldn_planning_compactness>` for
+   **Advanced compactness settings** can select automatic, fast greedy or
+   full MILP compactness; automatic switches to greedy for candidate sets over
+   25,000. See :ref:`the compactness settings <ldn_planning_compactness>` for
    details. Compactness is not a measure of connectivity; assess connections
    between patches separately.
 8. Check the setup name in the top **Plan setup** group, then choose

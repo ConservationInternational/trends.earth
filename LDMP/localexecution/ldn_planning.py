@@ -10,6 +10,7 @@ All follow the same signature and mirror localexecution/counterbalancing.py.
 """
 
 import logging
+import time
 from pathlib import Path
 
 from osgeo import gdal, ogr, osr
@@ -29,7 +30,12 @@ from te_algorithms.gdal.land_deg.ldn_planning_report import (
     save_ldn_planning_excel,
     save_ldn_planning_json,
 )
-from te_algorithms.gdal.util import checksums_match, dataset_checksums, geojson_bounds
+from te_algorithms.gdal.util import (
+    ContextThreadPoolExecutor,
+    checksums_match,
+    dataset_checksums,
+    geojson_bounds,
+)
 from te_schemas.aoi import AOI
 from te_schemas.results import (
     URI,
@@ -131,7 +137,7 @@ def compute_arr_local(
         status_band_index (int): 1-based band index (default 1).
         trajectory_path (str | None): Optional productivity trajectory raster.
         trajectory_band_index (int): Band index for trajectory (default 1).
-        risk_layer_path (str | None): Optional binary risk layer.
+        risk_layer_path (str | None): Optional risk layer used for classification.
         risk_band_index (int): Band index for risk layer (default 1).
         task_name (str): User-provided task label.
     """
@@ -143,6 +149,8 @@ def compute_arr_local(
         params["status_input_checksums"], status_checksums
     ):
         raise ValueError("The ARR status input changed since this job was saved.")
+    risk_path = params.get("risk_layer_path")
+    risk_checksums = dataset_checksums(risk_path) if risk_path else None
     arr_path = str(job_output_path.with_suffix("")) + "_arr.tif"
 
     summary, arr_raster_path = compute_arr_classification(
@@ -164,6 +172,10 @@ def compute_arr_local(
     if dataset_checksums(params["status_layer_path"]) != status_checksums:
         raise ValueError("The ARR status input changed during classification.")
     params["status_input_checksums"] = status_checksums
+    if risk_path:
+        if dataset_checksums(risk_path) != risk_checksums:
+            raise ValueError("The ARR risk input changed during classification.")
+        params["risk_input_checksums"] = risk_checksums
 
     # Reports
     excel_path = job_output_path.parent / f"{job_output_path.stem}_arr.xlsx"
@@ -469,7 +481,9 @@ def compute_plan_local(
     risk_path = params.get("risk_raster_path")
     risk_values = None
     if risk_path:
-        _risk_ds, risk_band = _aligned_band(risk_path, 1, arr_ds)
+        _risk_ds, risk_band = _aligned_band(
+            risk_path, params.get("risk_raster_band_index", 1), arr_ds
+        )
         risk_values = risk_band.ReadAsArray().astype(np.float64)
         risk_nodata = risk_band.GetNoDataValue()
         if risk_nodata is not None:
@@ -644,47 +658,84 @@ def compute_plan_local(
     if progress_callback:
         progress_callback(62.0)
     land_type_labels_json = land_type_labels or None
-    bau_summary = compute_bau_rate(
-        status_baseline_path=params["status_baseline_path"],
-        status_baseline_band_index=params.get("status_baseline_band_index", 1),
-        status_reporting_path=params.get("status_reporting_path"),
-        status_reporting_band_index=params.get("status_reporting_band_index", 1),
-        year_initial=params["year_initial"],
-        year_final=params["year_final"],
-        target_year=params["target_year"],
-        zones_path=params.get("jurisdictions_path"),
-        land_type_path=params.get("land_type_path"),
-        land_type_band_index=params.get("land_type_band_index", 1),
-        land_type_labels=land_type_labels_json,
-        status_baseline_type=params.get("status_baseline_type", "auto"),
-        status_reporting_type=params.get("status_reporting_type", "auto"),
-        aoi=aoi,
-        progress_callback=lambda pct: (
-            progress_callback(62.0 + pct * 0.15) if progress_callback else None
-        ),
-        killed_callback=killed_callback,
-    )
+    bau_kwargs = {
+        "status_baseline_path": params["status_baseline_path"],
+        "status_baseline_band_index": params.get("status_baseline_band_index", 1),
+        "status_reporting_path": params.get("status_reporting_path"),
+        "status_reporting_band_index": params.get("status_reporting_band_index", 1),
+        "year_initial": params["year_initial"],
+        "year_final": params["year_final"],
+        "target_year": params["target_year"],
+        "zones_path": params.get("jurisdictions_path"),
+        "land_type_path": params.get("land_type_path"),
+        "land_type_band_index": params.get("land_type_band_index", 1),
+        "land_type_labels": land_type_labels_json,
+        "status_baseline_type": params.get("status_baseline_type", "auto"),
+        "status_reporting_type": params.get("status_reporting_type", "auto"),
+        "aoi": aoi,
+        "killed_callback": killed_callback,
+    }
     scenario_path = str(job_output_path.with_suffix("")) + "_scenario.tif"
-    scenario_summary, scenario_raster = apply_allocation_scenario(
-        arr_path=arr_path,
-        arr_band_index=arr_band_index,
-        allocation_path=written_allocation,
-        interventions=params.get("interventions", []),
-        output_path=scenario_path,
-        land_type_path=params.get("land_type_path"),
-        land_type_band_index=params.get("land_type_band_index", 1),
-        land_type_labels=land_type_labels,
-        land_cover_path=params.get("scope_land_cover_path"),
-        land_cover_band_index=params.get("scope_land_cover_band_index", 1),
-        zones_path=params.get("jurisdictions_path"),
-        risk_path=risk_path,
-        aoi=aoi,
-        optimization_report=optimization_report,
-        progress_callback=lambda pct: (
-            progress_callback(77.0 + pct * 0.15) if progress_callback else None
-        ),
-        killed_callback=killed_callback,
-    )
+    scenario_kwargs = {
+        "arr_path": arr_path,
+        "arr_band_index": arr_band_index,
+        "allocation_path": written_allocation,
+        "interventions": params.get("interventions", []),
+        "land_type_path": params.get("land_type_path"),
+        "land_type_band_index": params.get("land_type_band_index", 1),
+        "land_type_labels": land_type_labels,
+        "land_cover_path": params.get("scope_land_cover_path"),
+        "land_cover_band_index": params.get("scope_land_cover_band_index", 1),
+        "zones_path": params.get("jurisdictions_path"),
+        "risk_path": risk_path,
+        "risk_band_index": params.get("risk_raster_band_index", 1),
+        "aoi": aoi,
+        "optimization_report": optimization_report,
+        "killed_callback": killed_callback,
+    }
+    optimization_settings = params.get("optimization_settings") or {}
+    worker_threads = int(optimization_settings.get("worker_threads", 1))
+    if not 1 <= worker_threads <= 16:
+        raise ValueError("Parallel analysis tasks must be between 1 and 16.")
+    evaluation_timings = {}
+
+    def run_bau(progress=None):
+        started = time.monotonic()
+        result = compute_bau_rate(**bau_kwargs, progress_callback=progress)
+        evaluation_timings["bau_evaluation"] = time.monotonic() - started
+        return result
+
+    def run_scenario(progress=None):
+        started = time.monotonic()
+        result = apply_allocation_scenario(
+            **scenario_kwargs, output_path=scenario_path, progress_callback=progress
+        )
+        evaluation_timings["scenario_evaluation"] = time.monotonic() - started
+        return result
+
+    if worker_threads > 1:
+        with ContextThreadPoolExecutor(max_workers=2) as executor:
+            bau_future = executor.submit(run_bau)
+            scenario_future = executor.submit(run_scenario)
+            bau_summary = bau_future.result()
+            scenario_summary, scenario_raster = scenario_future.result()
+        if progress_callback:
+            progress_callback(92.0)
+    else:
+        bau_summary = run_bau(
+            progress=lambda pct: (
+                progress_callback(62.0 + pct * 0.15) if progress_callback else None
+            ),
+        )
+        if progress_callback:
+            progress_callback(77.0)
+        scenario_summary, scenario_raster = run_scenario(
+            progress=lambda pct: (
+                progress_callback(77.0 + pct * 0.15) if progress_callback else None
+            ),
+        )
+    optimization_report.setdefault("runtime_seconds", {}).update(evaluation_timings)
+    optimization_report["parallel_analysis_tasks"] = worker_threads > 1
     projection_summary = project_scenario_against_bau(
         bau_summary, scenario_summary, params["target_year"]
     )

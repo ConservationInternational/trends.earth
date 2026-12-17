@@ -2070,6 +2070,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsNone(draft["optimization_settings"]["compactness_strength"])
             self.assertEqual(draft["optimization_settings"]["risk_bins"], 32)
             self.assertEqual(draft["optimization_settings"]["max_strata"], 2_000_000)
+            self.assertEqual(draft["optimization_settings"]["compactness_mode"], "auto")
+            self.assertEqual(draft["optimization_settings"]["threads"], 0)
+            self.assertEqual(draft["optimization_settings"]["worker_threads"], 1)
             self.assertEqual(
                 draft["optimization_settings"]["compactness_balance"], "auto"
             )
@@ -2089,6 +2092,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
 
             draft["optimization_settings"].update(
                 compactness=False,
+                compactness_mode="greedy",
+                threads=2,
+                worker_threads=2,
                 compactness_balance="efficient",
                 compactness_max_loss_percent=12,
                 compactness_adjacency="any_intervention",
@@ -2116,6 +2122,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             restored = panel.scenario_editor.draft_values()
             settings = restored["optimization_settings"]
             self.assertFalse(settings["compactness"])
+            self.assertEqual(settings["compactness_mode"], "greedy")
+            self.assertEqual(settings["threads"], 2)
+            self.assertEqual(settings["worker_threads"], 2)
             self.assertEqual(settings["compactness_balance"], "efficient")
             self.assertEqual(settings["compactness_max_loss_percent"], 12)
             self.assertEqual(settings["compactness_adjacency"], "any_intervention")
@@ -2508,6 +2517,74 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 self.assertNotIn("id", exported["setup"])
                 self.assertEqual(workflow.exceptions + workflow.errors, [])
 
+    def test_plan_reuses_arr_loss_probability_and_band(self):
+        with self.workflow() as workflow:
+            panel = workflow.panel
+            for key in ("arr", "land_types"):
+                actions = (
+                    panel.step_buttons[key].parentWidget().layout().itemAt(0).layout()
+                )
+                self.assertIsInstance(actions, QtWidgets.QHBoxLayout)
+                self.assertLess(
+                    actions.indexOf(panel.combos[key]),
+                    actions.indexOf(panel.map_buttons[key]),
+                )
+                self.assertLess(
+                    actions.indexOf(panel.map_buttons[key]),
+                    actions.indexOf(panel.step_buttons[key]),
+                )
+            risk_path = write_raster(
+                workflow.inputs / "loss-probability.tif",
+                [
+                    np.full((SIZE, SIZE), 0.2, dtype=np.float32),
+                    np.full((SIZE, SIZE), 0.4, dtype=np.float32),
+                ],
+            )
+
+            def configure_arr(dialog):
+                select_job_band(
+                    dialog.combo_status,
+                    workflow.baselines["baseline"].id,
+                    dialog,
+                    "status",
+                )
+                dialog.chk_use_risk.setChecked(True)
+                dialog._risk_path = str(risk_path)
+                dialog.spin_risk_band.setValue(2)
+                dialog.chk_risk_probability.setChecked(True)
+
+            workflow.dialog_actions.append(configure_arr)
+            panel.step_buttons["arr"].click()
+            QtWidgets.QApplication.processEvents()
+            workflow.select_baseline("baseline")
+            panel.years["target_year"].setValue(2030)
+
+            def configure_goal(dialog):
+                dialog.name_edit.setText("Net improvement")
+                dialog.amount.setValue(0.1)
+                dialog.counting.setCurrentIndex(dialog.counting.findData("net_bau"))
+
+            submit_plan_row(panel.scenario_editor, "target", configure_goal)
+            editor = panel.scenario_editor
+            self.assertFalse(hasattr(editor, "risk_path"))
+            self.assertNotIn(
+                "risk_raster_path",
+                editor.draft_values()["optimization_settings"],
+            )
+            editor.compactness.setChecked(False)
+
+            run_params = panel._scenario_params(check_files=True)
+            self.assertEqual(run_params["risk_raster_path"], str(risk_path))
+            self.assertEqual(run_params["risk_raster_band_index"], 2)
+            self.assertIn("risk_raster_path", run_params["input_checksums"])
+
+            panel.step_buttons["scenario"].click()
+            QtWidgets.QApplication.processEvents()
+            self.assertEqual(workflow.exceptions + workflow.errors, [])
+            plan = workflow.submitted[-1]
+            self.assertEqual(plan.params["risk_raster_path"], str(risk_path))
+            self.assertEqual(plan.params["risk_raster_band_index"], 2)
+
     def test_panel_runs_optimized_allocation_and_bau_evaluation(self):
         from importlib.util import find_spec
 
@@ -2546,6 +2623,7 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 editor.draft_values()["optimization_settings"]["planning_unit_size_km"]
             )
             editor.restore(setup)
+            editor.worker_threads.setValue(2)
             workflow.panel.setup_name_edit.setText("Optimized test plan")
             workflow.panel.setup_name_save_button.click()
             run_params = workflow.panel._scenario_params(check_files=True)
@@ -2564,6 +2642,13 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             optimization = report_data["optimization"]
             self.assertEqual(optimization["settings"]["planning_unit_size_km"], 3.25)
             self.assertEqual(optimization["planning_units"]["cell_width_pixels"], 3)
+            runtime = optimization["runtime_seconds"]
+            self.assertGreaterEqual(runtime["planning_units"], 0)
+            self.assertGreaterEqual(runtime["compactness"], 0)
+            self.assertTrue(optimization["parallel_analysis_tasks"])
+            self.assertIn("bau_evaluation", runtime)
+            self.assertIn("scenario_evaluation", runtime)
+            self.assertIn("timings_seconds", optimization["compactness"])
             self.assertEqual(
                 report_data["optimization"]["scope_labels"]["goals"][
                     run_params["goals"][0]["id"]
@@ -2571,12 +2656,16 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 "West",
             )
             self.assertTrue(Path(plan.results.uri.uri).is_file())
+            run_arr_from_panel(workflow)
             workflow.panel._setup()["comparison_job_id"] = str(plan.id)
             workflow.panel.step_buttons["scenario"].click()
             QtWidgets.QApplication.processEvents()
             self.assertEqual(workflow.exceptions + workflow.errors, [])
             comparison_plan = workflow.submitted[-1]
             self.assertNotEqual(comparison_plan.id, plan.id)
+            self.assertNotEqual(
+                comparison_plan.params["arr_layer_path"], plan.params["arr_layer_path"]
+            )
             self.assertEqual(
                 comparison_plan.status, te_jobs.JobStatus.GENERATED_LOCALLY
             )

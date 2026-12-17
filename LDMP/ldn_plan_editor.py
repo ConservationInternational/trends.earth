@@ -1109,20 +1109,50 @@ class LDNPlanEditor(QtWidgets.QWidget):
         else:
             self.backend.addItem("HiGHS via highspy (parallel)", "highspy")
         form.addRow(self.tr("Solver"), self.backend)
+        self.threads = QtWidgets.QSpinBox()
+        self.threads.setRange(0, 64)
+        self.threads.setSpecialValueText(self.tr("Automatic"))
+        self.threads.setSuffix(self.tr(" threads"))
+        self.threads.setToolTip(
+            self.tr(
+                "Maximum HiGHS solver threads. Automatic lets HiGHS choose. "
+                "This setting applies only when HiGHS via highspy is selected."
+            )
+        )
+        form.addRow(self.tr("Solver threads"), self.threads)
+        self.backend.currentIndexChanged.connect(self._update_solver_widgets)
+        self.worker_threads = QtWidgets.QSpinBox()
+        self.worker_threads.setRange(1, 16)
+        self.worker_threads.setSuffix(self.tr(" workers"))
+        self.worker_threads.setToolTip(
+            self.tr(
+                "Run independent scenario and baseline evaluations concurrently "
+                "when set above 1. This can increase peak memory use."
+            )
+        )
+        form.addRow(self.tr("Parallel analysis tasks"), self.worker_threads)
         self.time_limit = QtWidgets.QSpinBox()
         self.time_limit.setRange(1, 3600)
         self.time_limit.setValue(600)
-        form.addRow(self.tr("Maximum run time (seconds)"), self.time_limit)
+        self.time_limit.setToolTip(
+            self.tr(
+                "Budget for allocation optimization. Synchronous model setup "
+                "cannot be interrupted and may exceed the budget; raster "
+                "preparation and output/report writing add time beyond it."
+            )
+        )
+        form.addRow(self.tr("Optimization time budget (seconds)"), self.time_limit)
         self.risk_bins = QtWidgets.QSpinBox()
         self.risk_bins.setRange(2, 1024)
         self.risk_bins.setToolTip(
             self.tr(
-                "Number of quantile classes used for the loss-risk raster. "
+                "Number of quantile classes used for the optional loss-probability "
+                "raster configured in ARR classification. "
                 "Value-layer and cost class counts are set in each value layer's "
                 "and intervention's editor and are not affected by this setting."
             )
         )
-        form.addRow(self.tr("Risk classes"), self.risk_bins)
+        form.addRow(self.tr("Loss-risk classes"), self.risk_bins)
         self.planning_unit_size = QtWidgets.QDoubleSpinBox()
         self.planning_unit_size.setDecimals(3)
         self.planning_unit_size.setRange(0, 40_000)
@@ -1149,15 +1179,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             )
         )
         form.addRow(self.tr("Maximum planning strata"), self.max_strata)
-        self.risk_path = QtWidgets.QLineEdit()
-        risk_browse = QtWidgets.QPushButton(self.tr("Browse..."))
-        risk_browse.clicked.connect(lambda: self._browse_raster(self.risk_path))
-        risk_row = QtWidgets.QHBoxLayout()
-        risk_row.addWidget(self.risk_path)
-        risk_row.addWidget(risk_browse)
-        risk_widget = QtWidgets.QWidget()
-        risk_widget.setLayout(risk_row)
-        form.addRow(self.tr("Loss-risk raster"), risk_widget)
         layout.addWidget(advanced)
 
         self.compactness = QtWidgets.QCheckBox(
@@ -1174,6 +1195,18 @@ class LDNPlanEditor(QtWidgets.QWidget):
         compact_group = QgsCollapsibleGroupBox(self.tr("Advanced compactness settings"))
         compact_form = QtWidgets.QFormLayout(compact_group)
         compact_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.compactness_mode = QtWidgets.QComboBox()
+        self.compactness_mode.addItem(self.tr("Automatic"), "auto")
+        self.compactness_mode.addItem(self.tr("Fast (greedy)"), "greedy")
+        self.compactness_mode.addItem(self.tr("Full (MILP)"), "full")
+        self.compactness_mode.setToolTip(
+            self.tr(
+                "Automatic uses the exact compactness model only for smaller "
+                "problems and falls back to the faster greedy method for larger "
+                "ones. Full still respects the candidate safety limit."
+            )
+        )
+        compact_form.addRow(self.tr("Optimization method"), self.compactness_mode)
         self.compactness_balance = QtWidgets.QComboBox()
         self.compactness_balance.addItem(self.tr("Automatic"), "auto")
         self.compactness_balance.addItem(self.tr("More efficient"), "efficient")
@@ -1241,12 +1274,14 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.combination,
             self.tolerance,
             self.backend,
+            self.threads,
+            self.worker_threads,
             self.time_limit,
             self.risk_bins,
             self.planning_unit_size,
             self.max_strata,
-            self.risk_path,
             self.compactness,
+            self.compactness_mode,
             self.compactness_balance,
             self.compactness_max_loss,
             self.compactness_combine_interventions,
@@ -1615,7 +1650,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "degraded land counts like effective area. Avoid and Reduce count "
                 "effective area times the BAU loss-risk probability, because land "
                 "that would not have degraded gains nothing. Needs a loss-risk "
-                "raster."
+                "probability raster selected in ARR classification."
             ),
         }
 
@@ -2297,6 +2332,9 @@ class LDNPlanEditor(QtWidgets.QWidget):
         self.backend.setCurrentIndex(
             max(0, self.backend.findData(settings.get("solver_backend", "scipy")))
         )
+        self.threads.setValue(int(settings.get("threads", 0)))
+        self.worker_threads.setValue(int(settings.get("worker_threads", 1)))
+        self._update_solver_widgets()
         self.time_limit.setValue(int(settings.get("max_run_seconds", 600)))
         # Keep settings that have no widget (e.g. candidate limit) when saving.
         self._settings = copy.deepcopy(settings)
@@ -2304,13 +2342,20 @@ class LDNPlanEditor(QtWidgets.QWidget):
             "value_bins",
             "cost_risk_bins",
             "cost_raster_path",
-            "compactness_mode",
             "compactness_weight",
             "compactness_slack_percent",
             "compactness_mip_gap",
         ):
             self._settings.pop(key, None)
         self.compactness.setChecked(settings.get("compactness", True) is True)
+        self.compactness_mode.setCurrentIndex(
+            max(
+                0,
+                self.compactness_mode.findData(
+                    settings.get("compactness_mode", "auto")
+                ),
+            )
+        )
         self.compactness_balance.setCurrentIndex(
             max(
                 0,
@@ -2330,7 +2375,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             int(settings.get("compactness_time_limit_seconds") or 0)
         )
         self._update_compactness_widgets()
-        self.risk_path.setText(settings.get("risk_raster_path") or "")
         self._render_tables()
 
     def _validate_record(self, kind, record, regions=None):
@@ -2606,9 +2650,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "planning_unit_size_km": self.planning_unit_size.value() or None,
                 "solver_backend": self.backend.currentData(),
                 "max_run_seconds": self.time_limit.value(),
-                "threads": 0,
-                "risk_raster_path": self.risk_path.text().strip() or None,
+                "threads": self.threads.value(),
+                "worker_threads": self.worker_threads.value(),
                 "compactness": self.compactness.isChecked(),
+                "compactness_mode": self.compactness_mode.currentData(),
                 "compactness_balance": self.compactness_balance.currentData(),
                 "compactness_max_loss_percent": self.compactness_max_loss.value(),
                 "compactness_strength": None,
@@ -2694,6 +2739,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
 
     def _restore_compactness_defaults(self):
         self.compactness.setChecked(True)
+        self.compactness_mode.setCurrentIndex(self.compactness_mode.findData("auto"))
         self.compactness_balance.setCurrentIndex(
             self.compactness_balance.findData("auto")
         )
@@ -2704,9 +2750,13 @@ class LDNPlanEditor(QtWidgets.QWidget):
     def _update_compactness_widgets(self, *_args):
         enabled = self.compactness.isChecked()
         for widget in (
+            self.compactness_mode,
             self.compactness_balance,
             self.compactness_max_loss,
             self.compactness_combine_interventions,
             self.compactness_time_limit,
         ):
             widget.setEnabled(enabled)
+
+    def _update_solver_widgets(self, *_args):
+        self.threads.setEnabled(self.backend.currentData() == "highspy")

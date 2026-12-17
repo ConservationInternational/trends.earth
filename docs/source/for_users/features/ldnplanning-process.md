@@ -245,12 +245,19 @@ overall run time limit; **Restore defaults** resets the checkbox and compactness
 settings. The report summarizes the compactness trade-off and changes in
 boundary and patch statistics.
 
-If the plan has more than about 3,000,000 candidate combinations of planning
-area and intervention, or the time limit runs out first, the exact compactness
-solve is skipped and a faster approximate grouping is used. Targets, budgets and
-limits are still met, but areas may be more scattered. The plan's result
-summary then shows **Exact compactness solve skipped**, and the report explains
-why.
+**Optimization method** defaults to **Automatic**: it attempts the exact
+compactness MILP up to 25,000 candidate area-intervention combinations and uses
+the faster greedy placement above that. **Fast (greedy)** skips the MILP;
+**Full (MILP)** permits up to the 100,000-candidate safety limit. Targets,
+budgets and limits remain in force in every mode. A skipped exact solve is
+reported with its reason. The report also separates model setup and solver
+timings, so a solver time limit does not obscure time spent loading a large
+model. Solver calls use the remaining optimization budget, but synchronous
+model setup cannot be interrupted and may exceed it; raster preparation and
+output/report writing also add time.
+
+**Solver threads** is **Automatic** by default and controls HiGHS when using
+the highspy backend; SciPy does not expose this setting.
 
 Compactness is not functional connectivity. It does not evaluate paths,
 corridors, or whether selected areas connect to habitat or to each other. A

@@ -247,6 +247,47 @@ class PlanningDatasetTests(unittest.TestCase):
             dialog.close()
             parent.close()
 
+    def test_arr_loss_probability_option_records_risk_band(self):
+        parent = QtWidgets.QWidget()
+        parent.cache_refresh_about_to_begin = Mock()
+        parent.cache_refresh_finished = Mock()
+        parent.refreshing_filesystem_cache = False
+        dialog = DlgCalculateLDNPlanningARR(
+            Mock(),
+            KNOWN_SCRIPTS[DlgCalculateLDNPlanningARR.LOCAL_SCRIPT_NAME],
+            parent,
+        )
+        selected = SimpleNamespace(
+            path=Path("/input/status.tif"),
+            band_index=1,
+            band_info=SimpleNamespace(name=ld_config.SDG_BAND_NAME, metadata={}),
+            job=SimpleNamespace(id="status-job"),
+        )
+        dialog.aoi = None
+        dialog.combo_status.get_current_band = Mock(return_value=selected)
+        dialog.chk_use_risk.setChecked(True)
+        dialog._risk_path = "/input/risk.tif"
+        dialog.spin_risk_band.setValue(2)
+        dialog.chk_risk_probability.setChecked(True)
+        try:
+            with (
+                patch("LDMP.calculate.DlgCalculateBase.btn_calculate", return_value=True),
+                patch.object(job_manager, "submit_local_job_as_qgstask") as submit,
+                patch.object(
+                    QtWidgets.QMessageBox,
+                    "question",
+                    return_value=QtWidgets.QMessageBox.Yes,
+                ),
+            ):
+                dialog.btn_calculate()
+            params = submit.call_args.args[0]
+            self.assertEqual(params["risk_layer_path"], "/input/risk.tif")
+            self.assertEqual(params["risk_band_index"], 2)
+            self.assertTrue(params["risk_probability_for_loss"])
+        finally:
+            dialog.close()
+            parent.close()
+
     def test_planning_dialogs_record_encoding_from_selected_band(self):
         parent = QtWidgets.QWidget()
         parent.cache_refresh_about_to_begin = Mock()

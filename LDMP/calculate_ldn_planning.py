@@ -207,7 +207,7 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
         degraded overall but whose LPD is class 3 ("stable but stressed") are
         flagged as *Reduce* (at risk) instead of *Avoid*. LPD classes 1/2 are
         already degraded (hence Reverse) and cannot supply the at-risk signal.
-      - Custom risk layer (optional binary raster; >0 = at risk → *Reduce*).
+      - Custom risk layer (optional; values above the threshold → *Reduce*).
     """
 
     LOCAL_SCRIPT_NAME: str = "ldn-planning-arr"
@@ -301,8 +301,22 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
         risk_form.addRow(
             self.tr("At risk when value exceeds"), self.spin_risk_threshold
         )
+        self.chk_risk_probability = QtWidgets.QCheckBox(
+            self.tr("Use this same raster as a loss probability for planning")
+        )
+        self.chk_risk_probability.setToolTip(
+            self.tr(
+                "Enable only when raster values are probabilities from 0 to 1. "
+                "The selected band will also estimate avoided losses in plan "
+                "accounting; otherwise, the raster is used only to classify "
+                "Avoid and Reduce."
+            )
+        )
+        self.chk_risk_probability.setEnabled(False)
+        inner_risk.addWidget(self.chk_risk_probability)
 
         self.chk_use_risk.toggled.connect(self.btn_select_risk.setEnabled)
+        self.chk_use_risk.toggled.connect(self.chk_risk_probability.setEnabled)
         self.btn_select_risk.clicked.connect(self._select_risk)
 
         self.execution_name_le = _add_task_name(layout, "LDN Planning — ARR")
@@ -322,6 +336,10 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
                 "<p>With no optional input, non-degraded pixels default to Avoid. "
                 "With LPD data, class 3 is at risk; with a risk raster, values "
                 "above the threshold are at risk.</p>"
+                "<p>A risk raster can also estimate avoided losses in a plan when "
+                "its values are probabilities from 0 to 1. Select that option only "
+                "for a probability raster; other risk scores are used for "
+                "classification only.</p>"
                 "<p>If supplied data are missing, non-degraded pixels remain "
                 "unclassified. Check the assignment-reason band.</p>"
                 "<p><a href='https://docs.trends.earth/en/latest/for_users/training/ldnplanning.html'>"
@@ -419,6 +437,9 @@ class DlgCalculateLDNPlanningARR(DlgCalculateBase):
             "risk_layer_path": risk_path,
             "risk_band_index": self.spin_risk_band.value(),
             "risk_threshold": self.spin_risk_threshold.value(),
+            "risk_probability_for_loss": (
+                bool(self.chk_risk_probability.isChecked()) and risk_path is not None
+            ),
             "year_initial": meta.get(
                 "year_initial", meta.get("reporting_year_initial")
             ),

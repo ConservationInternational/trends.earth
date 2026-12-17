@@ -54,7 +54,8 @@ def new_setup(area=None):
             "solver_backend": "scipy",
             "max_run_seconds": 600,
             "threads": 0,
-            "risk_raster_path": None,
+            "worker_threads": 1,
+            "compactness_mode": "auto",
         },
         "task_name": "New setup",
         "inputs": {
@@ -435,20 +436,30 @@ class PlanningPanel(QtWidgets.QWidget):
         self.result_summary_labels = {}
         self.export_buttons = {}
         self._lineage_states = {}
+        self.input_group = QtWidgets.QGroupBox(self.tr("ARR and land types"))
+        self.input_group.setObjectName("ldnPlanningInputs")
+        self.input_layout = QtWidgets.QVBoxLayout(self.input_group)
+        self.section_layouts["prepare"].addWidget(self.input_group)
         for key, label, _result, bands in RESULTS:
-            group = (
-                QtWidgets.QWidget()
-                if key == "scenario"
-                else QtWidgets.QGroupBox(self.tr(label))
-            )
+            group = QtWidgets.QWidget()
             inner = QtWidgets.QVBoxLayout(group)
-            if key == "scenario":
+            is_input = key in ("arr", "land_types")
+            if is_input:
                 inner.setContentsMargins(0, 0, 0, 0)
             combo = QtWidgets.QComboBox()
             combo.currentIndexChanged.connect(
                 lambda _index, k=key: self._selection_changed(k)
             )
-            inner.addWidget(combo)
+            if is_input:
+                input_row = QtWidgets.QHBoxLayout()
+                input_label = QtWidgets.QLabel(
+                    self.tr("ARR") if key == "arr" else self.tr("Land types")
+                )
+                input_label.setMinimumWidth(80)
+                input_row.addWidget(input_label)
+                input_row.addWidget(combo, 1)
+            else:
+                inner.addWidget(combo)
             status = QtWidgets.QLabel()
             status.setWordWrap(True)
             status_row = QtWidgets.QHBoxLayout()
@@ -456,9 +467,9 @@ class PlanningPanel(QtWidgets.QWidget):
             status_icon.setFixedSize(18, 18)
             status_row.addWidget(status_icon)
             status_row.addWidget(status, 1)
-            inner.addLayout(status_row)
             result_summary = QtWidgets.QLabel()
             result_summary.setWordWrap(True)
+            inner.addLayout(status_row)
             inner.addWidget(result_summary)
             step_button = QtWidgets.QPushButton()
             step_button.clicked.connect(lambda _checked=False, k=key: self._run_step(k))
@@ -468,22 +479,33 @@ class PlanningPanel(QtWidgets.QWidget):
                     "Inspect its settings before creating a new result."
                 )
             )
-            inner.addWidget(step_button)
-            row = QtWidgets.QVBoxLayout()
             map_button = QtWidgets.QPushButton(
                 self.tr("Open map") if key == "scenario" else self.tr("Map")
             )
             map_button.clicked.connect(
                 lambda _checked=False, k=key, b=bands: self._show_map(k, b)
             )
-            row.addWidget(map_button)
             export_button = QtWidgets.QPushButton(self.tr("Open report"))
             export_button.clicked.connect(
                 lambda _checked=False, k=key: self._export_scenario_report(k)
             )
             export_button.setVisible(key == "scenario")
-            row.addWidget(export_button)
-            inner.addLayout(row)
+            if is_input:
+                map_button.setToolTip(self.tr("Load the selected result onto the map."))
+                map_button.setAccessibleName(self.tr("Map %s") % label)
+                step_button.setText(
+                    self.tr("Classify...") if key == "arr" else self.tr("Define...")
+                )
+                step_button.setAccessibleName(self.tr("Revise %s") % label)
+                input_row.addWidget(map_button)
+                input_row.addWidget(step_button)
+                inner.insertLayout(0, input_row)
+            else:
+                inner.addWidget(step_button)
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(map_button)
+                row.addWidget(export_button)
+                inner.addLayout(row)
             self.combos[key] = combo
             self.status_labels[key] = status
             self.status_icons[key] = status_icon
@@ -491,22 +513,13 @@ class PlanningPanel(QtWidgets.QWidget):
             self.map_buttons[key] = map_button
             self.result_summary_labels[key] = result_summary
             self.export_buttons[key] = export_button
-            section_key = {
-                "arr": "prepare",
-                "land_types": "prepare",
-                "scenario": "scenario",
-            }[key]
             if key == "scenario":
                 self._build_scenario_editor()
             target_layout = (
-                self.results_layout
-                if key == "scenario"
-                else self.section_layouts[section_key]
+                self.results_layout if key == "scenario" else self.input_layout
             )
             target_layout.addWidget(group)
-            if key == "arr":
-                # The projection years prefill from the selected ARR result.
-                target_layout.addWidget(self.context_group)
+        self.section_layouts["prepare"].addWidget(self.context_group)
         self.section_layouts["prepare"].addWidget(self.input_context_group)
         self.scroll = scroll
         body_layout.addStretch()
@@ -523,6 +536,12 @@ class PlanningPanel(QtWidgets.QWidget):
                     QtWidgets.QSizePolicy.Policy.Expanding,
                     QtWidgets.QSizePolicy.Policy.Fixed,
                 )
+        for key in ("arr", "land_types"):
+            for button in (self.step_buttons[key], self.map_buttons[key]):
+                button.setSizePolicy(
+                    QtWidgets.QSizePolicy.Policy.Fixed,
+                    QtWidgets.QSizePolicy.Policy.Fixed,
+                )
         for section_key, section in self.section_groups.items():
             section.collapsedStateChanged.connect(
                 lambda _checked, key=section_key: self._save_view_state(key)
@@ -535,6 +554,8 @@ class PlanningPanel(QtWidgets.QWidget):
             combo.setSizeAdjustPolicy(
                 QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
             )
+        for key in ("arr", "land_types"):
+            self.combos[key].setMinimumContentsLength(6)
         self._signals = (
             job_manager.imported_job,
             job_manager.downloaded_job_results,
@@ -2243,6 +2264,54 @@ class PlanningPanel(QtWidgets.QWidget):
             raise ValueError(self.tr("Add at least one target or objective."))
         if not plan["interventions"]:
             raise ValueError(self.tr("Add at least one intervention."))
+        arr_params = arr.params or {}
+        if arr_params.get("risk_probability_for_loss") is True:
+            risk_path = arr_params.get("risk_layer_path")
+            if not risk_path:
+                raise ValueError(
+                    self.tr(
+                        "The ARR classification marks a loss probability but has "
+                        "no recorded risk raster. Recreate the classification."
+                    )
+                )
+            risk_band_index = int(arr_params.get("risk_band_index", 1))
+            if check_files:
+                recorded_checksums = arr_params.get("risk_input_checksums")
+                if not recorded_checksums:
+                    raise ValueError(
+                        self.tr(
+                            "The ARR loss-probability input has no recorded "
+                            "provenance. Recreate the classification."
+                        )
+                    )
+                if not checksums_match(
+                    recorded_checksums, dataset_checksums(risk_path)
+                ):
+                    raise ValueError(
+                        self.tr(
+                            "The ARR loss-probability raster changed after "
+                            "classification. Recreate the classification."
+                        )
+                    )
+        else:
+            # Keep older setups working; new setups source loss probability
+            # from the selected ARR classification instead.
+            risk_path = plan["optimization_settings"].get("risk_raster_path")
+            risk_band_index = 1
+        if (
+            any(
+                goal.get("counting") in ("net_bau", "net_improvement_vs_bau")
+                for goal in plan["goals"]
+            )
+            and not risk_path
+        ):
+            raise ValueError(
+                self.tr(
+                    "Net improvement vs BAU needs a 0–1 loss-probability raster. "
+                    "Select a custom risk raster in ARR classification and mark it "
+                    "as a loss probability."
+                )
+            )
         selected_region_ids = {
             region_id
             for row in [*plan["interventions"], *plan["goals"], plan["exclusions"]]
@@ -2318,9 +2387,8 @@ class PlanningPanel(QtWidgets.QWidget):
                 and params["regions"][region_id].get("path")
             }
         )
-        params["risk_raster_path"] = plan["optimization_settings"].get(
-            "risk_raster_path"
-        )
+        params["risk_raster_path"] = risk_path
+        params["risk_raster_band_index"] = risk_band_index
         params.update(
             {
                 "task_name": setup["task_name"],
@@ -2723,20 +2791,28 @@ class PlanningPanel(QtWidgets.QWidget):
             button = self.step_buttons[key]
             button.setEnabled(True)
             button_labels = {
-                "arr": (
-                    self.tr("Classify land..."),
-                    self.tr("Revise classification..."),
-                ),
-                "land_types": (
-                    self.tr("Define land types..."),
-                    self.tr("Revise land types..."),
-                ),
+                "arr": (self.tr("Classify..."), self.tr("Revise...")),
+                "land_types": (self.tr("Define..."), self.tr("Revise...")),
                 "scenario": (
                     self.tr("Optimize and run plan"),
                     self.tr("Run plan again"),
                 ),
             }
             button.setText(button_labels[key][bool(selection)])
+            if key in ("arr", "land_types"):
+                if key == "arr":
+                    accessible_name = (
+                        self.tr("Revise ARR classification")
+                        if selection
+                        else self.tr("Classify ARR")
+                    )
+                else:
+                    accessible_name = (
+                        self.tr("Revise land types")
+                        if selection
+                        else self.tr("Define land types")
+                    )
+                button.setAccessibleName(accessible_name)
             self.map_buttons[key].setEnabled(job is not None)
             self.export_buttons[key].setEnabled(job is not None)
             self.result_summary_labels[key].setText(

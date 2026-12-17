@@ -60,7 +60,10 @@ not degraded overall:
   Reduce. LPD classes 1 and 2 are already represented by the overall degraded
   status and do not provide the Reduce signal.
 * A custom risk raster assigns pixels above the configured threshold to
-  Reduce.
+  Reduce. The same raster can also estimate avoided losses during planning
+  when its selected band contains probabilities from 0 to 1; enable that
+  option in the ARR setup. Other risk scores are used only for classification.
+  There is no separate loss-risk raster input in run settings.
 * If neither optional input is supplied, valid non-degraded pixels default to
   **Avoid**, and local risk should be assessed separately.
 * If both optional inputs are supplied, both must contain valid values and
@@ -156,8 +159,11 @@ run if the actual number of strata is too large. Reduce class counts, use a
 coarser planning grid, or explicitly
 raise the guard if sufficient memory is available. The limit is checked
 before stratum summaries and model construction, not before all raster
-processing, so it is not a memory guarantee. **Risk classes** (default 32)
-controls the bounded loss-risk raster separately from value layers.
+processing, so it is not a memory guarantee. **Loss-risk classes** (default 32)
+controls quantile classes for the optional 0–1 loss-probability raster configured
+in ARR classification. It is separate from value-layer classes. **Net improvement
+vs BAU** accounting requires this probability raster; a classification risk
+score that is not marked as a probability is not used for loss accounting.
 
 In **Targets**, **At least** and **At most** set an amount, in ha,
 km², % of eligible area, % of selected area, or a custom unit for area, and in
@@ -224,22 +230,31 @@ trade-off:
   Turn it on when adjacent areas assigned different interventions should count
   together as one patch.
 * **Time limit** defaults to **Automatic**, which uses a share of the overall
-  run time limit. Set a number of seconds to cap the compactness search
-  directly; if it runs out of time, the best plan found so far is used.
+  solver time budget. Set a number of seconds to cap compactness optimization;
+  solver calls use the remaining budget, but synchronous model setup cannot be
+  interrupted and can exceed it. Raster preparation and output/report writing
+  also add time beyond the optimization budget.
+* **Optimization method** defaults to **Automatic**. It uses the MILP only
+  for smaller candidate sets and uses the fast greedy method above 25,000
+  candidates. **Fast (greedy)** skips the MILP; **Full (MILP)** attempts it
+  up to the 100,000-candidate safety limit.
   **Restore defaults** returns these controls to their recommended values.
 
 A plan report summarizes the compactness result, including the trade-off and
 changes in boundary and patch statistics.
 
-For very large plans (more than about 3,000,000 candidate combinations of
-planning area and intervention), or when the time limit runs out first, the
-exact compactness solve is skipped. A faster approximate method then groups
-the intervention areas, which may leave them more scattered. Targets, budgets
-and limits are still met. When this happens, the plan's result summary shows
+For large plans, Automatic may skip the exact compactness solve to avoid
+constructing a very large model. A faster approximate method then groups the
+intervention areas, which may leave them more scattered. Targets, budgets and
+limits are still met. When this happens, the plan's result summary shows
 **Exact compactness solve skipped**, and the report gives the reason under
 **Warning** and **Exact compactness solve**. To get an exact solve, plan a
-smaller area or, if the time limit was the reason, increase the **Time limit**
-under **Advanced compactness settings**.
+smaller area or select **Full (MILP)** if the problem is within the safety limit.
+
+**Solver threads** defaults to **Automatic** and applies to HiGHS via highspy.
+It is ignored by the SciPy backend. The report includes separate timings for
+planning-unit construction, LP model construction and solve, compactness
+fallback/model setup/solver stages, and allocation output.
 
 
 Compactness is not connectivity. It reduces the boundary of the treated area,

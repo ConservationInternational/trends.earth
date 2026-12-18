@@ -10,9 +10,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Trends.Earth 2.3.2\n"
+"Project-Id-Version: Trends.Earth 2.3.10\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-16 04:09+0000\n"
+"POT-Creation-Date: 2026-12-14 04:07+0000\n"
 "PO-Revision-Date: 2022-05-26 11:58+0000\n"
 "Last-Translator: Alex Zvoleff <azvoleff@conservation.org>, 2026\n"
 "Language-Team: Russian (https://app.transifex.com/conservation-international/teams/80165/ru/)\n"
@@ -169,7 +169,11 @@ msgstr ""
 "на внутринациональном уровне, если выбрать **Второй уровень**, чтобы задать "
 "провинцию или город интересующего вас региона."
 
-#: ../../source/for_users/training/settings.rst:85
+#: ../../source/for_users/training/settings.rst:84
+msgid "Country and province boundaries come from geoBoundaries."
+msgstr ""
+
+#: ../../source/for_users/training/settings.rst:87
 msgid ""
 "The `geoBoundaries Administrative Boundaries`_ provided in Trends.Earth are "
 "under the CC BY 4.0 license. The boundaries and names used, and the "
@@ -183,7 +187,7 @@ msgstr ""
 "или признания со стороны Международного общества сохранения природы, а также"
 " его партнерских организаций и участников."
 
-#: ../../source/for_users/training/settings.rst:91
+#: ../../source/for_users/training/settings.rst:93
 msgid ""
 "If using Trends.Earth for official purposes, it is recommended that users "
 "choose an official boundary provided by the designated office of their "
@@ -193,11 +197,11 @@ msgstr ""
 "рекомендуется выбирать официальные границы, предоставляемые назначенным "
 "офисом их страны."
 
-#: ../../source/for_users/training/settings.rst:101
+#: ../../source/for_users/training/settings.rst:103
 msgid "Point"
 msgstr "точка"
 
-#: ../../source/for_users/training/settings.rst:102
+#: ../../source/for_users/training/settings.rst:104
 msgid ""
 "Select this option to manually add coordinates or select a point on the map "
 "canvas."
@@ -205,11 +209,11 @@ msgstr ""
 "Выберите этот параметр, чтобы вручную добавить координаты или выбрать точку "
 "на холсте карты."
 
-#: ../../source/for_users/training/settings.rst:105
+#: ../../source/for_users/training/settings.rst:107
 msgid "Area from file"
 msgstr "Регион из файла"
 
-#: ../../source/for_users/training/settings.rst:106
+#: ../../source/for_users/training/settings.rst:108
 msgid ""
 "Select this option to upload a point or polygon of your choice. Supported "
 "formats includes shapefile, kml, kmz and geojson."
@@ -217,7 +221,7 @@ msgstr ""
 "Выберите этот параметр, чтобы загрузить точку или полигон по вашему выбору. "
 "Некоторые поддерживаемые форматы: shapefile, kml, kmz и geojson."
 
-#: ../../source/for_users/training/settings.rst:110
+#: ../../source/for_users/training/settings.rst:112
 msgid ""
 "Select **Apply a buffer to the chosen area** if you experience issues with "
 "geometries or want to"
@@ -225,17 +229,17 @@ msgstr ""
 "Выберите **Применить буфер к выбранному региону**, если у вас имеются "
 "проблемы с геометрией или вы хотите "
 
-#: ../../source/for_users/training/settings.rst:111
+#: ../../source/for_users/training/settings.rst:113
 msgid ""
 "add a buffer around a point entered in the city or coordinates options."
 msgstr ""
 "добавить буфер вокруг точки, введенной при выборе города или координат."
 
-#: ../../source/for_users/training/settings.rst:115
+#: ../../source/for_users/training/settings.rst:117
 msgid "Custom land cover classes"
 msgstr "Пользовательские классы растительного покрова"
 
-#: ../../source/for_users/training/settings.rst:116
+#: ../../source/for_users/training/settings.rst:118
 msgid ""
 "Add, remove, or edit landcover classes. The landcover scheme can be exported"
 " using the **Save** option, and loaded from an existing file using the "
@@ -245,7 +249,7 @@ msgstr ""
 "растительного покрова можно экспортировать с помощью опции **Сохранить** и "
 "загрузить из существующего файла с помощью кнопки **Загрузить**."
 
-#: ../../source/for_users/training/settings.rst:122
+#: ../../source/for_users/training/settings.rst:124
 msgid ""
 "The landcover class editor will open when the user clicks on the **Add "
 "class** or select a class in the table. Changes can be applied to the "
@@ -255,39 +259,39 @@ msgstr ""
 "**Добавить класс** или выбирает класс в таблице. Изменения могут быть "
 "применены к следующим параметрам:"
 
-#: ../../source/for_users/training/settings.rst:125
+#: ../../source/for_users/training/settings.rst:127
 msgid "**Name**: Title of the class"
 msgstr "**Имя**: заголовок класса"
 
-#: ../../source/for_users/training/settings.rst:127
+#: ../../source/for_users/training/settings.rst:129
 msgid "**Parent**: Parent class of the selected class"
 msgstr "**Родительский**: родительский класс выбранного класса"
 
-#: ../../source/for_users/training/settings.rst:129
+#: ../../source/for_users/training/settings.rst:131
 msgid "**Color**: Legend color for the class"
 msgstr "**Цвет**: цвет легенды для класса"
 
-#: ../../source/for_users/training/settings.rst:131
+#: ../../source/for_users/training/settings.rst:133
 msgid "**Code**: Unique ID given to the class"
 msgstr "**Код**: уникальный идентификатор, присвоенный классу"
 
-#: ../../source/for_users/training/settings.rst:133
+#: ../../source/for_users/training/settings.rst:135
 msgid "Click **Done** once the changes has been made."
 msgstr "Нажмите **Готово** после внесения изменений."
 
-#: ../../source/for_users/training/settings.rst:141
+#: ../../source/for_users/training/settings.rst:143
 msgid "Reports"
 msgstr "Отчеты"
 
-#: ../../source/for_users/training/settings.rst:142
+#: ../../source/for_users/training/settings.rst:144
 msgid "This contains configuration options for the Reports module."
 msgstr "Это содержит параметры конфигурации для модуля \"Отчеты\"."
 
-#: ../../source/for_users/training/settings.rst:149
+#: ../../source/for_users/training/settings.rst:151
 msgid "Template Search Path"
 msgstr "Образец пути поиска "
 
-#: ../../source/for_users/training/settings.rst:150
+#: ../../source/for_users/training/settings.rst:152
 msgid ""
 "An additional directory containing report templates (qpt files). If there "
 "are templates with the same name to those in "
@@ -299,11 +303,11 @@ msgstr ""
 "`[base_data_directory]/reports/templates`, система будет отдавать "
 "предпочтение тем, которые находятся в пути поиска, и будет использовать их."
 
-#: ../../source/for_users/training/settings.rst:154
+#: ../../source/for_users/training/settings.rst:156
 msgid "Common Report Information"
 msgstr "Информация об обычных отчетах"
 
-#: ../../source/for_users/training/settings.rst:155
+#: ../../source/for_users/training/settings.rst:157
 msgid ""
 "Common contextual information that can be modified to suit the reporting "
 "context. Any changes to the settings under this category, will be applied in"
@@ -313,7 +317,7 @@ msgstr ""
 "соответствовала особенностям отчета. Любые изменения настроек в данной "
 "категории будут применяться в последующих заданиях по созданию отчетов."
 
-#: ../../source/for_users/training/settings.rst:159
+#: ../../source/for_users/training/settings.rst:161
 msgid ""
 "These are only applicable in those report templates where the corresponding "
 "variables are used. For the default templates (that ship with the toolbox), "
@@ -324,7 +328,7 @@ msgstr ""
 "комплекте инструментов) используются только логотипы организации и текстовые"
 " переменные оговорок."
 
-#: ../../source/for_users/training/settings.rst:163
+#: ../../source/for_users/training/settings.rst:165
 msgid ""
 "**a. Organization Logo** - This is a path to an image file that can be used "
 "as a logo in the reports. By default,"
@@ -332,7 +336,7 @@ msgstr ""
 "**a. Organization Logo** — это путь к файлу изображения, которое может "
 "использоваться в отчетах в качестве логотипа. По умолчанию"
 
-#: ../../source/for_users/training/settings.rst:164
+#: ../../source/for_users/training/settings.rst:166
 msgid ""
 "it points to `trends_earth_logo_bl_small.png` that ships with the toolbox. "
 "It is available as a QGIS layout variable named "
@@ -342,7 +346,7 @@ msgstr ""
 "комплекте инструментов. Оно доступно как переменная разметки QGIS под "
 "названием :code:`te_report_organization_logo`."
 
-#: ../../source/for_users/training/settings.rst:167
+#: ../../source/for_users/training/settings.rst:169
 msgid ""
 "**b. Organization Name** - Free text corresponding to the name of the "
 "organization. It is empty by default. It is"
@@ -350,7 +354,7 @@ msgstr ""
 "**b. Organization Name** — это произвольный текст, соответствующий названию "
 "организации. По умолчанию он пуст. Он"
 
-#: ../../source/for_users/training/settings.rst:168
+#: ../../source/for_users/training/settings.rst:170
 msgid ""
 "available as a QGIS layout variable named "
 ":code:`te_report_organization_name`."
@@ -358,7 +362,7 @@ msgstr ""
 "доступен как переменная разметки QGIS под названием "
 ":code:`te_report_organization_name`."
 
-#: ../../source/for_users/training/settings.rst:170
+#: ../../source/for_users/training/settings.rst:172
 msgid ""
 "**c. Footer Text** - Free text that can be used in the footer section of "
 "reports. It is empty by default. It is"
@@ -366,13 +370,13 @@ msgstr ""
 "**c. Footer Text** — это произвольный текст, который можно использовать в "
 "разделе нижнего колонтитула в отчетах. По умолчанию он пуст. Он"
 
-#: ../../source/for_users/training/settings.rst:171
+#: ../../source/for_users/training/settings.rst:173
 msgid "available as a QGIS layout variable named :code:`te_report_footer`."
 msgstr ""
 "доступен как переменная разметки QGIS под названием "
 ":code:`te_report_footer`."
 
-#: ../../source/for_users/training/settings.rst:173
+#: ../../source/for_users/training/settings.rst:175
 msgid ""
 "**d. Disclaimer Text** - Disclaimer statement that applies to one or more "
 "elements in the reports such as data."
@@ -380,11 +384,11 @@ msgstr ""
 "**d. Disclaimer Text** — утверждение-оговорка применимо к одному или более "
 "элементов в отчетах, таких как данные."
 
-#: ../../source/for_users/training/settings.rst:174
+#: ../../source/for_users/training/settings.rst:176
 msgid "The default statement reads:"
 msgstr "По умолчанию утверждение гласит:"
 
-#: ../../source/for_users/training/settings.rst:176
+#: ../../source/for_users/training/settings.rst:178
 msgid ""
 "`The provided boundaries are from geoBoundaries (www.geoboundaries.org), and"
 " areunder the CC BY 4.0 license. The boundaries, names and designations used"
@@ -398,7 +402,7 @@ msgstr ""
 "или признания со стороны Международного общества сохранения природы, а также"
 " его партнерских организаций и участников.`"
 
-#: ../../source/for_users/training/settings.rst:180
+#: ../../source/for_users/training/settings.rst:182
 msgid ""
 "It is available as a QGIS layout variable named "
 ":code:`te_report_disclaimer`."
@@ -406,11 +410,11 @@ msgstr ""
 "Оно доступно как переменная разметки QGIS под названием "
 ":code:`te_report_disclaimer`."
 
-#: ../../source/for_users/training/settings.rst:183
+#: ../../source/for_users/training/settings.rst:185
 msgid "Log warnings in output directory"
 msgstr "Предупреждения в регистрационном файле в каталоге результатов"
 
-#: ../../source/for_users/training/settings.rst:184
+#: ../../source/for_users/training/settings.rst:186
 msgid ""
 "When checked, the output report folder will contain a html file with details"
 " of any warning or errors that arose during the report generation process. "
@@ -421,11 +425,11 @@ msgstr ""
 "создания отчета. Она полезна для исправления ошибок. По умолчанию галочка "
 "снята."
 
-#: ../../source/for_users/training/settings.rst:190
+#: ../../source/for_users/training/settings.rst:192
 msgid "Advanced"
 msgstr "продвинутый"
 
-#: ../../source/for_users/training/settings.rst:192
+#: ../../source/for_users/training/settings.rst:194
 msgid ""
 "Select the `Advanced` drop-down list to view more options within the "
 "Trends.Earth toolbox."
@@ -433,11 +437,11 @@ msgstr ""
 "Выберите раскрывающийся список `Дополнительно`, чтобы увидеть дополнительные"
 " возможности в комплекте инструментов Trends.Earth."
 
-#: ../../source/for_users/training/settings.rst:198
+#: ../../source/for_users/training/settings.rst:200
 msgid "Base data directory"
 msgstr "Каталог базовых данных"
 
-#: ../../source/for_users/training/settings.rst:199
+#: ../../source/for_users/training/settings.rst:201
 msgid ""
 "All data will be saved in the Base Data Folder. To change where data from "
 "Trends.Earth is stored select *...* button next to the Base data directory "
@@ -448,7 +452,7 @@ msgstr ""
 "находящуюся рядом с каталогом базовых данных, и выберите папку, в которой вы"
 " будете сохранять свои данные."
 
-#: ../../source/for_users/training/settings.rst:202
+#: ../../source/for_users/training/settings.rst:204
 msgid ""
 "There are several check boxes to set your preference under the Base data "
 "directory selection."
@@ -456,38 +460,38 @@ msgstr ""
 "Имеются несколько полей для галочки, где можно задать свои предпочтения при "
 "выборе каталога базовых данных."
 
-#: ../../source/for_users/training/settings.rst:204
+#: ../../source/for_users/training/settings.rst:206
 msgid "Check the boxes to:"
 msgstr "Установите флажки, чтобы:"
 
-#: ../../source/for_users/training/settings.rst:206
+#: ../../source/for_users/training/settings.rst:208
 msgid "Filter remote jobs according to local base directory"
 msgstr ""
 "Отфильтровать удаленные задания в соответствии с локальным базовым каталогом"
 
-#: ../../source/for_users/training/settings.rst:208
+#: ../../source/for_users/training/settings.rst:210
 msgid ""
 "Enable debug mode - saves detailed logging information from your session"
 msgstr ""
 "Включить режим отладки — сохраняет подробную информацию журнала из вашего "
 "сеанса"
 
-#: ../../source/for_users/training/settings.rst:210
+#: ../../source/for_users/training/settings.rst:212
 msgid "Download remotely-generated datasets automatically"
 msgstr "Автоматически загружать дистанционно созданные наборы данных"
 
-#: ../../source/for_users/training/settings.rst:212
-#: ../../source/for_users/training/settings.rst:217
+#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:219
 msgid "Do not check this if you have limited bandwidth or are working offline"
 msgstr ""
 "Не устанавливайте этот флажок, если у вас ограниченная пропускная "
 "способность или вы работаете в автономном режиме."
 
-#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:216
 msgid "Poll remote processing server periodically"
 msgstr "Периодически опрашивать дистанционный сервер обработки"
 
-#: ../../source/for_users/training/settings.rst:216
+#: ../../source/for_users/training/settings.rst:218
 msgid ""
 "This sets the frequency that the server will check for finished analyses to "
 "download automatically"
@@ -495,16 +499,16 @@ msgstr ""
 "Он устанавливает частоту, с которой сервер будет проверять завершенные "
 "анализы для автоматической загрузки."
 
-#: ../../source/for_users/training/settings.rst:219
+#: ../../source/for_users/training/settings.rst:221
 msgid "Use binaries for faster processing: Select folder to store binaries"
 msgstr ""
 "Используйте двоичные файлы для более быстрой обработки: Выберите папку для "
 "хранения двоичных файлов"
 
-#: ../../source/for_users/training/settings.rst:223
+#: ../../source/for_users/training/settings.rst:225
 msgid "LandPKS login information"
 msgstr "информация о входе в LandPKS "
 
-#: ../../source/for_users/training/settings.rst:224
+#: ../../source/for_users/training/settings.rst:226
 msgid "**Coming soon**"
 msgstr "**Скоро выйдет**"

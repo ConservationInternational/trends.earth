@@ -10,9 +10,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Trends.Earth 2.3.2\n"
+"Project-Id-Version: Trends.Earth 2.3.10\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-16 04:09+0000\n"
+"POT-Creation-Date: 2026-12-14 04:07+0000\n"
 "PO-Revision-Date: 2022-05-26 11:58+0000\n"
 "Last-Translator: Alex Zvoleff <azvoleff@conservation.org>, 2026\n"
 "Language-Team: Chinese (https://app.transifex.com/conservation-international/teams/80165/zh/)\n"
@@ -144,7 +144,11 @@ msgid ""
 "province or city for your region of interest."
 msgstr "从**一级**下拉列表中选择一个国家。可以使用**二级**选择来确定感兴趣区域的省或市，从而进行次国家分析。"
 
-#: ../../source/for_users/training/settings.rst:85
+#: ../../source/for_users/training/settings.rst:84
+msgid "Country and province boundaries come from geoBoundaries."
+msgstr ""
+
+#: ../../source/for_users/training/settings.rst:87
 msgid ""
 "The `geoBoundaries Administrative Boundaries`_ provided in Trends.Earth are "
 "under the CC BY 4.0 license. The boundaries and names used, and the "
@@ -155,95 +159,95 @@ msgstr ""
 "Trends.Earth 中提供的 `geoBoundaries 行政边界`_ 遵循 CC BY 4.0 许可协议。Trends.Earth "
 "中所使用的边界、名称及其标识，并不代表保护国际基金会或其合作伙伴组织及贡献者对其的官方认可或接受。"
 
-#: ../../source/for_users/training/settings.rst:91
+#: ../../source/for_users/training/settings.rst:93
 msgid ""
 "If using Trends.Earth for official purposes, it is recommended that users "
 "choose an official boundary provided by the designated office of their "
 "country."
 msgstr "如果使用Trends.Earth作为官方用途，建议用户选择其国家指定办公室提供的官方边界。"
 
-#: ../../source/for_users/training/settings.rst:101
+#: ../../source/for_users/training/settings.rst:103
 msgid "Point"
 msgstr "点"
 
-#: ../../source/for_users/training/settings.rst:102
+#: ../../source/for_users/training/settings.rst:104
 msgid ""
 "Select this option to manually add coordinates or select a point on the map "
 "canvas."
 msgstr "选择此选项可手动添加坐标或在地图画布上选择一个点。"
 
-#: ../../source/for_users/training/settings.rst:105
+#: ../../source/for_users/training/settings.rst:107
 msgid "Area from file"
 msgstr "文件中的区域"
 
-#: ../../source/for_users/training/settings.rst:106
+#: ../../source/for_users/training/settings.rst:108
 msgid ""
 "Select this option to upload a point or polygon of your choice. Supported "
 "formats includes shapefile, kml, kmz and geojson."
 msgstr "选择此选项可上传您选择的点或面。支持的文件格式包括shapefile，kml，kmz和geojson。"
 
-#: ../../source/for_users/training/settings.rst:110
+#: ../../source/for_users/training/settings.rst:112
 msgid ""
 "Select **Apply a buffer to the chosen area** if you experience issues with "
 "geometries or want to"
 msgstr "如果您遇到几何问题或想要，请选择**将缓冲区应用到所选区域**"
 
-#: ../../source/for_users/training/settings.rst:111
+#: ../../source/for_users/training/settings.rst:113
 msgid ""
 "add a buffer around a point entered in the city or coordinates options."
 msgstr "在城市或坐标选项中输入的点周围添加缓冲区。"
 
-#: ../../source/for_users/training/settings.rst:115
+#: ../../source/for_users/training/settings.rst:117
 msgid "Custom land cover classes"
 msgstr "自定义土地覆盖类别"
 
-#: ../../source/for_users/training/settings.rst:116
+#: ../../source/for_users/training/settings.rst:118
 msgid ""
 "Add, remove, or edit landcover classes. The landcover scheme can be exported"
 " using the **Save** option, and loaded from an existing file using the "
 "**Load** button."
 msgstr "添加、移除或编辑土地覆被类。可以使用**保存**选项导出土地覆被方案，并使用**加载**按钮从现有文件中加载土地覆被方案。"
 
-#: ../../source/for_users/training/settings.rst:122
+#: ../../source/for_users/training/settings.rst:124
 msgid ""
 "The landcover class editor will open when the user clicks on the **Add "
 "class** or select a class in the table. Changes can be applied to the "
 "following parameters:"
 msgstr "当用户单击**添加类别**或在表中选择一个类别时，将打开土地覆盖类别编辑器。可对以下参数进行修改："
 
-#: ../../source/for_users/training/settings.rst:125
+#: ../../source/for_users/training/settings.rst:127
 msgid "**Name**: Title of the class"
 msgstr "**名称**：类别的名称"
 
-#: ../../source/for_users/training/settings.rst:127
+#: ../../source/for_users/training/settings.rst:129
 msgid "**Parent**: Parent class of the selected class"
 msgstr "**父类**：所选类别的父类"
 
-#: ../../source/for_users/training/settings.rst:129
+#: ../../source/for_users/training/settings.rst:131
 msgid "**Color**: Legend color for the class"
 msgstr "**颜色**：类别的图例颜色"
 
-#: ../../source/for_users/training/settings.rst:131
+#: ../../source/for_users/training/settings.rst:133
 msgid "**Code**: Unique ID given to the class"
 msgstr "**代码**：赋予类别唯一的 ID码"
 
-#: ../../source/for_users/training/settings.rst:133
+#: ../../source/for_users/training/settings.rst:135
 msgid "Click **Done** once the changes has been made."
 msgstr "完成更改后，单击**完成**。"
 
-#: ../../source/for_users/training/settings.rst:141
+#: ../../source/for_users/training/settings.rst:143
 msgid "Reports"
 msgstr "报告"
 
-#: ../../source/for_users/training/settings.rst:142
+#: ../../source/for_users/training/settings.rst:144
 msgid "This contains configuration options for the Reports module."
 msgstr "这包含报告模块的配置选项。"
 
-#: ../../source/for_users/training/settings.rst:149
+#: ../../source/for_users/training/settings.rst:151
 msgid "Template Search Path"
 msgstr "模板搜索路径"
 
-#: ../../source/for_users/training/settings.rst:150
+#: ../../source/for_users/training/settings.rst:152
 msgid ""
 "An additional directory containing report templates (qpt files). If there "
 "are templates with the same name to those in "
@@ -253,31 +257,31 @@ msgstr ""
 "包含报告模板（qpt 文件）的附加目录。如果存在与 `[base_data_directory]/reports/templates` "
 "中的模板同名的模板，则系统将优先使用搜索路径中的模板。"
 
-#: ../../source/for_users/training/settings.rst:154
+#: ../../source/for_users/training/settings.rst:156
 msgid "Common Report Information"
 msgstr "通用报告信息"
 
-#: ../../source/for_users/training/settings.rst:155
+#: ../../source/for_users/training/settings.rst:157
 msgid ""
 "Common contextual information that can be modified to suit the reporting "
 "context. Any changes to the settings under this category, will be applied in"
 " subsequent report generation tasks."
 msgstr "可以修改以适应报告上下文的通用上下文信息。对此类别下的设置所做的任何更改，都将应用于后续的报告生成任务。"
 
-#: ../../source/for_users/training/settings.rst:159
+#: ../../source/for_users/training/settings.rst:161
 msgid ""
 "These are only applicable in those report templates where the corresponding "
 "variables are used. For the default templates (that ship with the toolbox), "
 "only the organization logo and disclaimer text variables are used."
 msgstr "这些仅适用于使用相应变量的报告模板。对于默认模板（随工具箱提供），仅使用组织徽标和免责声明文本变量。"
 
-#: ../../source/for_users/training/settings.rst:163
+#: ../../source/for_users/training/settings.rst:165
 msgid ""
 "**a. Organization Logo** - This is a path to an image file that can be used "
 "as a logo in the reports. By default,"
 msgstr "**a. 组织徽标**——这是可在报告中用作徽标的图像文件的路径。默认情况下，"
 
-#: ../../source/for_users/training/settings.rst:164
+#: ../../source/for_users/training/settings.rst:166
 msgid ""
 "it points to `trends_earth_logo_bl_small.png` that ships with the toolbox. "
 "It is available as a QGIS layout variable named "
@@ -286,39 +290,39 @@ msgstr ""
 "它指向工具箱附带的`trends_earth_logo_bl_small.png`。它可以作为 QGIS 布局变量使用，名为 "
 ":code:`te_report_organization_logo`。"
 
-#: ../../source/for_users/training/settings.rst:167
+#: ../../source/for_users/training/settings.rst:169
 msgid ""
 "**b. Organization Name** - Free text corresponding to the name of the "
 "organization. It is empty by default. It is"
 msgstr "**b. 组织名称**——与组织名称相对应的自由文本。默认为空。它"
 
-#: ../../source/for_users/training/settings.rst:168
+#: ../../source/for_users/training/settings.rst:170
 msgid ""
 "available as a QGIS layout variable named "
 ":code:`te_report_organization_name`."
 msgstr "可用作名为 :code:`te_report_organization_name` 的 QGIS 布局变量。"
 
-#: ../../source/for_users/training/settings.rst:170
+#: ../../source/for_users/training/settings.rst:172
 msgid ""
 "**c. Footer Text** - Free text that can be used in the footer section of "
 "reports. It is empty by default. It is"
 msgstr "**c. 页脚文本**——可用于报告页脚部分的自由文本。默认为空。它"
 
-#: ../../source/for_users/training/settings.rst:171
+#: ../../source/for_users/training/settings.rst:173
 msgid "available as a QGIS layout variable named :code:`te_report_footer`."
 msgstr "可用作名为 :code:`te_report_footer` 的 QGIS 布局变量。"
 
-#: ../../source/for_users/training/settings.rst:173
+#: ../../source/for_users/training/settings.rst:175
 msgid ""
 "**d. Disclaimer Text** - Disclaimer statement that applies to one or more "
 "elements in the reports such as data."
 msgstr "**d. 免责声明文本**——适用于报告中的一个或多个元素（例如数据）的免责声明。"
 
-#: ../../source/for_users/training/settings.rst:174
+#: ../../source/for_users/training/settings.rst:176
 msgid "The default statement reads:"
 msgstr "默认语句如下："
 
-#: ../../source/for_users/training/settings.rst:176
+#: ../../source/for_users/training/settings.rst:178
 msgid ""
 "`The provided boundaries are from geoBoundaries (www.geoboundaries.org), and"
 " areunder the CC BY 4.0 license. The boundaries, names and designations used"
@@ -329,17 +333,17 @@ msgstr ""
 "`所提供的边界来自 geoBoundaries (www.geoboundaries.org)，并遵循 CC BY 4.0 "
 "许可协议。Trends.Earth 中使用的边界、名称和标识，并不代表保护国际基金会或其合作伙伴组织及贡献者对其的官方认可或接受。`"
 
-#: ../../source/for_users/training/settings.rst:180
+#: ../../source/for_users/training/settings.rst:182
 msgid ""
 "It is available as a QGIS layout variable named "
 ":code:`te_report_disclaimer`."
 msgstr "它可用作名为 :code:`te_report_disclaimer` 的 QGIS 布局变量。"
 
-#: ../../source/for_users/training/settings.rst:183
+#: ../../source/for_users/training/settings.rst:185
 msgid "Log warnings in output directory"
 msgstr "在输出目录中记录警告"
 
-#: ../../source/for_users/training/settings.rst:184
+#: ../../source/for_users/training/settings.rst:186
 msgid ""
 "When checked, the output report folder will contain a html file with details"
 " of any warning or errors that arose during the report generation process. "
@@ -347,21 +351,21 @@ msgid ""
 msgstr ""
 "选中后，输出报告文件夹将包含一个 html 文件，其中包含报告生成过程中出现的任何警告或错误的详细信息。它对于调试目的很有用。默认情况下，它未被选中。"
 
-#: ../../source/for_users/training/settings.rst:190
+#: ../../source/for_users/training/settings.rst:192
 msgid "Advanced"
 msgstr "高级"
 
-#: ../../source/for_users/training/settings.rst:192
+#: ../../source/for_users/training/settings.rst:194
 msgid ""
 "Select the `Advanced` drop-down list to view more options within the "
 "Trends.Earth toolbox."
 msgstr "选择“高级”下拉列表以查看 Trends.Earth 工具箱中的更多选项。"
 
-#: ../../source/for_users/training/settings.rst:198
+#: ../../source/for_users/training/settings.rst:200
 msgid "Base data directory"
 msgstr "基础数据目录"
 
-#: ../../source/for_users/training/settings.rst:199
+#: ../../source/for_users/training/settings.rst:201
 msgid ""
 "All data will be saved in the Base Data Folder. To change where data from "
 "Trends.Earth is stored select *...* button next to the Base data directory "
@@ -370,52 +374,52 @@ msgstr ""
 "所有数据都将保存在基本数据文件夹中。要更改 Trends.Earth 中数据的存储位置，请选择基本数据目录旁边的 *...* "
 "按钮，然后选择一个文件夹来存储您的数据。"
 
-#: ../../source/for_users/training/settings.rst:202
+#: ../../source/for_users/training/settings.rst:204
 msgid ""
 "There are several check boxes to set your preference under the Base data "
 "directory selection."
 msgstr "在基本数据目录选择下，有几个复选框可以设置您的首选项。"
 
-#: ../../source/for_users/training/settings.rst:204
+#: ../../source/for_users/training/settings.rst:206
 msgid "Check the boxes to:"
 msgstr "点选以下复选框："
 
-#: ../../source/for_users/training/settings.rst:206
+#: ../../source/for_users/training/settings.rst:208
 msgid "Filter remote jobs according to local base directory"
 msgstr "根据本地基础目录筛选远程作业"
 
-#: ../../source/for_users/training/settings.rst:208
+#: ../../source/for_users/training/settings.rst:210
 msgid ""
 "Enable debug mode - saves detailed logging information from your session"
 msgstr "启用调试模式——保存会话中详细的日志记录信息"
 
-#: ../../source/for_users/training/settings.rst:210
+#: ../../source/for_users/training/settings.rst:212
 msgid "Download remotely-generated datasets automatically"
 msgstr "自动下载远程生成的数据集"
 
-#: ../../source/for_users/training/settings.rst:212
-#: ../../source/for_users/training/settings.rst:217
+#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:219
 msgid "Do not check this if you have limited bandwidth or are working offline"
 msgstr "如果您的带宽有限或正在脱机工作，请不要点选此项"
 
-#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:216
 msgid "Poll remote processing server periodically"
 msgstr "定期轮询远程处理服务器"
 
-#: ../../source/for_users/training/settings.rst:216
+#: ../../source/for_users/training/settings.rst:218
 msgid ""
 "This sets the frequency that the server will check for finished analyses to "
 "download automatically"
 msgstr "此项设置了服务器检查已完成的分析来进行自动下载的频率"
 
-#: ../../source/for_users/training/settings.rst:219
+#: ../../source/for_users/training/settings.rst:221
 msgid "Use binaries for faster processing: Select folder to store binaries"
 msgstr "使用二进制文件加快处理速度：选择存储二进制文件的文件夹"
 
-#: ../../source/for_users/training/settings.rst:223
+#: ../../source/for_users/training/settings.rst:225
 msgid "LandPKS login information"
 msgstr "LandPKS 登录信息"
 
-#: ../../source/for_users/training/settings.rst:224
+#: ../../source/for_users/training/settings.rst:226
 msgid "**Coming soon**"
 msgstr "**即将推出**"

@@ -55,7 +55,7 @@ def new_setup(area=None):
             "max_run_seconds": 600,
             "threads": 0,
             "worker_threads": 1,
-            "compactness_mode": "auto",
+            "compactness_mode": "balanced",
         },
         "task_name": "New setup",
         "inputs": {

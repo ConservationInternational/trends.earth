@@ -284,13 +284,11 @@ Build and run an optimized plan
      optional; without one, an at-most target should limit how much land is
      treated. A hint below the objective warns if neither limits the plan.
    * **Best progress toward targets within a budget**: requires a positive
-     **Budget**; at-least targets are approached as closely as the budget
-     allows, then objectives are optimized, then cost.
+     **Budget**. The optimizer minimizes weighted relative shortfall for
+     at-least targets, then optimizes the objectives, then minimizes cost.
+     At-most targets remain hard limits.
 
-   With a budget, objectives come before cost: any budget left after the
-   targets is spent on the objectives, and cost is minimized among equally
-   good plans, so money is never spent without adding benefit. Choose the
-   lowest-cost mode for the cheapest plan; the report shows unspent budget.
+   The report shows any unspent budget after whole-pixel allocation.
 
    With two or more objectives, **Combine objectives** appears in the
    **Objectives** section. **Weighted sum** scales each objective by its best
@@ -304,15 +302,15 @@ Build and run an optimized plan
    conditional on the earlier objectives remaining within tolerance.
    Set value-layer resolution in each layer's **Value classes** control;
    pixels within a class are still chosen using their own values. The
-   advanced **Risk classes** setting (default 32) affects only the loss-risk
-   raster; each intervention's optional cost raster has its own **Cost
-   classes**. In **Run settings**, **Planning unit size** defaults to
+   advanced **Loss-risk classes** setting (default 32) applies to the loss
+   probability raster. Each intervention's optional cost and effectiveness
+   rasters have independent **Cost classes** and **Effectiveness classes**.
+   In **Run settings**, **Planning unit size** defaults to
    **Automatic** (about 500,000 grid cells). For large runs, try a larger cell
    side length in kilometres to make the planning grid coarser without changing
-   output raster resolution. Grid units are split at target, objective and
-   jurisdiction boundaries and where ARR, land
-   type, value class, or risk class changes. This preserves useful local
-   choices without creating a solver variable for every raster pixel.
+   output raster resolution. Grid cells are split by scope and can be
+   refined within some small area targets. Strata keep different ARR and
+   land types, classes and data availability separate.
 
    **Maximum planning strata** (default 2,000,000) is a separate resource
    guard. If the actual number of strata exceeds it, the run stops before
@@ -324,14 +322,23 @@ Build and run an optimized plan
 
    Leave **Prefer compact intervention areas** selected to favor larger
    patches. For a quicker trial run, uncheck it. The collapsed
-   **Advanced compactness settings** can select automatic, fast greedy or
-   full MILP compactness; automatic switches to greedy for candidate sets over
-   25,000. See :ref:`the compactness settings <ldn_planning_compactness>` for
-   details. Compactness is not a measure of connectivity; assess connections
-   between patches separately.
+   **Advanced compactness settings** can select Fast, Balanced, Thorough or
+   Full spatial search. Balanced and Thorough search one- and two-neighbor
+   rings around the starting allocation when the complete candidate set exceeds
+   the safety limit. See :ref:`the compactness settings
+   <ldn_planning_compactness>` for details. The intervention-pair affinity
+   settings control how different actions' shared edges are scored. Assess
+   functional connections between patches separately.
+
+   **Optimization time budget (seconds)** defaults to 600. Solver stages
+   use the remaining budget, and **Automatic** compactness time uses up to
+   180 seconds of that remaining time. Synchronous model setup can overrun
+   the budget. The total job includes raster preparation, allocation writing,
+   BAU evaluation and reporting.
 8. Check the setup name in the top **Plan setup** group, then choose
    **Optimize and run plan**. The job allocates the interventions, evaluates
-   the allocation against BAU,    and saves an allocation map and report. Transition-configured runs include
+   the allocation against BAU, and saves an allocation map and report.
+   Transition-configured runs include
    an assumed scenario land-cover band. Outcome targets and objectives,
    and the report, identify units, periods, denominators, achieved amounts,
    and areas shared between them.
@@ -347,7 +354,7 @@ Build and run an optimized plan
 Example: most soil carbon on 30% of forest
 ------------------------------------------
 
-To reduce degradation on 30% of forest while protecting as much soil organic
+To treat up to 30% of eligible forest while protecting as much soil organic
 carbon as possible:
 
 1. Choose a land-cover dataset as **Land cover for targeting**.
@@ -362,9 +369,10 @@ carbon as possible:
 6. Optionally exclude protected areas under **Exclusions**.
 7. Choose **Most benefit** and run the plan.
 
-The allocation treats the 30% of eligible forest holding the most soil carbon.
-The report shows the 30% limit as met and the captured carbon as a share of the
-best achievable.
+Check the treated share and the achieved carbon total in the report. Class
+resolution, whole-pixel placement, and compactness settings can affect the
+allocation. The report shows the achieved value as a share of the LP reference
+where defined.
 
 Effectiveness and cost values are assumptions. The BAU comparison projects
 future conditions and estimated treatment effects. Assessing observed gains

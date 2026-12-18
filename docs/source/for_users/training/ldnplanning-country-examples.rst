@@ -146,8 +146,8 @@ Common preparation
    opens after loading. For each missing dataset, choose the imported
    package under **Replacement dataset**. Bands are preselected by matching
    their saved name, year, type and units. Check that each reference says
-   **Matches**; a **Check** note names the metadata that differs, such as
-   population units from an older package storing counts per pixel. Then
+   **Matches**; a **Check** note names any metadata differences, such as
+   population units. Then
    press **Reassign**. Targets and objectives stay linked to the reassigned
    value layers, and every land-cover filter moves to the new targeting band.
    Classes absent from the new legend are removed and listed. To reopen the

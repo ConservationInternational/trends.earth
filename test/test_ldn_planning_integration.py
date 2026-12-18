@@ -2070,7 +2070,9 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertIsNone(draft["optimization_settings"]["compactness_strength"])
             self.assertEqual(draft["optimization_settings"]["risk_bins"], 32)
             self.assertEqual(draft["optimization_settings"]["max_strata"], 2_000_000)
-            self.assertEqual(draft["optimization_settings"]["compactness_mode"], "auto")
+            self.assertEqual(
+                draft["optimization_settings"]["compactness_mode"], "balanced"
+            )
             self.assertEqual(draft["optimization_settings"]["threads"], 0)
             self.assertEqual(draft["optimization_settings"]["worker_threads"], 1)
             self.assertEqual(
@@ -2079,10 +2081,11 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(
                 draft["optimization_settings"]["compactness_max_loss_percent"], 10
             )
-            self.assertEqual(
-                draft["optimization_settings"]["compactness_adjacency"],
-                "same_intervention",
-            )
+            weights = draft["optimization_settings"]["compactness_action_weights"]
+            intervention_ids = [row["id"] for row in draft["interventions"]]
+            self.assertTrue(intervention_ids)
+            for intervention_id in intervention_ids:
+                self.assertEqual(weights[intervention_id][intervention_id], 1.0)
             self.assertIsNone(
                 draft["optimization_settings"]["compactness_time_limit_seconds"]
             )
@@ -2092,12 +2095,21 @@ class LDNPlanWorkflowTests(unittest.TestCase):
 
             draft["optimization_settings"].update(
                 compactness=False,
-                compactness_mode="greedy",
+                compactness_mode="fast",
                 threads=2,
                 worker_threads=2,
                 compactness_balance="efficient",
                 compactness_max_loss_percent=12,
-                compactness_adjacency="any_intervention",
+                compactness_action_weights={
+                    intervention_ids[0]: {
+                        intervention_ids[0]: 1.0,
+                        intervention_ids[1]: 0.5,
+                    },
+                    intervention_ids[1]: {
+                        intervention_ids[0]: 0.5,
+                        intervention_ids[1]: 1.0,
+                    },
+                },
                 compactness_time_limit_seconds=90,
                 compactness_strength=2.5,
                 compactness_weight=4.0,
@@ -2122,12 +2134,17 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             restored = panel.scenario_editor.draft_values()
             settings = restored["optimization_settings"]
             self.assertFalse(settings["compactness"])
-            self.assertEqual(settings["compactness_mode"], "greedy")
+            self.assertEqual(settings["compactness_mode"], "fast")
             self.assertEqual(settings["threads"], 2)
             self.assertEqual(settings["worker_threads"], 2)
             self.assertEqual(settings["compactness_balance"], "efficient")
             self.assertEqual(settings["compactness_max_loss_percent"], 12)
-            self.assertEqual(settings["compactness_adjacency"], "any_intervention")
+            self.assertEqual(
+                settings["compactness_action_weights"][intervention_ids[0]][
+                    intervention_ids[1]
+                ],
+                0.5,
+            )
             self.assertEqual(settings["compactness_time_limit_seconds"], 90)
             self.assertIsNone(settings["compactness_strength"])
             self.assertNotIn("compactness_weight", settings)
@@ -2142,7 +2159,15 @@ class LDNPlanWorkflowTests(unittest.TestCase):
                 panel.scenario_editor.compactness_balance.findData("compact")
             )
             panel.scenario_editor.compactness_max_loss.setValue(30)
-            panel.scenario_editor.compactness_combine_interventions.setChecked(True)
+            panel.scenario_editor.compactness_action_weights.cellWidget(0, 1).setValue(
+                0.8
+            )
+            self.assertEqual(
+                panel.scenario_editor.compactness_action_weights.cellWidget(
+                    1, 0
+                ).value(),
+                0.8,
+            )
             panel.scenario_editor.compactness_time_limit.setValue(123)
             panel.scenario_editor.compactness_restore_defaults.click()
             restored_defaults = panel.scenario_editor.draft_values()[
@@ -2153,7 +2178,10 @@ class LDNPlanWorkflowTests(unittest.TestCase):
             self.assertEqual(restored_defaults["compactness_balance"], "auto")
             self.assertEqual(restored_defaults["compactness_max_loss_percent"], 10)
             self.assertEqual(
-                restored_defaults["compactness_adjacency"], "same_intervention"
+                restored_defaults["compactness_action_weights"][intervention_ids[0]][
+                    intervention_ids[1]
+                ],
+                0.0,
             )
             self.assertIsNone(restored_defaults["compactness_time_limit_seconds"])
             # Legacy plan-wide cost settings migrate to risk classes and to

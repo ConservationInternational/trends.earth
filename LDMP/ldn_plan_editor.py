@@ -1196,17 +1196,19 @@ class LDNPlanEditor(QtWidgets.QWidget):
         compact_form = QtWidgets.QFormLayout(compact_group)
         compact_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         self.compactness_mode = QtWidgets.QComboBox()
-        self.compactness_mode.addItem(self.tr("Automatic"), "auto")
-        self.compactness_mode.addItem(self.tr("Fast (greedy)"), "greedy")
-        self.compactness_mode.addItem(self.tr("Full (MILP)"), "full")
+        self.compactness_mode.addItem(self.tr("Fast"), "fast")
+        self.compactness_mode.addItem(self.tr("Balanced (recommended)"), "balanced")
+        self.compactness_mode.addItem(self.tr("Thorough"), "thorough")
+        self.compactness_mode.addItem(self.tr("Full"), "full")
         self.compactness_mode.setToolTip(
             self.tr(
-                "Automatic uses the exact compactness model only for smaller "
-                "problems and falls back to the faster greedy method for larger "
-                "ones. Full still respects the candidate safety limit."
+                "Fast uses a greedy spatial allocation. Balanced refines a "
+                "neighborhood around that allocation. Thorough searches a wider "
+                "neighborhood. Full requests all eligible candidates and may be "
+                "declined when the model exceeds its safety limit."
             )
         )
-        compact_form.addRow(self.tr("Optimization method"), self.compactness_mode)
+        compact_form.addRow(self.tr("Search effort"), self.compactness_mode)
         self.compactness_balance = QtWidgets.QComboBox()
         self.compactness_balance.addItem(self.tr("Automatic"), "auto")
         self.compactness_balance.addItem(self.tr("More efficient"), "efficient")
@@ -1232,16 +1234,20 @@ class LDNPlanEditor(QtWidgets.QWidget):
         compact_form.addRow(
             self.tr("Maximum cost or benefit given up"), self.compactness_max_loss
         )
-        self.compactness_combine_interventions = QtWidgets.QCheckBox(
-            self.tr("Allow mixed interventions in a patch")
-        )
-        self.compactness_combine_interventions.setToolTip(
+        self.compactness_action_weights = QtWidgets.QTableWidget(0, 0)
+        self.compactness_action_weights.setObjectName("compactnessActionWeights")
+        self.compactness_action_weights.setToolTip(
             self.tr(
-                "When on, neighbouring areas with different interventions count as "
-                "one patch. Leave off to group areas with the same intervention."
+                "Symmetric pair weights from -1 to 1. A value of 1 cancels the shared "
+                "edge penalty, 0 leaves it unchanged, and -1 adds the maximum penalty. "
+                "Same-intervention compactness is always on."
             )
         )
-        compact_form.addRow(self.compactness_combine_interventions)
+        self.compactness_action_weights.setMaximumHeight(220)
+        compact_form.addRow(
+            self.tr("Intervention-pair affinity"),
+            self.compactness_action_weights,
+        )
         self.compactness_time_limit = QtWidgets.QSpinBox()
         self.compactness_time_limit.setRange(0, 3600)
         self.compactness_time_limit.setSpecialValueText(self.tr("Automatic"))
@@ -1284,7 +1290,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.compactness_mode,
             self.compactness_balance,
             self.compactness_max_loss,
-            self.compactness_combine_interventions,
             self.compactness_time_limit,
         ):
             if isinstance(widget, (QtWidgets.QDoubleSpinBox, QtWidgets.QSpinBox)):
@@ -1858,7 +1863,106 @@ class LDNPlanEditor(QtWidgets.QWidget):
             table.setRowHeight(row, add.sizeHint().height() + 4)
         self._render_value_layers()
         self._render_exclusions()
+        self._render_action_pair_weights()
         self._update_objective_widgets()
+
+    def _action_pair_weights(self):
+        action_ids = [
+            item.data(QtCore.Qt.ItemDataRole.UserRole)
+            for item in (
+                self.compactness_action_weights.verticalHeaderItem(row)
+                for row in range(self.compactness_action_weights.rowCount())
+            )
+        ]
+        weights = {}
+        for row, action_a in enumerate(action_ids):
+            weights[action_a] = {}
+            for column, action_b in enumerate(action_ids):
+                editor = self.compactness_action_weights.cellWidget(row, column)
+                weights[action_a][action_b] = (
+                    editor.value()
+                    if isinstance(editor, QtWidgets.QDoubleSpinBox)
+                    else 1.0
+                )
+        return weights
+
+    def _render_action_pair_weights(self):
+        table = self.compactness_action_weights
+        current = {}
+        for row in range(table.rowCount()):
+            action_a = table.verticalHeaderItem(row).data(
+                QtCore.Qt.ItemDataRole.UserRole
+            )
+            current[action_a] = {}
+            for column in range(table.columnCount()):
+                action_b = table.horizontalHeaderItem(column).data(
+                    QtCore.Qt.ItemDataRole.UserRole
+                )
+                editor = table.cellWidget(row, column)
+                current[action_a][action_b] = (
+                    editor.value()
+                    if isinstance(editor, QtWidgets.QDoubleSpinBox)
+                    else 1.0
+                )
+
+        configured = self._settings.get("compactness_action_weights") or {}
+        action_ids = [item["id"] for item in self._intervention_rows]
+        table.clear()
+        table.setRowCount(len(action_ids))
+        table.setColumnCount(len(action_ids))
+        for index, action_id in enumerate(action_ids):
+            name = next(
+                item["name"]
+                for item in self._intervention_rows
+                if item["id"] == action_id
+            )
+            vertical = QtWidgets.QTableWidgetItem(name)
+            vertical.setData(QtCore.Qt.ItemDataRole.UserRole, action_id)
+            horizontal = QtWidgets.QTableWidgetItem(name)
+            horizontal.setData(QtCore.Qt.ItemDataRole.UserRole, action_id)
+            table.setVerticalHeaderItem(index, vertical)
+            table.setHorizontalHeaderItem(index, horizontal)
+
+        for row, action_a in enumerate(action_ids):
+            for column in range(row, len(action_ids)):
+                action_b = action_ids[column]
+                default = 1.0 if action_a == action_b else 0.0
+                value = current.get(action_a, {}).get(
+                    action_b,
+                    configured.get(action_a, {}).get(action_b, default),
+                )
+                if row == column:
+                    item = QtWidgets.QTableWidgetItem("1.00")
+                    item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
+                    table.setItem(row, column, item)
+                    continue
+                editor = QtWidgets.QDoubleSpinBox()
+                editor.setRange(-1.0, 1.0)
+                editor.setSingleStep(0.1)
+                editor.setDecimals(2)
+                editor.setValue(float(value))
+                table.setCellWidget(row, column, editor)
+                reverse = QtWidgets.QDoubleSpinBox()
+                reverse.setRange(-1.0, 1.0)
+                reverse.setSingleStep(0.1)
+                reverse.setDecimals(2)
+                reverse.setValue(float(value))
+                table.setCellWidget(column, row, reverse)
+
+                def sync_pair(value, reverse_editor=reverse):
+                    reverse_editor.blockSignals(True)
+                    reverse_editor.setValue(value)
+                    reverse_editor.blockSignals(False)
+                    self.changed.emit()
+
+                editor.valueChanged.connect(sync_pair)
+                reverse.valueChanged.connect(
+                    lambda value, reverse_editor=editor: sync_pair(
+                        value, reverse_editor
+                    )
+                )
+
+        table.resizeColumnsToContents()
 
     def _render_value_layers(self):
         kinds = {
@@ -2345,14 +2449,18 @@ class LDNPlanEditor(QtWidgets.QWidget):
             "compactness_weight",
             "compactness_slack_percent",
             "compactness_mip_gap",
+            "compactness_adjacency",
         ):
             self._settings.pop(key, None)
+        self.compactness_action_weights.clear()
+        self.compactness_action_weights.setRowCount(0)
+        self.compactness_action_weights.setColumnCount(0)
         self.compactness.setChecked(settings.get("compactness", True) is True)
         self.compactness_mode.setCurrentIndex(
             max(
                 0,
                 self.compactness_mode.findData(
-                    settings.get("compactness_mode", "auto")
+                    settings.get("compactness_mode", "balanced")
                 ),
             )
         )
@@ -2366,10 +2474,6 @@ class LDNPlanEditor(QtWidgets.QWidget):
         )
         self.compactness_max_loss.setValue(
             int(settings.get("compactness_max_loss_percent", 10))
-        )
-        self.compactness_combine_interventions.setChecked(
-            settings.get("compactness_adjacency", "same_intervention")
-            == "any_intervention"
         )
         self.compactness_time_limit.setValue(
             int(settings.get("compactness_time_limit_seconds") or 0)
@@ -2657,11 +2761,7 @@ class LDNPlanEditor(QtWidgets.QWidget):
                 "compactness_balance": self.compactness_balance.currentData(),
                 "compactness_max_loss_percent": self.compactness_max_loss.value(),
                 "compactness_strength": None,
-                "compactness_adjacency": (
-                    "any_intervention"
-                    if self.compactness_combine_interventions.isChecked()
-                    else "same_intervention"
-                ),
+                "compactness_action_weights": self._action_pair_weights(),
                 "compactness_time_limit_seconds": (
                     self.compactness_time_limit.value() or None
                 ),
@@ -2739,13 +2839,19 @@ class LDNPlanEditor(QtWidgets.QWidget):
 
     def _restore_compactness_defaults(self):
         self.compactness.setChecked(True)
-        self.compactness_mode.setCurrentIndex(self.compactness_mode.findData("auto"))
+        self.compactness_mode.setCurrentIndex(
+            self.compactness_mode.findData("balanced")
+        )
         self.compactness_balance.setCurrentIndex(
             self.compactness_balance.findData("auto")
         )
         self.compactness_max_loss.setValue(10)
-        self.compactness_combine_interventions.setChecked(False)
         self.compactness_time_limit.setValue(0)
+        for row in range(self.compactness_action_weights.rowCount()):
+            for column in range(row + 1, self.compactness_action_weights.columnCount()):
+                self.compactness_action_weights.cellWidget(row, column).setValue(0.0)
+        self._settings.pop("compactness_action_weights", None)
+        self._render_action_pair_weights()
 
     def _update_compactness_widgets(self, *_args):
         enabled = self.compactness.isChecked()
@@ -2753,10 +2859,10 @@ class LDNPlanEditor(QtWidgets.QWidget):
             self.compactness_mode,
             self.compactness_balance,
             self.compactness_max_loss,
-            self.compactness_combine_interventions,
             self.compactness_time_limit,
         ):
             widget.setEnabled(enabled)
+        self.compactness_action_weights.setEnabled(enabled)
 
     def _update_solver_widgets(self, *_args):
         self.threads.setEnabled(self.backend.currentData() == "highspy")

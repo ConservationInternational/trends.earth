@@ -20,12 +20,10 @@ flowchart TD
     Run --> Results["Completed runs: maps and reports"]
 ```
 
-The workflow is **ARR eligibility → exclusions → targets → objective →
-allocation**. Targets and objectives replace hand-drawn target areas, and the optimizer
-replaces manual pixel selection. A *target* sets at least or at most an amount
-of area or value; an *objective* maximizes or minimizes area or value. Value
-layers such as soil organic carbon let targets and objectives measure what the
-treated land holds, not just its area. Shared baseline, land-type, and
+The workflow goes from ARR eligibility and exclusions through target and
+objective setting to allocation. A *target* sets at least or at most an amount;
+an *objective* maximizes or minimizes a measure. Both can use area, a value
+layer such as soil organic carbon, or an intervention outcome. Shared baseline, land-type, and
 jurisdiction settings belong in **Prepare inputs**. Completed runs are
 immutable, and setup edits do not change past outputs.
 
@@ -147,8 +145,10 @@ targets in "% of selected area" still include it in the region's area.
 
 Interventions identify an action, eligible ARR classes and land types,
 effectiveness, and relative cost per km². Targets and objectives define what is
-measured (area or a value layer), the direction, the region, and the accounting
-method for one or more interventions:
+measured (area, a value layer, or an intervention outcome), the direction,
+the scope, and the accounting method for one or more interventions. An
+outcome totals the expected responses entered per treated hectare for the
+selected interventions:
 
 | Direction | Kind | Example |
 | --- | --- | --- |
@@ -159,18 +159,16 @@ method for one or more interventions:
 
 The **Run mode** decides how targets and objectives are traded:
 
-| Objective | Targets | Order of optimization | Budget |
+| Run mode | Targets | Order of optimization | Budget |
 | --- | --- | --- | --- |
 | Meet all targets at lowest cost (default) | Must be met | Cost, then objectives | None |
 | Most benefit | Must be met | Objectives, then cost | Optional |
-| Best progress toward targets within a budget | As close as possible | Target shortfall, then objectives, then cost | Required |
+| Best progress toward targets within a budget | At-most targets are hard; at-least targets may fall short | Weighted relative shortfall, then objectives, then cost | Required |
 
-*Most benefit* needs at least one objective; an at-most target or a budget
-limits how much land it treats. In budget mode, objectives come before cost
-because the budget is money available to spend: once targets are as close as
-possible, the rest of the budget is used to increase the objectives, and cost is
-then minimized among equally good plans. A plan never spends money that adds
-no benefit, and the report shows any unspent budget.
+*Most benefit* needs at least one objective. Use an at-most target or a budget
+to limit treatment. In best-progress mode, the LP uses the best shortfall
+result as a constraint when optimizing the objectives and then minimizing
+cost. The report shows any unspent budget after whole-pixel allocation.
 
 With two or more objectives, choose how they combine:
 
@@ -190,8 +188,9 @@ flowchart TD
     Goal["Interventions, targets and objectives"] --> Model["Build allocation model"]
     Units --> Model
     Cost["Relative cost / optional per-intervention cost rasters"] --> Model
-    Model --> Solve["Solve with open-source HiGHS"]
-    Solve --> Allocation["Allocate whole raster pixels"]
+    Model --> Solve["Solve the grouped linear program with HiGHS"]
+    Solve --> Spatial["Place treatment and optionally refine for compactness"]
+    Spatial --> Allocation["Allocate whole raster pixels"]
     Allocation --> BAU["Evaluate allocation against BAU"]
     BAU --> Results["Map, target and objective diagnostics,<br/>and report"]
 ```
@@ -199,32 +198,30 @@ flowchart TD
 Planning units are derived from the raster grid with an automatic target of
 about 500,000 cells. **Planning unit size** in **Run settings** overrides that
 target with an approximate cell side length in kilometres, rounded to whole
-input pixels. Blocks are split at target, objective and jurisdiction boundaries and
-where ARR class, land type, value class, or risk class differs. Value classes
+input pixels. The grid can be refined within some small area targets. Cells
+are split by scope and then into strata by ARR class, land type, value, risk
+and effectiveness classes, and cost and effectiveness data availability. Value classes
 are quantile classes of each used value layer. Set **Value classes** in each
 value-layer editor (default 32 each); adding layers never reduces these
 counts. The model uses each class's exact value total, and the
-pixel writer ranks pixels within a class by their own values. This gives
-the solver regional and local choices without making an entire administrative
-level-1 polygon one unit or creating one variable per pixel.
+pixel writer uses pixel-level values within a class. The LP groups matching
+strata across the landscape and allocates an eligible treatment area to each
+intervention within each group.
 
 More classes give finer choices but can create more combinations across layers.
 The separate advanced **Maximum planning strata** guard (default 2,000,000)
-checks actual strata, including grid, scope, land-type, and other splits—not
-the theoretical product of class counts. Exceeding it stops the run before
-stratum summaries and model construction, with instructions to reduce
-resolution or explicitly raise the limit; it never coarsens layers automatically.
-It is not a memory guarantee because identifying strata also needs raster
-arrays. **Risk classes** independently controls loss-risk raster binning
-(default 32), without changing value-layer resolution.
+checks the actual strata identified in the raster. Exceeding it stops the
+run before stratum summaries and model construction. Reduce class counts,
+use a coarser grid, or raise the limit if enough memory is available.
+**Loss-risk classes** controls the optional loss-probability raster binning
+(default 32), and each value layer has an independent class count.
 
 Each intervention may have its own cost raster of per-pixel multipliers of its
-relative cost. Cost rasters do not split strata (except where an intervention's
-raster has no data, which makes those pixels ineligible for that intervention
-only). Each stratum stores the area-weighted mean multiplier per intervention,
-and the model groups strata by quantile classes of those means, set by the
-intervention's **Cost classes** (default 32). The model therefore sees cost
-differences between grid cells, while the number of strata is unchanged.
+relative cost, and an effectiveness raster with 0–1 effectiveness multipliers.
+The model groups the area-weighted stratum cost averages using **Cost classes**
+(default 32). **Effectiveness classes** (default 32) distinguish spatial
+effectiveness within planning units. If either configured raster is missing
+data at a pixel, that pixel is ineligible for the associated intervention.
 
 ### Compactness and connectivity
 
@@ -234,37 +231,43 @@ Uncheck it to skip compactness, for example during a quicker trial run.
 
 The collapsed **Advanced compactness settings** group is disabled when the
 checkbox is off. Its defaults are **Automatic** balance, a **10%** maximum
-cost-or-benefit loss, no combining of different interventions into one patch,
-and an **Automatic** time limit. Choose **More efficient** to give up less
-cost or benefit, or **More compact** to favor larger patches. The loss limit
+cost-or-benefit loss, neutral affinity between different interventions, and an
+**Automatic** time limit. Choose **More efficient** to give up less cost or
+benefit, or **More compact** to favor larger patches. The loss limit
 can be adjusted from 0 to 50%; it caps the change relative to the best
-non-compact plan and does not relax target shortfall. Enable **Allow patches
-to combine different interventions** when neighboring areas with different
-actions should count as one patch. The automatic time limit uses a share of the
-overall run time limit; **Restore defaults** resets the checkbox and compactness
-settings. The report summarizes the compactness trade-off and changes in
-boundary and patch statistics.
+non-compact plan and does not relax target shortfall. **Intervention-pair
+affinity** controls how different actions' shared boundaries affect the
+compactness score. Same-action adjacency remains favored. Weights range from
+-1 (add the maximum penalty) through 0 (leave the edge penalty unchanged) to
+1 (cancel the shared-edge penalty) and are symmetric. The automatic time limit gives compactness up to 180 seconds from
+the remaining optimization budget. **Restore defaults** resets the checkbox
+and compactness settings. The report summarizes the compactness trade-off
+and changes in boundary and patch statistics.
 
-**Optimization method** defaults to **Automatic**: it attempts the exact
-compactness MILP up to 25,000 candidate area-intervention combinations and uses
-the faster greedy placement above that. **Fast (greedy)** skips the MILP;
-**Full (MILP)** permits up to the 100,000-candidate safety limit. Targets,
-budgets and limits remain in force in every mode. A skipped exact solve is
-reported with its reason. The report also separates model setup and solver
-timings, so a solver time limit does not obscure time spent loading a large
-model. Solver calls use the remaining optimization budget, but synchronous
-model setup cannot be interrupted and may exceed it; raster preparation and
-output/report writing also add time.
+**Search effort** defaults to **Balanced**. If all eligible area-intervention
+pairs fit below the 100,000-candidate safety limit, the MILP searches all pairs.
+Above that limit, Balanced searches a one-neighbor ring around the feasible
+greedy/tie-rule allocation; **Thorough** searches up to two rings. Both
+can change the placement and quantities of eligible interventions inside
+their candidate models.
+**Fast** uses the greedy/tie-rule placement without a MILP. **Full** requests all
+eligible pairs and is skipped if the estimate exceeds the safety limit. The
+report identifies the search scope and applies any solver gap only to that
+model. Targets, budgets and limits remain in force.
+
+**Optimization time budget (seconds)** defaults to 600. Solver stages receive
+time from the remaining budget; synchronous model construction and loading
+can overrun it. The job also includes raster preparation, allocation writing,
+BAU evaluation and report generation. The report separates setup, solver and
+allocation timings.
 
 **Solver threads** is **Automatic** by default and controls HiGHS when using
-the highspy backend; SciPy does not expose this setting.
+the highspy backend. **Parallel analysis tasks** controls independent work
+such as class binning and scenario evaluation. It defaults to one worker.
 
-Compactness is not functional connectivity. It does not evaluate paths,
-corridors, or whether selected areas connect to habitat or to each other. A
-connectivity-importance surface can be used as a value layer with a maximize
-objective, but this only favors locations valued by that surface; it does not
-guarantee connected patches. Connectivity-dependent requirements need a
-connectivity model or constraint, not just a compactness objective.
+Compactness scores shared edges. Assess paths and functional connectivity
+separately. To prioritize locations using an external connectivity-importance
+surface, add it as a value layer with a maximize objective.
 
 ### Example: most soil carbon on 30% of forest
 
@@ -274,10 +277,10 @@ connectivity model or constraint, not just a compactness objective.
 4. Add an objective: **Value: Soil organic carbon**, **Maximize**, scoped to forest.
 5. Optionally exclude protected areas, choose **Most benefit**, and run.
 
-The plan treats the 30% of eligible forest with the most soil carbon.
-
-The run allocates whole pixels and reports any difference between fractional
-optimization amounts and realizable pixel totals. The same run evaluates the
+The optimizer seeks a high-carbon allocation subject to the 30% cap.
+Class resolution, whole-pixel placement, and compactness settings can affect
+the area selected and the carbon total. Check achieved values on the written
+map in the report. The same run evaluates the
 allocation against BAU. This projection depends on data and effectiveness
 assumptions; it is not an observed assessment. **Completed runs** opens the
 allocation map and report. **Copy completed run to new setup...** copies settings

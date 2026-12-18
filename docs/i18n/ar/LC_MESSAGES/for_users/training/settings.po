@@ -10,9 +10,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Trends.Earth 2.3.2\n"
+"Project-Id-Version: Trends.Earth 2.3.10\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-16 04:09+0000\n"
+"POT-Creation-Date: 2026-12-14 04:07+0000\n"
 "PO-Revision-Date: 2022-05-26 11:58+0000\n"
 "Last-Translator: Alex Zvoleff <azvoleff@conservation.org>, 2026\n"
 "Language-Team: Arabic (https://app.transifex.com/conservation-international/teams/80165/ar/)\n"
@@ -163,7 +163,11 @@ msgstr ""
 "باستخدام تحديدات **المستوى الثاني** لتحديد مقاطعة أو مدينة لمنطقتك التي "
 "تهمك."
 
-#: ../../source/for_users/training/settings.rst:85
+#: ../../source/for_users/training/settings.rst:84
+msgid "Country and province boundaries come from geoBoundaries."
+msgstr ""
+
+#: ../../source/for_users/training/settings.rst:87
 msgid ""
 "The `geoBoundaries Administrative Boundaries`_ provided in Trends.Earth are "
 "under the CC BY 4.0 license. The boundaries and names used, and the "
@@ -176,7 +180,7 @@ msgstr ""
 " أو قبولاً رسمياً من قبل مؤسسة الحماية الدولية، أو من قبل المنظمات الشريكة "
 "لها والمساهمين فيها."
 
-#: ../../source/for_users/training/settings.rst:91
+#: ../../source/for_users/training/settings.rst:93
 msgid ""
 "If using Trends.Earth for official purposes, it is recommended that users "
 "choose an official boundary provided by the designated office of their "
@@ -185,22 +189,22 @@ msgstr ""
 "إذا كنت تستخدم Trends.Earth لأغراض رسمية ، فمن المستحسن أن يختار المستخدمون "
 "حدًا رسميًا يوفره المكتب المعين لبلدهم."
 
-#: ../../source/for_users/training/settings.rst:101
+#: ../../source/for_users/training/settings.rst:103
 msgid "Point"
 msgstr "نقطة"
 
-#: ../../source/for_users/training/settings.rst:102
+#: ../../source/for_users/training/settings.rst:104
 msgid ""
 "Select this option to manually add coordinates or select a point on the map "
 "canvas."
 msgstr ""
 "حدد هذا الخيار لإضافة الإحداثيات يدوياً أو تحديد نقطة على لوحة الخريطة."
 
-#: ../../source/for_users/training/settings.rst:105
+#: ../../source/for_users/training/settings.rst:107
 msgid "Area from file"
 msgstr "منطقة من الملف"
 
-#: ../../source/for_users/training/settings.rst:106
+#: ../../source/for_users/training/settings.rst:108
 msgid ""
 "Select this option to upload a point or polygon of your choice. Supported "
 "formats includes shapefile, kml, kmz and geojson."
@@ -208,7 +212,7 @@ msgstr ""
 "حدد هذا الخيار لتحميل نقطة أو مضلع من اختيارك. تتضمن التنسيقات المدعومة ملف "
 "الأشكال shapefile وkml وkmz وgeojson."
 
-#: ../../source/for_users/training/settings.rst:110
+#: ../../source/for_users/training/settings.rst:112
 msgid ""
 "Select **Apply a buffer to the chosen area** if you experience issues with "
 "geometries or want to"
@@ -216,16 +220,16 @@ msgstr ""
 "حدد **تطبيق المخزن المؤقت على المنطقة المختارة** إذا كنت تواجه مشكلات في "
 "الأشكال الهندسية أو تريد ذلك"
 
-#: ../../source/for_users/training/settings.rst:111
+#: ../../source/for_users/training/settings.rst:113
 msgid ""
 "add a buffer around a point entered in the city or coordinates options."
 msgstr "إضافة مخزن مؤقت حول نقطة تم إدخالها في المدينة أو خيارات الإحداثيات."
 
-#: ../../source/for_users/training/settings.rst:115
+#: ../../source/for_users/training/settings.rst:117
 msgid "Custom land cover classes"
 msgstr "فئات الغطاء الأرضي المخصصة"
 
-#: ../../source/for_users/training/settings.rst:116
+#: ../../source/for_users/training/settings.rst:118
 msgid ""
 "Add, remove, or edit landcover classes. The landcover scheme can be exported"
 " using the **Save** option, and loaded from an existing file using the "
@@ -234,7 +238,7 @@ msgstr ""
 "إضافة أو إزالة أو تحرير فئات الغطاء الأرضي. يمكن تصدير مخطط الغطاء الأرضي "
 "باستخدام خيار **حفظ** وتحميله من ملف موجود باستخدام زر **تحميل**."
 
-#: ../../source/for_users/training/settings.rst:122
+#: ../../source/for_users/training/settings.rst:124
 msgid ""
 "The landcover class editor will open when the user clicks on the **Add "
 "class** or select a class in the table. Changes can be applied to the "
@@ -243,39 +247,39 @@ msgstr ""
 "سيفتح محرر فئة الغطاء الأرضي عندما ينقر المستخدم على **إضافة فئة** أو تحديد "
 "فئة في الجدول. يمكن تطبيق التغييرات على المعايير التالية:"
 
-#: ../../source/for_users/training/settings.rst:125
+#: ../../source/for_users/training/settings.rst:127
 msgid "**Name**: Title of the class"
 msgstr "**الاسم**: عنوان الفئة"
 
-#: ../../source/for_users/training/settings.rst:127
+#: ../../source/for_users/training/settings.rst:129
 msgid "**Parent**: Parent class of the selected class"
 msgstr "**الأساسية**: الفئة الأساسية للفئة المختارة"
 
-#: ../../source/for_users/training/settings.rst:129
+#: ../../source/for_users/training/settings.rst:131
 msgid "**Color**: Legend color for the class"
 msgstr "**اللون**: لون وسائل الإيضاح للفئة"
 
-#: ../../source/for_users/training/settings.rst:131
+#: ../../source/for_users/training/settings.rst:133
 msgid "**Code**: Unique ID given to the class"
 msgstr "**الرمز**: معرّف فريد يُمنح للفئة"
 
-#: ../../source/for_users/training/settings.rst:133
+#: ../../source/for_users/training/settings.rst:135
 msgid "Click **Done** once the changes has been made."
 msgstr "انقر فوق **تم** بمجرد إجراء التغييرات."
 
-#: ../../source/for_users/training/settings.rst:141
+#: ../../source/for_users/training/settings.rst:143
 msgid "Reports"
 msgstr "التقارير"
 
-#: ../../source/for_users/training/settings.rst:142
+#: ../../source/for_users/training/settings.rst:144
 msgid "This contains configuration options for the Reports module."
 msgstr "يحتوي هذا على خيارات التكوين لوحدة التقارير."
 
-#: ../../source/for_users/training/settings.rst:149
+#: ../../source/for_users/training/settings.rst:151
 msgid "Template Search Path"
 msgstr "مسار بحث القالب"
 
-#: ../../source/for_users/training/settings.rst:150
+#: ../../source/for_users/training/settings.rst:152
 msgid ""
 "An additional directory containing report templates (qpt files). If there "
 "are templates with the same name to those in "
@@ -286,11 +290,11 @@ msgstr ""
 "الاسم لتلك الموجودة في `[base_data_directory]/reports/templates`، فسيعطي "
 "النظام الأولوية للقوالب الموجودة في مسار البحث ويستخدمها."
 
-#: ../../source/for_users/training/settings.rst:154
+#: ../../source/for_users/training/settings.rst:156
 msgid "Common Report Information"
 msgstr "معلومات التقرير الشائعة"
 
-#: ../../source/for_users/training/settings.rst:155
+#: ../../source/for_users/training/settings.rst:157
 msgid ""
 "Common contextual information that can be modified to suit the reporting "
 "context. Any changes to the settings under this category, will be applied in"
@@ -299,7 +303,7 @@ msgstr ""
 "المعلومات السياقية المشتركة التي يمكن تعديلها لتلائم سياق التقارير. سيتم "
 "تطبيق أي تغييرات على الإعدادات ضمن هذه الفئة في مهام إنشاء التقرير اللاحقة."
 
-#: ../../source/for_users/training/settings.rst:159
+#: ../../source/for_users/training/settings.rst:161
 msgid ""
 "These are only applicable in those report templates where the corresponding "
 "variables are used. For the default templates (that ship with the toolbox), "
@@ -309,7 +313,7 @@ msgstr ""
 "المقابلة. بالنسبة للقوالب الافتراضية (التي تأتي مع صندوق الأدوات)، يتم "
 "استخدام شعار المؤسسة ومتغيرات نص إخلاء المسؤولية فقط."
 
-#: ../../source/for_users/training/settings.rst:163
+#: ../../source/for_users/training/settings.rst:165
 msgid ""
 "**a. Organization Logo** - This is a path to an image file that can be used "
 "as a logo in the reports. By default,"
@@ -317,7 +321,7 @@ msgstr ""
 "**أ. شعار المؤسسة** - هذا هو المسار إلى ملف صورة يمكن استخدامه كشعار في "
 "التقارير. بشكل افتراضي،"
 
-#: ../../source/for_users/training/settings.rst:164
+#: ../../source/for_users/training/settings.rst:166
 msgid ""
 "it points to `trends_earth_logo_bl_small.png` that ships with the toolbox. "
 "It is available as a QGIS layout variable named "
@@ -327,20 +331,20 @@ msgstr ""
 "الأدوات. وهي متاحة كمتغير تخطيط QGIS المسمى: "
 "code:`te_report_organization_logo`."
 
-#: ../../source/for_users/training/settings.rst:167
+#: ../../source/for_users/training/settings.rst:169
 msgid ""
 "**b. Organization Name** - Free text corresponding to the name of the "
 "organization. It is empty by default. It is"
 msgstr ""
 "**ب. اسم المنظمة** - نص مجاني مطابق لاسم المنظمة. يكون فارغ افتراضياً. إنه"
 
-#: ../../source/for_users/training/settings.rst:168
+#: ../../source/for_users/training/settings.rst:170
 msgid ""
 "available as a QGIS layout variable named "
 ":code:`te_report_organization_name`."
 msgstr "متاح كمتغير تخطيط QGIS المسمى: code:`te_report_organization_name`."
 
-#: ../../source/for_users/training/settings.rst:170
+#: ../../source/for_users/training/settings.rst:172
 msgid ""
 "**c. Footer Text** - Free text that can be used in the footer section of "
 "reports. It is empty by default. It is"
@@ -348,11 +352,11 @@ msgstr ""
 "** ج. نص التذييل** - نص مجاني يمكن استخدامه في قسم التذييل في التقارير. يكون"
 " فارغ افتراضياً. إنه"
 
-#: ../../source/for_users/training/settings.rst:171
+#: ../../source/for_users/training/settings.rst:173
 msgid "available as a QGIS layout variable named :code:`te_report_footer`."
 msgstr "متاح كمتغير تخطيط QGIS المسمى: code:`te_report_footer`."
 
-#: ../../source/for_users/training/settings.rst:173
+#: ../../source/for_users/training/settings.rst:175
 msgid ""
 "**d. Disclaimer Text** - Disclaimer statement that applies to one or more "
 "elements in the reports such as data."
@@ -360,11 +364,11 @@ msgstr ""
 "**د. نص إخلاء المسؤولية** - بيان إخلاء المسؤولية الذي ينطبق على عنصر واحد أو"
 " أكثر في التقارير مثل البيانات."
 
-#: ../../source/for_users/training/settings.rst:174
+#: ../../source/for_users/training/settings.rst:176
 msgid "The default statement reads:"
 msgstr "العبارة الافتراضية هي:"
 
-#: ../../source/for_users/training/settings.rst:176
+#: ../../source/for_users/training/settings.rst:178
 msgid ""
 "`The provided boundaries are from geoBoundaries (www.geoboundaries.org), and"
 " areunder the CC BY 4.0 license. The boundaries, names and designations used"
@@ -377,17 +381,17 @@ msgstr ""
 "Trends.Earth لا تعني تأييداً أو قبولاً رسمياً من قبل مؤسسة الحماية الدولية، "
 "أو من قبل المنظمات الشريكة لها والمساهمين فيها."
 
-#: ../../source/for_users/training/settings.rst:180
+#: ../../source/for_users/training/settings.rst:182
 msgid ""
 "It is available as a QGIS layout variable named "
 ":code:`te_report_disclaimer`."
 msgstr "وهي متاحة كمتغير تخطيط QGIS المسمى: code:`te_report_disclaimer`."
 
-#: ../../source/for_users/training/settings.rst:183
+#: ../../source/for_users/training/settings.rst:185
 msgid "Log warnings in output directory"
 msgstr "تحذيرات السجل في دليل الإخراج"
 
-#: ../../source/for_users/training/settings.rst:184
+#: ../../source/for_users/training/settings.rst:186
 msgid ""
 "When checked, the output report folder will contain a html file with details"
 " of any warning or errors that arose during the report generation process. "
@@ -397,11 +401,11 @@ msgstr ""
 " ظهرت أثناء عملية إنشاء التقرير. إنه مفيد لأغراض التصحيح. لا يتم تحديده بشكل"
 " افتراضي."
 
-#: ../../source/for_users/training/settings.rst:190
+#: ../../source/for_users/training/settings.rst:192
 msgid "Advanced"
 msgstr "المتقدمة"
 
-#: ../../source/for_users/training/settings.rst:192
+#: ../../source/for_users/training/settings.rst:194
 msgid ""
 "Select the `Advanced` drop-down list to view more options within the "
 "Trends.Earth toolbox."
@@ -409,11 +413,11 @@ msgstr ""
 "حدد القائمة المنسدلة \"خيارات متقدمة\" لعرض المزيد من الخيارات ضمن مربع "
 "أدوات المؤشرات."
 
-#: ../../source/for_users/training/settings.rst:198
+#: ../../source/for_users/training/settings.rst:200
 msgid "Base data directory"
 msgstr "دليل البيانات الأساسية"
 
-#: ../../source/for_users/training/settings.rst:199
+#: ../../source/for_users/training/settings.rst:201
 msgid ""
 "All data will be saved in the Base Data Folder. To change where data from "
 "Trends.Earth is stored select *...* button next to the Base data directory "
@@ -423,7 +427,7 @@ msgstr ""
 "من Trends.Earth، حدد الزر *...* بجوار دليل البيانات الأساسية وحدد مجلداً "
 "لتخزين بياناتك."
 
-#: ../../source/for_users/training/settings.rst:202
+#: ../../source/for_users/training/settings.rst:204
 msgid ""
 "There are several check boxes to set your preference under the Base data "
 "directory selection."
@@ -431,33 +435,33 @@ msgstr ""
 "هناك العديد من خانات الاختيار لتعيين تفضيلاتك ضمن تحديد دليل البيانات "
 "الأساسية."
 
-#: ../../source/for_users/training/settings.rst:204
+#: ../../source/for_users/training/settings.rst:206
 msgid "Check the boxes to:"
 msgstr "ضع علامة في المربعات من أجل:"
 
-#: ../../source/for_users/training/settings.rst:206
+#: ../../source/for_users/training/settings.rst:208
 msgid "Filter remote jobs according to local base directory"
 msgstr "قم بتصفية الوظائف البعيدة وفقاً للدليل الأساسي المحلي"
 
-#: ../../source/for_users/training/settings.rst:208
+#: ../../source/for_users/training/settings.rst:210
 msgid ""
 "Enable debug mode - saves detailed logging information from your session"
 msgstr "تمكين وضع التصحيح - يحفظ معلومات التسجيل التفصيلية من جلستك"
 
-#: ../../source/for_users/training/settings.rst:210
+#: ../../source/for_users/training/settings.rst:212
 msgid "Download remotely-generated datasets automatically"
 msgstr "تنزيل مجموعات البيانات المُنشأة عن بُعد تلقائياً"
 
-#: ../../source/for_users/training/settings.rst:212
-#: ../../source/for_users/training/settings.rst:217
+#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:219
 msgid "Do not check this if you have limited bandwidth or are working offline"
 msgstr "لا تحدد هذا إذا كان لديك نطاق ترددي محدود أو إذا كنت تعمل دون اتصال "
 
-#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:216
 msgid "Poll remote processing server periodically"
 msgstr "الاستطلاع خادم المعالجة عن بعد بشكل دوري"
 
-#: ../../source/for_users/training/settings.rst:216
+#: ../../source/for_users/training/settings.rst:218
 msgid ""
 "This sets the frequency that the server will check for finished analyses to "
 "download automatically"
@@ -465,14 +469,14 @@ msgstr ""
 "يقوم هذا بتعيين التردد الذي سيتحقق منه الخادم بحثاً عن التحليلات النهائية "
 "لتنزيلها تلقائياً"
 
-#: ../../source/for_users/training/settings.rst:219
+#: ../../source/for_users/training/settings.rst:221
 msgid "Use binaries for faster processing: Select folder to store binaries"
 msgstr "استخدام الثنائيات لمعالجة أسرع: حدد مجلداً لتخزين الثنائيات"
 
-#: ../../source/for_users/training/settings.rst:223
+#: ../../source/for_users/training/settings.rst:225
 msgid "LandPKS login information"
 msgstr "معلومات تسجيل دخول LandPKS"
 
-#: ../../source/for_users/training/settings.rst:224
+#: ../../source/for_users/training/settings.rst:226
 msgid "**Coming soon**"
 msgstr "**قريباً**"

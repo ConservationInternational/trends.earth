@@ -152,7 +152,7 @@ class SubnationalOverlapTests(unittest.TestCase):
                 def tr(self, text):
                     return text
 
-            kept = settings.AreaWidget._confirm_unit_overlaps(Widget(), units, changed)
+            kept = settings.AreaWidget.confirm_unit_overlaps(Widget(), units, changed)
         return [unit["name"] for unit in kept], box.exec.called
 
     def test_settings_discards_only_overlapping_new_units(self):

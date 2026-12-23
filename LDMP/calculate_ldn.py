@@ -3155,7 +3155,9 @@ class DlgCalculateOneStep(DlgCalculateBase, DlgCalculateOneStepUi):
                 unit_payload["land_cover"] = copy.deepcopy(payload["land_cover"])
                 unit_payload["land_cover"]["trans_matrix"] = dumped
 
-                resp = job_manager.submit_remote_job(unit_payload, self.script.id)
+                resp = job_manager.submit_remote_job(
+                    unit_payload, self.script.id, unit_aoi
+                )
 
                 if resp:
                     push_message(

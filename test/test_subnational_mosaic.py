@@ -65,6 +65,29 @@ class SubnationalMosaicTests(unittest.TestCase):
         np.testing.assert_array_equal(row[:6], [1] * 6)
         np.testing.assert_array_equal(row[6:], [2] * 8)
 
+    def test_overlapping_polygons_use_the_last_listed_unit(self):
+        a = ("A", self._raster("a", 0, 10, 1), write_cutline_geojson(_box(0, 8)))
+        b = ("B", self._raster("b", 4, 14, 2), write_cutline_geojson(_box(4, 14)))
+
+        for unit_rasters, expected in (([a, b], 2), ([b, a], 1)):
+            ds = self._mosaic(unit_rasters)
+            row = ds.GetRasterBand(1).ReadAsArray()[5]
+
+            np.testing.assert_array_equal(row[:4], [1] * 4)
+            np.testing.assert_array_equal(row[4:8], [expected] * 4)
+            np.testing.assert_array_equal(row[8:], [2] * 6)
+
+    def test_overlap_falls_back_where_last_unit_has_no_data(self):
+        unit_rasters = [
+            ("A", self._raster("a", 0, 10, 1), write_cutline_geojson(_box(0, 8))),
+            ("B", self._raster("b", 4, 14, NODATA), write_cutline_geojson(_box(4, 14))),
+        ]
+
+        ds = self._mosaic(unit_rasters)
+        row = ds.GetRasterBand(1).ReadAsArray()[5]
+
+        np.testing.assert_array_equal(row[:8], [1] * 8)
+
     def test_pixels_outside_all_units_are_nodata(self):
         unit_rasters = [
             ("A", self._raster("a", 0, 10, 1), write_cutline_geojson(_box(0, 4))),

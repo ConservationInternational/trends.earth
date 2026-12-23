@@ -14,6 +14,9 @@ from qgis.utils import iface as qgisiface
 from . import conf, download
 from .logger import log
 
+UNIT_OVERLAP_TOLERANCE_PCT = 1.0
+MAX_LISTED_OVERLAPS = 10
+
 
 class tr_areaofinterest:
     def tr(message):
@@ -892,6 +895,81 @@ def percent_inside_region(unit_geometry: qgis.core.QgsGeometry) -> float | None:
         else distance_area.measureArea(inside)
     )
     return max(0.0, min(100.0, inside_area / unit_area * 100.0))
+
+
+class UnitOverlap(typing.NamedTuple):
+    """Two overlapping units, as positions in the unit list (first < second)."""
+
+    first: int
+    second: int
+    area_km2: float
+    pct_of_smaller: float
+
+
+def find_unit_overlaps(units: list[dict]) -> list[UnitOverlap]:
+    """
+    Return the pairs of subnational units whose polygons overlap by more than
+    UNIT_OVERLAP_TOLERANCE_PCT of the smaller unit.
+    """
+    distance_area = qgis.core.QgsDistanceArea()
+    distance_area.setSourceCrs(
+        qgis.core.QgsCoordinateReferenceSystem("EPSG:4326"),
+        qgis.core.QgsProject.instance().transformContext(),
+    )
+    distance_area.setEllipsoid("WGS84")
+
+    shapes = []
+    for index, unit in enumerate(units):
+        try:
+            layer = aoi_from_unit(unit).get_layer_wgs84()
+            parts = [f.geometry().makeValid() for f in layer.getFeatures()]
+        except RuntimeError as e:
+            log(f"Could not check unit '{unit.get('name')}' for overlaps: {e}")
+            continue
+        geometry = qgis.core.QgsGeometry.unaryUnion(parts)
+        area = 0.0 if geometry.isEmpty() else distance_area.measureArea(geometry)
+        if area > 0:
+            shapes.append((index, geometry, area))
+
+    overlaps = []
+    for n, (first, geometry_a, area_a) in enumerate(shapes):
+        for second, geometry_b, area_b in shapes[n + 1 :]:
+            if not geometry_a.boundingBox().intersects(geometry_b.boundingBox()):
+                continue
+            shared = geometry_a.intersection(geometry_b)
+            if shared.isEmpty():
+                continue
+            shared_area = distance_area.measureArea(shared)
+            pct = shared_area / min(area_a, area_b) * 100.0
+            if pct > UNIT_OVERLAP_TOLERANCE_PCT:
+                overlaps.append(UnitOverlap(first, second, shared_area / 1e6, pct))
+    return overlaps
+
+
+def describe_unit_overlaps(units: list[dict], overlaps: list[UnitOverlap]) -> str:
+    """List the overlaps and explain how the overlapping area is handled."""
+    listing = "\n".join(
+        tr_areaofinterest.tr(
+            "• '{}' and '{}': {:,.1f} km2 ({:.1f}% of the smaller unit)"
+        ).format(
+            units[overlap.first].get("name"),
+            units[overlap.second].get("name"),
+            overlap.area_km2,
+            overlap.pct_of_smaller,
+        )
+        for overlap in overlaps[:MAX_LISTED_OVERLAPS]
+    )
+    if len(overlaps) > MAX_LISTED_OVERLAPS:
+        listing += "\n" + tr_areaofinterest.tr("• and {} more").format(
+            len(overlaps) - MAX_LISTED_OVERLAPS
+        )
+    return tr_areaofinterest.tr(
+        "The following subnational units overlap:\n\n{}\n\n"
+        "Sub-indicators are calculated separately for each unit, so the "
+        "overlapping area is included in the results of both units.\n\n"
+        "The combined SDG 15.3.1 summary counts the overlap once, using the "
+        "unit lower in the unit list, or the other where it has no data."
+    ).format(listing)
 
 
 def get_aligned_output_bounds(f, wkt_bounding_boxes):

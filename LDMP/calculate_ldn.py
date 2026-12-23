@@ -399,6 +399,28 @@ def mask_raster_to_cutline(path: str, cutline_path: str) -> str | None:
     return out_path
 
 
+def confirm_unit_overlaps(parent, units) -> bool:
+    """
+    Warn if subnational units overlap.
+    """
+    overlaps = areaofinterest.find_unit_overlaps(units)
+    if not overlaps:
+        return True
+
+    tr = tr_calculate_ldn().tr
+    buttons = QtWidgets.QMessageBox.StandardButton
+    reply = QtWidgets.QMessageBox.warning(
+        parent,
+        tr("Overlapping subnational units"),
+        areaofinterest.describe_unit_overlaps(units, overlaps)
+        + "\n\n"
+        + tr("Continue anyway?"),
+        buttons.Yes | buttons.No,
+        buttons.No,
+    )
+    return reply == buttons.Yes
+
+
 def subnational_mosaic_key(band, units) -> tuple:
     """
     Identify the mosaic of a combined subnational band: the result file of each
@@ -430,6 +452,10 @@ def build_subnational_mosaic(vrt_path: str, unit_rasters) -> str | None:
     Unit results are exported for the unit's bounding box, so neighbouring
     units overlap. Masking to the polygon means every pixel comes from the
     unit it belongs to, instead of from whichever raster BuildVRT lists last.
+
+    Where the polygons themselves overlap, the last unit in ``unit_rasters``
+    with data wins. The overlap warning describes this to users, so keep
+    areaofinterest.describe_unit_overlaps in step with any change here.
 
     ``unit_rasters`` is a list of ``(unit_name, path, cutline_path)``.
     Returns None on success, otherwise the name of the unit that failed.
@@ -3069,6 +3095,9 @@ class DlgCalculateOneStep(DlgCalculateBase, DlgCalculateOneStepUi):
                 if reply == QtWidgets.QMessageBox.StandardButton.No:
                     return
 
+            if not confirm_unit_overlaps(self, units):
+                return
+
         self.close()
 
         if units:
@@ -3825,6 +3854,9 @@ class DlgCalculateLDNSummaryTableAdmin(
                 units = []
 
         if subnational_enabled and units:
+            if not confirm_unit_overlaps(self, units):
+                return
+
             summary_aoi, patched_periods, error = self._build_subnational_summary(
                 periods, units, selections
             )

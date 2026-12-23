@@ -1,3 +1,4 @@
+import hashlib
 import json
 import typing
 from pathlib import Path
@@ -12,6 +13,9 @@ from qgis.utils import iface as qgisiface
 
 from . import conf, download
 from .logger import log
+
+UNIT_OVERLAP_TOLERANCE_PCT = 1.0
+MAX_LISTED_OVERLAPS = 10
 
 
 class tr_areaofinterest:
@@ -639,6 +643,82 @@ def prepare_area_of_interest(show_errors: bool = True) -> AOI:
     return area_of_interest
 
 
+def aoi_from_unit(unit: dict) -> "AOI":
+    """
+    Build an AOI from a persisted subnational unit dict.
+
+    Resolution order:
+      1. stored_geometry_path : a GeoPackage saved to BASE_DIR when the
+         unit was first defined
+      2. upload_file_path + feature_ids : the original uploaded vector file
+      3. layer_id + feature_ids : live QGIS layer
+    """
+    if conf.settings_manager.get_value(conf.Setting.CUSTOM_CRS_ENABLED):
+        crs_dst = qgis.core.QgsCoordinateReferenceSystem(
+            conf.settings_manager.get_value(conf.Setting.CUSTOM_CRS)
+        )
+    else:
+        crs_dst = qgis.core.QgsCoordinateReferenceSystem("epsg:4326")
+
+    stored_path = unit.get("stored_geometry_path")
+    if stored_path and Path(stored_path).is_file():
+        aoi = AOI(crs_dst)
+        aoi.update_from_file(f=stored_path, wrap=False)
+        return aoi
+
+    feature_ids = unit.get("feature_ids") or []
+    upload_path = unit.get("upload_file_path")
+    layer = None
+
+    if upload_path and Path(upload_path).is_file():
+        layer = qgis.core.QgsVectorLayer(upload_path, "upload_preview", "ogr")
+        if not layer.isValid():
+            layer = None
+
+    if layer is None:
+        layer_id = unit.get("layer_id")
+
+        if not layer_id:
+            raise RuntimeError(
+                f"Subnational unit '{unit.get('name')}' has no stored geometry, "
+                f"no uploaded file, and no layer reference. Please re-open "
+                f"the settings and re-add this unit."
+            )
+
+        layer = qgis.core.QgsProject.instance().mapLayer(layer_id)
+        if layer is None:
+            raise RuntimeError(
+                f"Layer for subnational unit '{unit.get('name')}' is no longer "
+                f"loaded in the QGIS project (id: {layer_id}). Please re-open "
+                f"the settings and re-save this unit to store its geometry."
+            )
+
+    request = qgis.core.QgsFeatureRequest()
+    if feature_ids:
+        request.setFilterFids(feature_ids)
+    geometries = [
+        f.geometry() for f in layer.getFeatures(request) if not f.geometry().isEmpty()
+    ]
+    if not geometries:
+        raise RuntimeError(
+            f"No valid features found for subnational unit '{unit.get('name')}'."
+        )
+
+    combined = qgis.core.QgsGeometry.unaryUnion(geometries)
+    wgs84 = qgis.core.QgsCoordinateReferenceSystem("epsg:4326")
+    if layer.crs() != wgs84:
+        combined.transform(
+            qgis.core.QgsCoordinateTransform(
+                layer.crs(), wgs84, qgis.core.QgsProject.instance()
+            )
+        )
+    geojson = json.loads(combined.asJson())
+
+    aoi = AOI(crs_dst)
+    aoi.update_from_geojson(geojson=geojson, crs_src="epsg:4326", wrap=False)
+    return aoi
+
+
 # Cache of the most recently prepared area of interest, keyed on the settings
 # that define it. Returning a single shared AOI instance for a given set of region settings
 # lets the per-instance overlap cache be reused across calls. The cache automatically
@@ -735,6 +815,161 @@ def try_get_aoi_geometry() -> qgis.core.QgsGeometry | None:
         return None
 
     return geom
+
+
+_INSIDE_REGION_SIMPLIFY_TOLERANCE = 0.001
+
+_region_shape_cache_key: str | None = None
+_region_shape_cache_value: qgis.core.QgsGeometry | None = None
+
+
+def region_signature() -> str:
+    """
+    Short fingerprint of the settings that define the region of interest.
+
+    Values derived from the region (e.g. how much of a unit is inside it) are
+    stored together with this and recomputed when it changes.
+    """
+    return hashlib.md5(
+        repr(_current_aoi_settings_key()).encode("utf-8"), usedforsecurity=False
+    ).hexdigest()
+
+
+def _simplified_valid(geometry: qgis.core.QgsGeometry) -> qgis.core.QgsGeometry:
+    simplified = geometry.simplify(_INSIDE_REGION_SIMPLIFY_TOLERANCE)
+    if simplified.isNull() or simplified.isEmpty():
+        simplified = geometry
+    if not simplified.isGeosValid():
+        simplified = simplified.makeValid()
+    return simplified
+
+
+def _region_shape() -> qgis.core.QgsGeometry | None:
+    """The region's real outline (not its bounding box), simplified and cached."""
+    global _region_shape_cache_key, _region_shape_cache_value
+
+    key = region_signature()
+    if key == _region_shape_cache_key:
+        return _region_shape_cache_value
+
+    shape = try_get_aoi_geometry()
+    if shape is not None:
+        shape = _simplified_valid(shape)
+
+    _region_shape_cache_key = key
+    _region_shape_cache_value = shape
+    return shape
+
+
+def percent_inside_region(unit_geometry: qgis.core.QgsGeometry) -> float | None:
+    """
+    Share, from 0 to 100, of a unit's area (``unit_geometry`` in WGS84) that lies
+    inside the region of interest.
+
+    Returns None if no region of interest is set or the unit has no area.
+    """
+    if unit_geometry is None or unit_geometry.isNull() or unit_geometry.isEmpty():
+        return None
+
+    region = _region_shape()
+    if region is None:
+        return None
+
+    unit = _simplified_valid(unit_geometry)
+    inside = unit.intersection(region)
+
+    wgs84 = qgis.core.QgsCoordinateReferenceSystem("EPSG:4326")
+    distance_area = qgis.core.QgsDistanceArea()
+    distance_area.setSourceCrs(
+        wgs84, qgis.core.QgsProject.instance().transformContext()
+    )
+    distance_area.setEllipsoid("WGS84")
+
+    unit_area = distance_area.measureArea(unit)
+    if unit_area <= 0:
+        return None
+
+    inside_area = (
+        0.0
+        if inside.isNull() or inside.isEmpty()
+        else distance_area.measureArea(inside)
+    )
+    return max(0.0, min(100.0, inside_area / unit_area * 100.0))
+
+
+class UnitOverlap(typing.NamedTuple):
+    """Two overlapping units, as positions in the unit list (first < second)."""
+
+    first: int
+    second: int
+    area_km2: float
+    pct_of_smaller: float
+
+
+def find_unit_overlaps(units: list[dict]) -> list[UnitOverlap]:
+    """
+    Return the pairs of subnational units whose polygons overlap by more than
+    UNIT_OVERLAP_TOLERANCE_PCT of the smaller unit.
+    """
+    distance_area = qgis.core.QgsDistanceArea()
+    distance_area.setSourceCrs(
+        qgis.core.QgsCoordinateReferenceSystem("EPSG:4326"),
+        qgis.core.QgsProject.instance().transformContext(),
+    )
+    distance_area.setEllipsoid("WGS84")
+
+    shapes = []
+    for index, unit in enumerate(units):
+        try:
+            layer = aoi_from_unit(unit).get_layer_wgs84()
+            parts = [f.geometry().makeValid() for f in layer.getFeatures()]
+        except RuntimeError as e:
+            log(f"Could not check unit '{unit.get('name')}' for overlaps: {e}")
+            continue
+        geometry = qgis.core.QgsGeometry.unaryUnion(parts)
+        area = 0.0 if geometry.isEmpty() else distance_area.measureArea(geometry)
+        if area > 0:
+            shapes.append((index, geometry, area))
+
+    overlaps = []
+    for n, (first, geometry_a, area_a) in enumerate(shapes):
+        for second, geometry_b, area_b in shapes[n + 1 :]:
+            if not geometry_a.boundingBox().intersects(geometry_b.boundingBox()):
+                continue
+            shared = geometry_a.intersection(geometry_b)
+            if shared.isEmpty():
+                continue
+            shared_area = distance_area.measureArea(shared)
+            pct = shared_area / min(area_a, area_b) * 100.0
+            if pct > UNIT_OVERLAP_TOLERANCE_PCT:
+                overlaps.append(UnitOverlap(first, second, shared_area / 1e6, pct))
+    return overlaps
+
+
+def describe_unit_overlaps(units: list[dict], overlaps: list[UnitOverlap]) -> str:
+    """List the overlaps and explain how the overlapping area is handled."""
+    listing = "\n".join(
+        tr_areaofinterest.tr(
+            "• '{}' and '{}': {:,.1f} km2 ({:.1f}% of the smaller unit)"
+        ).format(
+            units[overlap.first].get("name"),
+            units[overlap.second].get("name"),
+            overlap.area_km2,
+            overlap.pct_of_smaller,
+        )
+        for overlap in overlaps[:MAX_LISTED_OVERLAPS]
+    )
+    if len(overlaps) > MAX_LISTED_OVERLAPS:
+        listing += "\n" + tr_areaofinterest.tr("• and {} more").format(
+            len(overlaps) - MAX_LISTED_OVERLAPS
+        )
+    return tr_areaofinterest.tr(
+        "The following subnational units overlap:\n\n{}\n\n"
+        "Sub-indicators are calculated separately for each unit, so the "
+        "overlapping area is included in the results of both units.\n\n"
+        "The combined SDG 15.3.1 summary counts the overlap once, using the "
+        "unit lower in the unit list, or the other where it has no data."
+    ).format(listing)
 
 
 def get_aligned_output_bounds(f, wkt_bounding_boxes):

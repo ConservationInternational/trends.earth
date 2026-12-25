@@ -10,9 +10,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Trends.Earth 2.3.2\n"
+"Project-Id-Version: Trends.Earth 2.3.10\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-09-16 04:09+0000\n"
+"POT-Creation-Date: 2026-12-14 04:07+0000\n"
 "PO-Revision-Date: 2022-05-26 11:58+0000\n"
 "Last-Translator: Alex Zvoleff <azvoleff@conservation.org>, 2026\n"
 "Language-Team: Spanish (https://app.transifex.com/conservation-international/teams/80165/es/)\n"
@@ -176,7 +176,11 @@ msgstr ""
 "subnacional es posible utilizando las selecciones **Segundo nivel** para "
 "identificar una provincia o ciudad para su región de interés."
 
-#: ../../source/for_users/training/settings.rst:85
+#: ../../source/for_users/training/settings.rst:84
+msgid "Country and province boundaries come from geoBoundaries."
+msgstr ""
+
+#: ../../source/for_users/training/settings.rst:87
 msgid ""
 "The `geoBoundaries Administrative Boundaries`_ provided in Trends.Earth are "
 "under the CC BY 4.0 license. The boundaries and names used, and the "
@@ -190,7 +194,7 @@ msgstr ""
 " implican el respaldo ni la aceptación por parte de Conservación "
 "Internacional, ni de sus organizaciones asociadas y colaboradores."
 
-#: ../../source/for_users/training/settings.rst:91
+#: ../../source/for_users/training/settings.rst:93
 msgid ""
 "If using Trends.Earth for official purposes, it is recommended that users "
 "choose an official boundary provided by the designated office of their "
@@ -200,11 +204,11 @@ msgstr ""
 "usuarios elijan un límite oficial proporcionado por la oficina designada de "
 "su país."
 
-#: ../../source/for_users/training/settings.rst:101
+#: ../../source/for_users/training/settings.rst:103
 msgid "Point"
 msgstr "Punto"
 
-#: ../../source/for_users/training/settings.rst:102
+#: ../../source/for_users/training/settings.rst:104
 msgid ""
 "Select this option to manually add coordinates or select a point on the map "
 "canvas."
@@ -212,11 +216,11 @@ msgstr ""
 "Seleccione esta opción para añadir coordenadas manualmente o seleccione un "
 "punto en el mapa."
 
-#: ../../source/for_users/training/settings.rst:105
+#: ../../source/for_users/training/settings.rst:107
 msgid "Area from file"
 msgstr "Área desde archivo"
 
-#: ../../source/for_users/training/settings.rst:106
+#: ../../source/for_users/training/settings.rst:108
 msgid ""
 "Select this option to upload a point or polygon of your choice. Supported "
 "formats includes shapefile, kml, kmz and geojson."
@@ -224,7 +228,7 @@ msgstr ""
 "Seleccione esta opción para cargar el punto o polígono elegido. Los formatos"
 " admitidos incluyen shapefile, kml, kmz y geojson."
 
-#: ../../source/for_users/training/settings.rst:110
+#: ../../source/for_users/training/settings.rst:112
 msgid ""
 "Select **Apply a buffer to the chosen area** if you experience issues with "
 "geometries or want to"
@@ -232,18 +236,18 @@ msgstr ""
 "Seleccione **Aplicar un buffer al área elegida** si tiene problemas con la "
 "geometría o quiere"
 
-#: ../../source/for_users/training/settings.rst:111
+#: ../../source/for_users/training/settings.rst:113
 msgid ""
 "add a buffer around a point entered in the city or coordinates options."
 msgstr ""
 "añadir un búfer alrededor de un punto introducido en las opciones de ciudad "
 "o coordenadas."
 
-#: ../../source/for_users/training/settings.rst:115
+#: ../../source/for_users/training/settings.rst:117
 msgid "Custom land cover classes"
 msgstr "Clases de ocupación del terreno personalizadas"
 
-#: ../../source/for_users/training/settings.rst:116
+#: ../../source/for_users/training/settings.rst:118
 msgid ""
 "Add, remove, or edit landcover classes. The landcover scheme can be exported"
 " using the **Save** option, and loaded from an existing file using the "
@@ -253,7 +257,7 @@ msgstr ""
 "ocupación del suelo se puede exportar mediante la opción **Guardar**, y "
 "cargar desde un archivo existente mediante el botón **Cargar**."
 
-#: ../../source/for_users/training/settings.rst:122
+#: ../../source/for_users/training/settings.rst:124
 msgid ""
 "The landcover class editor will open when the user clicks on the **Add "
 "class** or select a class in the table. Changes can be applied to the "
@@ -263,39 +267,39 @@ msgstr ""
 "**Añadir clase** o seleccione una clase de la tabla. Se pueden aplicar "
 "cambios a los siguientes parámetros:"
 
-#: ../../source/for_users/training/settings.rst:125
+#: ../../source/for_users/training/settings.rst:127
 msgid "**Name**: Title of the class"
 msgstr "**Nombre**: título de la clase"
 
-#: ../../source/for_users/training/settings.rst:127
+#: ../../source/for_users/training/settings.rst:129
 msgid "**Parent**: Parent class of the selected class"
 msgstr "**Padre**: clase padre de la clase seleccionada"
 
-#: ../../source/for_users/training/settings.rst:129
+#: ../../source/for_users/training/settings.rst:131
 msgid "**Color**: Legend color for the class"
 msgstr "**Color**: leyenda de color para la clase"
 
-#: ../../source/for_users/training/settings.rst:131
+#: ../../source/for_users/training/settings.rst:133
 msgid "**Code**: Unique ID given to the class"
 msgstr "**Código**: ID exclusivo dado a la clase"
 
-#: ../../source/for_users/training/settings.rst:133
+#: ../../source/for_users/training/settings.rst:135
 msgid "Click **Done** once the changes has been made."
 msgstr "Haga clic en **Hecho** cuando se hayan aplicado los cambios."
 
-#: ../../source/for_users/training/settings.rst:141
+#: ../../source/for_users/training/settings.rst:143
 msgid "Reports"
 msgstr "Informes"
 
-#: ../../source/for_users/training/settings.rst:142
+#: ../../source/for_users/training/settings.rst:144
 msgid "This contains configuration options for the Reports module."
 msgstr "Contiene opciones de configuración para el módulo Informes."
 
-#: ../../source/for_users/training/settings.rst:149
+#: ../../source/for_users/training/settings.rst:151
 msgid "Template Search Path"
 msgstr "Ruta de búsqueda de plantillas"
 
-#: ../../source/for_users/training/settings.rst:150
+#: ../../source/for_users/training/settings.rst:152
 msgid ""
 "An additional directory containing report templates (qpt files). If there "
 "are templates with the same name to those in "
@@ -307,11 +311,11 @@ msgstr ""
 "`[directorio_de_datos_base]/informes/plantillas`, el sistema dará prioridad "
 "y utilizará las que estén en la ruta de búsqueda."
 
-#: ../../source/for_users/training/settings.rst:154
+#: ../../source/for_users/training/settings.rst:156
 msgid "Common Report Information"
 msgstr "Información común del informe"
 
-#: ../../source/for_users/training/settings.rst:155
+#: ../../source/for_users/training/settings.rst:157
 msgid ""
 "Common contextual information that can be modified to suit the reporting "
 "context. Any changes to the settings under this category, will be applied in"
@@ -321,7 +325,7 @@ msgstr ""
 "contexto del informe. Cualquier cambio en la configuración de esta "
 "categoría, se aplicará en las siguientes tareas de generación de informes."
 
-#: ../../source/for_users/training/settings.rst:159
+#: ../../source/for_users/training/settings.rst:161
 msgid ""
 "These are only applicable in those report templates where the corresponding "
 "variables are used. For the default templates (that ship with the toolbox), "
@@ -332,7 +336,7 @@ msgstr ""
 " (que se incluyen con la caja de herramientas), solo se utilizan el logotipo"
 " de la organización y las variables de texto de descargo de responsabilidad."
 
-#: ../../source/for_users/training/settings.rst:163
+#: ../../source/for_users/training/settings.rst:165
 msgid ""
 "**a. Organization Logo** - This is a path to an image file that can be used "
 "as a logo in the reports. By default,"
@@ -341,7 +345,7 @@ msgstr ""
 "archivo de imagen que puede utilizarse como logotipo en los informes. Por "
 "defecto,"
 
-#: ../../source/for_users/training/settings.rst:164
+#: ../../source/for_users/training/settings.rst:166
 msgid ""
 "it points to `trends_earth_logo_bl_small.png` that ships with the toolbox. "
 "It is available as a QGIS layout variable named "
@@ -351,7 +355,7 @@ msgstr ""
 "Está disponible como una variable de diseño QGIS denominada "
 ":code:'te_report_organization_logo'."
 
-#: ../../source/for_users/training/settings.rst:167
+#: ../../source/for_users/training/settings.rst:169
 msgid ""
 "**b. Organization Name** - Free text corresponding to the name of the "
 "organization. It is empty by default. It is"
@@ -359,7 +363,7 @@ msgstr ""
 "**b. Nombre de la organización**: Texto libre correspondiente al nombre de "
 "la organización. Está vacío Por defecto. Apunta "
 
-#: ../../source/for_users/training/settings.rst:168
+#: ../../source/for_users/training/settings.rst:170
 msgid ""
 "available as a QGIS layout variable named "
 ":code:`te_report_organization_name`."
@@ -367,7 +371,7 @@ msgstr ""
 "disponible como una variable de diseño QGIS llamada "
 ":code:'te_report_organization_name'."
 
-#: ../../source/for_users/training/settings.rst:170
+#: ../../source/for_users/training/settings.rst:172
 msgid ""
 "**c. Footer Text** - Free text that can be used in the footer section of "
 "reports. It is empty by default. It is"
@@ -375,13 +379,13 @@ msgstr ""
 "**c. Texto de pie de página**: Texto libre que se puede utilizar en la sección Pie de página de los informes. Está vacío por defecto. Está \n"
 "\n"
 
-#: ../../source/for_users/training/settings.rst:171
+#: ../../source/for_users/training/settings.rst:173
 msgid "available as a QGIS layout variable named :code:`te_report_footer`."
 msgstr ""
 "disponible como una variable de diseño de QGIS llamada "
 ":code:`te_report_footer`."
 
-#: ../../source/for_users/training/settings.rst:173
+#: ../../source/for_users/training/settings.rst:175
 msgid ""
 "**d. Disclaimer Text** - Disclaimer statement that applies to one or more "
 "elements in the reports such as data."
@@ -390,11 +394,11 @@ msgstr ""
 "responsabilidad que se aplica a uno o más elementos de los informes, como "
 "los datos."
 
-#: ../../source/for_users/training/settings.rst:174
+#: ../../source/for_users/training/settings.rst:176
 msgid "The default statement reads:"
 msgstr "La declaración por defecto dice:"
 
-#: ../../source/for_users/training/settings.rst:176
+#: ../../source/for_users/training/settings.rst:178
 msgid ""
 "`The provided boundaries are from geoBoundaries (www.geoboundaries.org), and"
 " areunder the CC BY 4.0 license. The boundaries, names and designations used"
@@ -408,7 +412,7 @@ msgstr ""
 "respaldo ni la aceptación por parte de Conservación Internacional, ni de sus"
 " organizaciones asociadas y colaboradores.`"
 
-#: ../../source/for_users/training/settings.rst:180
+#: ../../source/for_users/training/settings.rst:182
 msgid ""
 "It is available as a QGIS layout variable named "
 ":code:`te_report_disclaimer`."
@@ -416,11 +420,11 @@ msgstr ""
 "Está disponible como una variable de diseño QGIS llamada "
 ":code:'te_report_disclaimer'."
 
-#: ../../source/for_users/training/settings.rst:183
+#: ../../source/for_users/training/settings.rst:185
 msgid "Log warnings in output directory"
 msgstr "Registrar advertencias en el directorio de salida"
 
-#: ../../source/for_users/training/settings.rst:184
+#: ../../source/for_users/training/settings.rst:186
 msgid ""
 "When checked, the output report folder will contain a html file with details"
 " of any warning or errors that arose during the report generation process. "
@@ -431,11 +435,11 @@ msgstr ""
 "proceso de generación de informes. Es útil para fines de depuración. Por "
 "defecto, no está marcada."
 
-#: ../../source/for_users/training/settings.rst:190
+#: ../../source/for_users/training/settings.rst:192
 msgid "Advanced"
 msgstr "Avanzado"
 
-#: ../../source/for_users/training/settings.rst:192
+#: ../../source/for_users/training/settings.rst:194
 msgid ""
 "Select the `Advanced` drop-down list to view more options within the "
 "Trends.Earth toolbox."
@@ -443,11 +447,11 @@ msgstr ""
 "Seleccione la lista desplegable \"Avanzado\" para ver más opciones dentro de"
 " la caja de herramientas Trends.Earth."
 
-#: ../../source/for_users/training/settings.rst:198
+#: ../../source/for_users/training/settings.rst:200
 msgid "Base data directory"
 msgstr "Directorio de datos base"
 
-#: ../../source/for_users/training/settings.rst:199
+#: ../../source/for_users/training/settings.rst:201
 msgid ""
 "All data will be saved in the Base Data Folder. To change where data from "
 "Trends.Earth is stored select *...* button next to the Base data directory "
@@ -457,7 +461,7 @@ msgstr ""
 " se almacenan los datos de Trends.Earth, seleccione el botón *...* junto al "
 "directorio de datos base y seleccione una carpeta para almacenar los datos."
 
-#: ../../source/for_users/training/settings.rst:202
+#: ../../source/for_users/training/settings.rst:204
 msgid ""
 "There are several check boxes to set your preference under the Base data "
 "directory selection."
@@ -465,38 +469,38 @@ msgstr ""
 "Hay varias casillas de verificación para establecer sus preferencias en la "
 "selección del directorio de datos base."
 
-#: ../../source/for_users/training/settings.rst:204
+#: ../../source/for_users/training/settings.rst:206
 msgid "Check the boxes to:"
 msgstr "Seleccione los recuadros para:"
 
-#: ../../source/for_users/training/settings.rst:206
+#: ../../source/for_users/training/settings.rst:208
 msgid "Filter remote jobs according to local base directory"
 msgstr "Filtrar trabajos remotos según el directorio básico local"
 
-#: ../../source/for_users/training/settings.rst:208
+#: ../../source/for_users/training/settings.rst:210
 msgid ""
 "Enable debug mode - saves detailed logging information from your session"
 msgstr ""
 "Habilitar modo de depuración: guarda información de registro detallada de su"
 " sesión"
 
-#: ../../source/for_users/training/settings.rst:210
+#: ../../source/for_users/training/settings.rst:212
 msgid "Download remotely-generated datasets automatically"
 msgstr ""
 "Descargar automáticamente los conjuntos de datos generados a distancia"
 
-#: ../../source/for_users/training/settings.rst:212
-#: ../../source/for_users/training/settings.rst:217
+#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:219
 msgid "Do not check this if you have limited bandwidth or are working offline"
 msgstr ""
 "No lo seleccione si tiene un ancho de banda limitado o está trabajando sin "
 "conexión"
 
-#: ../../source/for_users/training/settings.rst:214
+#: ../../source/for_users/training/settings.rst:216
 msgid "Poll remote processing server periodically"
 msgstr "Sondear periódicamente el servidor de procesamiento remoto"
 
-#: ../../source/for_users/training/settings.rst:216
+#: ../../source/for_users/training/settings.rst:218
 msgid ""
 "This sets the frequency that the server will check for finished analyses to "
 "download automatically"
@@ -504,16 +508,16 @@ msgstr ""
 "Esto establece la frecuencia con la que el servidor comprobará si hay "
 "análisis terminados para descargarlos automáticamente"
 
-#: ../../source/for_users/training/settings.rst:219
+#: ../../source/for_users/training/settings.rst:221
 msgid "Use binaries for faster processing: Select folder to store binaries"
 msgstr ""
 "Use binarios para un procesamiento más rápido: seleccione una carpeta para "
 "almacenar binarios"
 
-#: ../../source/for_users/training/settings.rst:223
+#: ../../source/for_users/training/settings.rst:225
 msgid "LandPKS login information"
 msgstr "Información de inicio de sesión de LandPKS"
 
-#: ../../source/for_users/training/settings.rst:224
+#: ../../source/for_users/training/settings.rst:226
 msgid "**Coming soon**"
 msgstr "**Próximamente**"

@@ -115,8 +115,9 @@ class SubindicatorDialogTest(unittest.TestCase):
         self.assertEqual(len(run.remote), 1)
         self.assertIsNotNone(run.remote[0].job)
         self.submit.assert_called_once()
-        payload, script_id = self.submit.call_args.args
+        payload, script_id, area_of_interest = self.submit.call_args.args
         self.assertEqual(script_id, conf.KNOWN_SCRIPTS[script_name].id)
+        self.assertIsNotNone(area_of_interest)
         self.assertEqual(payload["task_name"], "e2e-offline")
         self.assertEqual(payload["task_notes"], TASK_NOTES)
         self.assertIn("geojsons", payload)

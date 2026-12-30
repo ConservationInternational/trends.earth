@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Setup script for trends.earth QGIS plugin using setuptools-scm for version management."""
 
 from setuptools import setup

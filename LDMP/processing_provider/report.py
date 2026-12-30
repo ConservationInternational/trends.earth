@@ -6,6 +6,7 @@ from datetime import datetime
 from qgis.core import (
     QgsProcessingAlgorithm,
     QgsProcessingContext,
+    QgsProcessingException,
     QgsProcessingFeedback,
     QgsProcessingOutputBoolean,
     QgsProcessingParameterFile,
@@ -109,6 +110,13 @@ class ReportTaskContextAlgorithm(QgsProcessingAlgorithm):
         status = rpt_processor.run()
 
         self.save_log_file(task_file_name, feedback)
+
+        if not status and not feedback.isCanceled():
+            raise QgsProcessingException(
+                self.tr(
+                    "Report generation failed. See the report warning log for details."
+                )
+            )
 
         return {"STATUS": status}
 

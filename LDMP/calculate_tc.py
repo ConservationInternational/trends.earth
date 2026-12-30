@@ -441,7 +441,7 @@ class DlgCalculateTCData(calculate.DlgCalculateBase, DlgCalculateTcDataUi):
             "task_name": self.execution_name_le.text(),
             "task_notes": self.task_notes.toPlainText(),
         }
-        resp = job_manager.submit_remote_job(payload, self.script.id)
+        resp = job_manager.submit_remote_job(payload, self.script.id, self.aoi)
         if resp:
             main_msg = "Submitted"
             description = "Total carbon submitted to Trends.Earth server."
@@ -594,18 +594,16 @@ class TCSummaryWorker(worker.AbstractWorker):
             # Note that carbon is scaled by 10
             initial_carbon_total = initial_carbon_total * 1e-4 / 10
 
-        return list(
-            (
-                forest_loss,
-                carbon_loss,
-                area_missing,
-                area_water,
-                area_non_forest,
-                area_site,
-                initial_forest_area,
-                initial_carbon_total,
-            )
-        )
+        return [
+            forest_loss,
+            carbon_loss,
+            area_missing,
+            area_water,
+            area_non_forest,
+            area_site,
+            initial_forest_area,
+            initial_carbon_total,
+        ]
 
 
 class DlgCalculateTCSummaryTable(

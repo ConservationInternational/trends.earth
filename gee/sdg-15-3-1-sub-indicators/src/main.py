@@ -58,6 +58,20 @@ def _migrate_productivity_params(prod_params, logger):
     return migrated
 
 
+def _load_lc_source(raw_lc_source):
+    """Convert the raw ``lc_source`` params dict for ``land_cover``."""
+    if not raw_lc_source:
+        return None
+
+    return {
+        "asset": raw_lc_source["asset"],
+        "band_template": raw_lc_source["band_template"],
+        "available_years": raw_lc_source["available_years"],
+        "nodata": raw_lc_source.get("nodata", 255),
+        "nesting": LCLegendNesting.Schema().load(raw_lc_source["legend_nesting"]),
+    }
+
+
 def _run_lc(params, additional_years, logger):
     logger.debug("Running land cover indicator.")
     lc = land_cover(
@@ -75,6 +89,7 @@ def _run_lc(params, additional_years, logger):
         additional_years=additional_years,
         logger=logger,
         fake_data=params.get("fake_data", False),
+        lc_source=_load_lc_source(params.get("lc_source")),
     )
     lc.selectBands(["Land cover (degradation)", "Land cover transitions", "Land cover"])
 

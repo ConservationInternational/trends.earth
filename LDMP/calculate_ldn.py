@@ -26,7 +26,7 @@ from te_schemas.algorithms import ExecutionScript
 from te_schemas.land_cover import LCLegendNesting, LCTransitionDefinitionDeg
 from te_schemas.productivity import ProductivityMode
 
-from . import conf, lc_setup
+from . import auspatious_lc, conf, lc_setup
 from .calculate import DlgCalculateBase
 from .jobs.manager import job_manager
 from .localexecution import ldn
@@ -2457,6 +2457,46 @@ class DlgCalculateOneStep(DlgCalculateBase, DlgCalculateOneStepUi):
                 ),
                 "trans_matrix": LCTransitionDefinitionDeg.Schema().dump(trans_matrix),
             }
+
+            if prod_mode == ProductivityMode.FWV2_5_CLASS_LPD.value:
+                lc_years = [
+                    payload["land_cover"]["year_initial"],
+                    payload["land_cover"]["year_final"],
+                ]
+                missing_lc_years = auspatious_lc.missing_years(lc_years)
+                if missing_lc_years:
+                    QtWidgets.QMessageBox.critical(
+                        None,
+                        self.tr("Error"),
+                        self.tr(
+                            "The 30 m land cover used for SIDS does not have data for "
+                            f"{', '.join(str(y) for y in missing_lc_years)} "
+                            f"(the {period} period). Available years: "
+                            f"{', '.join(str(y) for y in auspatious_lc.available_years())}. "
+                            "Please choose land cover years from that list."
+                        ),
+                    )
+                    return
+
+                esa_nesting = (
+                    lc_setup.esa_lc_nesting_from_settings()
+                    or lc_setup.get_default_esa_nesting()
+                )
+                ipcc_nesting = (
+                    lc_setup.ipcc_lc_nesting_from_settings()
+                    or lc_setup.get_default_ipcc_nesting()
+                )
+                try:
+                    payload["land_cover"]["lc_source"] = (
+                        auspatious_lc.build_lc_source_payload(
+                            esa_nesting.parent, ipcc_nesting
+                        )
+                    )
+                except ValueError as exc:
+                    QtWidgets.QMessageBox.critical(
+                        None, self.tr("Error"), self.tr(str(exc))
+                    )
+                    return
 
             # Validate SOC minimum year constraint
             soc_year_initial = widgets.year_initial_soc.date().year()

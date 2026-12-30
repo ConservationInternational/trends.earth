@@ -1061,6 +1061,30 @@
       "Source": "ESA Land Cover CCI project team; Defourny, P. (2016): ESA Land Cover Climate Change Initiative (Land_Cover_cci): MERIS Surface Reflectance. Centre for Environmental Data Analysis, 12/15/2017. http://catalogue.ceda.ac.uk/uuid/e80f28ccb0504c32b403eee654a8a5b3",
       "Comments": "",
       "downloadable": true
+    },
+    "Auspatious SIDS LULC v0.3.0 (preliminary, PNG)": {
+      "Data source": "Auspatious / Digital Earth Pacific",
+      "Start year": 2000,
+      "End year": 2025,
+      "Spatial Resolution": "30 m",
+      "Temporal resolution": "one-time",
+      "Min Latitude": "-11.78",
+      "Max Latitude": "-0.58",
+      "Min Longitude": "140.30",
+      "Max Longitude": "160.13",
+      "Units": "Land cover classes",
+      "Description": "Preliminary 30 m land use land cover classification for Small Island Developing States (Auspatious / Digital Earth Pacific, version 0-3-0). This test layer covers Papua New Guinea for the years 2000, 2010, 2020 and 2025, with one band per year (classification_2000, classification_2010, classification_2020, classification_2025). It is a Cloud Optimized GeoTIFF in Google Cloud Storage that is read directly (gs:// path), not an Earth Engine asset. Class values are 1 Tree cover, 2 Grassland, 3 Cropland, 4 Wetland, 5 Built-up, 6 Water, 7 Other, 255 No data. Water and Other have different codes than the UNCCD legend (6 Other land, 7 Water body). The sea is classified as Water. The product has not been validated.",
+      "Link to Dataset": "https://source.coop/auspatious/lulc-sids",
+      "GEE Dataset": "gs://trendsearth-public/lulc_sids/png_dep_ls_lulc_0-3-0_2000_2010_2020_2025_cog_band.tif",
+      "Band template": "classification_{year}",
+      "Available years": [2000, 2010, 2020, 2025],
+      "Nodata": 255,
+      "Source code": "https://github.com/auspatious/ldn-lulc",
+      "License": "",
+      "License URL": "",
+      "Source": "Auspatious (Digital Earth Pacific). Preliminary product, not validated.",
+      "Comments": "Mosaic of the 146 Papua New Guinea tiles of LULC v0.3.0 (145 for 2025), kept in the native EPSG:3832 grid with no resampling. Only 2000, 2010, 2020 and 2025 are included, so the years are not annual-contiguous.",
+      "downloadable": true
     }
   },
   "NDVI": {

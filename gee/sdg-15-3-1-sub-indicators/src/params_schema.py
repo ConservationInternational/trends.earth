@@ -166,6 +166,27 @@ class FAOWOCATProductivityParams:
 
 
 @dataclass
+class LCSourceParams:
+    """Alternative land cover source used in place of ESA CCI.
+
+    Attributes:
+        asset: GEE image asset id with one band per year.
+        band_template: Band name for a year, e.g. ``"classification_{year}"``.
+        available_years: Years present in the asset.
+        legend_nesting: Source-classes-to-custom legend nesting.
+        nodata: Source nodata class value.
+    """
+
+    asset: str = field(metadata={"required": True})
+    band_template: str = field(metadata={"required": True})
+    available_years: list[int] = field(metadata={"required": True})
+    legend_nesting: LCLegendNesting = field(metadata={"required": True})
+    nodata: int = field(
+        default=255,
+    )
+
+
+@dataclass
 class LandCoverSubParams:
     """Land-cover sub-indicator parameters for a single period.
 
@@ -176,6 +197,7 @@ class LandCoverSubParams:
         legend_nesting_esa_to_custom: ESA-to-custom legend nesting.
         legend_nesting_custom_to_ipcc: Custom-to-IPCC legend nesting.
         fake_data: Allow fallback for missing years.
+        lc_source: Optional alternative land cover source (replaces ESA CCI).
     """
 
     year_initial: int = field(metadata={"required": True})
@@ -185,6 +207,9 @@ class LandCoverSubParams:
     legend_nesting_custom_to_ipcc: LCLegendNesting = field(metadata={"required": True})
     fake_data: bool = field(
         default=False,
+    )
+    lc_source: LCSourceParams | None = field(
+        default=None,
     )
 
 

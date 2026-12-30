@@ -35,8 +35,8 @@ def utc_to_local(utc_dt):
 
 
 def compute_features_area_km2(
-    layer: typing.Optional[qgis.core.QgsVectorLayer],
-    feature_ids: typing.Optional[typing.Sequence[int]],
+    layer: qgis.core.QgsVectorLayer | None,
+    feature_ids: typing.Sequence[int] | None,
 ) -> float:
     """
     Compute the ellipsoidal area, in square kilometers, of the union of the

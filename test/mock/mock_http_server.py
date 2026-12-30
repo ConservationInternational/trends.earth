@@ -1,5 +1,4 @@
 import time
-from threading import Thread
 
 import requests
 from flask import request
@@ -12,11 +11,10 @@ def run_mock_api_server(port):
     MockApiServer(port=port).run()
 
 
-class MockApiServer(Thread):
+class MockApiServer:
     """Mock a live API server with health check support"""
 
     def __init__(self, port=5000):
-        super().__init__()
         self.port = port
         self.app = app
         self.url = f"http://localhost:{self.port}"
@@ -31,6 +29,9 @@ class MockApiServer(Thread):
         except AssertionError:
             pass
 
+    def __reduce__(self):
+        return (self.__class__, (self.port,))
+
     def _health_check(self):
         """Health check endpoint for server readiness"""
         return {"status": "ok"}, 200
@@ -43,7 +44,6 @@ class MockApiServer(Thread):
 
     def shutdown_server(self):
         requests.get(f"http://localhost:{self.port}/shutdown")
-        self.join()
 
     def wait_until_ready(self, timeout=10):
         """Wait for the server to be ready to accept connections

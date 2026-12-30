@@ -1654,6 +1654,12 @@ class AreaWidget(QtWidgets.QWidget, Ui_WidgetSelectArea):
             QtWidgets.QApplication.restoreOverrideCursor()
 
         units = self._confirm_units_inside_region(units)
+        units = self.confirm_unit_overlaps(
+            self.subnational_units + units,
+            range(
+                len(self.subnational_units), len(self.subnational_units) + len(units)
+            ),
+        )
 
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
         try:
@@ -1695,6 +1701,11 @@ class AreaWidget(QtWidgets.QWidget, Ui_WidgetSelectArea):
             QtWidgets.QApplication.restoreOverrideCursor()
 
         if not self._confirm_units_inside_region([updated_unit]):
+            return
+
+        candidate_units = list(self.subnational_units)
+        candidate_units[row] = updated_unit
+        if not self.confirm_unit_overlaps(candidate_units, [row]):
             return
 
         updated_unit["id"] = unit.get("id") or str(uuid.uuid4())
@@ -1740,6 +1751,38 @@ class AreaWidget(QtWidgets.QWidget, Ui_WidgetSelectArea):
         if box.clickedButton() is add_button:
             return units
         return [unit for unit in units if unit not in outside]
+
+    def confirm_unit_overlaps(self, units: list[dict], changed) -> list[dict]:
+        changed = list(changed)
+        if not changed:
+            return []
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+        try:
+            overlaps = [
+                overlap
+                for overlap in areaofinterest.find_unit_overlaps(units)
+                if overlap.first in changed or overlap.second in changed
+            ]
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if overlaps:
+            box = QtWidgets.QMessageBox(self)
+            box.setIcon(QtWidgets.QMessageBox.Warning)
+            box.setWindowTitle(self.tr("Overlapping subnational units"))
+            box.setText(areaofinterest.describe_unit_overlaps(units, overlaps))
+            keep_button = box.addButton(
+                self.tr("Allow overlap"), QtWidgets.QMessageBox.AcceptRole
+            )
+            discard_button = box.addButton(
+                self.tr("Discard overlapping changes"),
+                QtWidgets.QMessageBox.RejectRole,
+            )
+            box.setDefaultButton(discard_button)
+            box.exec()
+            if box.clickedButton() is not keep_button:
+                overlapping = {i for o in overlaps for i in (o.first, o.second)}
+                changed = [i for i in changed if i not in overlapping]
+        return [units[i] for i in changed]
 
     def delete_subnational_unit(self, row):
         unit = self.subnational_units[row]
